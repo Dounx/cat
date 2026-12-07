@@ -1,54 +1,24 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { AlertTriangle, X } from 'lucide-vue-next'
 import { activeConfirm, resolveConfirm } from '../confirm'
+import { useOverlay } from '../composables/useOverlay'
 
 const titleId = useId()
 const descId = useId()
 const panelEl = ref<HTMLElement | null>(null)
 const cancelEl = ref<HTMLButtonElement | null>(null)
 const confirmEl = ref<HTMLButtonElement | null>(null)
-let prevFocus: HTMLElement | null = null
+const active = computed(() => !!activeConfirm.value)
 
-watch(activeConfirm, async (next, prev) => {
-  if (next && !prev) {
-    prevFocus = document.activeElement as HTMLElement | null
-    await nextTick()
-    if (next.danger) cancelEl.value?.focus()
-    else confirmEl.value?.focus()
-  } else if (!next && prev) {
-    await nextTick()
-    prevFocus?.focus?.()
-    prevFocus = null
-  }
+useOverlay(panelEl, () => resolveConfirm(false), { active, autoFocus: false })
+
+watch(activeConfirm, async (next) => {
+  if (!next) return
+  await nextTick()
+  if (next.danger) cancelEl.value?.focus()
+  else confirmEl.value?.focus()
 })
-
-function onKeydown(e: KeyboardEvent) {
-  if (!activeConfirm.value) return
-  if (e.key === 'Escape') {
-    e.preventDefault()
-    e.stopImmediatePropagation()
-    resolveConfirm(false)
-    return
-  }
-  if (e.key !== 'Tab' || !panelEl.value) return
-  const focusables = [
-    ...panelEl.value.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
-  ]
-  if (!focusables.length) return
-  const first = focusables[0]
-  const last = focusables[focusables.length - 1]
-  if (e.shiftKey && document.activeElement === first) {
-    e.preventDefault()
-    last.focus()
-  } else if (!e.shiftKey && document.activeElement === last) {
-    e.preventDefault()
-    first.focus()
-  }
-}
-
-onMounted(() => window.addEventListener('keydown', onKeydown, true))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 </script>
 
 <template>

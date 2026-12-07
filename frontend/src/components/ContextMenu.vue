@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
+import { useOverlay } from '../composables/useOverlay'
 
 export interface MenuItem {
   label: string
@@ -16,14 +17,10 @@ const emit = defineEmits<{ close: [] }>()
 
 const root = ref<HTMLElement>()
 const pos = ref({ left: props.x, top: props.y })
+useOverlay(root, () => emit('close'), { trapFocus: false, autoFocus: false })
 
 function outside(e: Event) {
   if (!root.value?.contains(e.target as Node)) emit('close')
-}
-function onKey(e: KeyboardEvent) {
-  if (e.key !== 'Escape') return
-  e.stopPropagation()
-  emit('close')
 }
 const close = () => emit('close')
 
@@ -38,14 +35,12 @@ onMounted(() => {
     el.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true })
   })
   window.addEventListener('mousedown', outside, true)
-  window.addEventListener('keydown', onKey, true)
   window.addEventListener('wheel', close, true)
   window.addEventListener('blur', close)
   window.addEventListener('resize', close)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('mousedown', outside, true)
-  window.removeEventListener('keydown', onKey, true)
   window.removeEventListener('wheel', close, true)
   window.removeEventListener('blur', close)
   window.removeEventListener('resize', close)
@@ -112,6 +107,7 @@ function step(e: KeyboardEvent, d: number) {
 }
 .item:disabled {
   opacity: 0.4;
+  cursor: default;
   pointer-events: none;
 }
 .item.danger {

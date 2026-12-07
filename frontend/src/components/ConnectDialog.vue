@@ -1,15 +1,21 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { X } from 'lucide-vue-next'
 import { useHub } from '../hub'
 import { post } from '../api'
 import type { Instance, Plugin } from '../types'
+import { useOverlay } from '../composables/useOverlay'
 import SchemaForm, { type Picks } from './SchemaForm.vue'
 import SetupWizard from './SetupWizard.vue'
 
 const props = defineProps<{ plugin: Plugin; okText?: string; picks?: Picks }>()
 const emit = defineEmits<{ done: [instanceId: string]; close: [] }>()
 const hub = useHub()
+
+const panelEl = ref<HTMLElement | null>(null)
+const titleId = useId()
+const isForm = computed(() => !props.plugin.setup)
+useOverlay(panelEl, () => emit('close'), { active: isForm })
 
 const name = ref(props.plugin.name)
 const config = ref<Record<string, any>>({})
@@ -48,14 +54,21 @@ async function wizardClosed() {
 <template>
   <SetupWizard v-if="plugin.setup" :plugin="plugin" @close="wizardClosed" />
   <div v-else class="scrim fixed inset-0 z-50 flex items-center justify-center p-4" @click.self="emit('close')">
-    <section class="pop flex max-h-full w-full max-w-md flex-col overflow-hidden">
+    <section
+      ref="panelEl"
+      role="dialog"
+      aria-modal="true"
+      :aria-labelledby="titleId"
+      tabindex="-1"
+      class="pop flex max-h-full w-full max-w-md flex-col overflow-hidden outline-none"
+    >
       <header class="flex items-center justify-between border-b border-line px-5 py-3">
-        <h2 class="text-[15px] font-semibold">接入 {{ plugin.name }}</h2>
+        <h2 :id="titleId" class="text-[15px] font-semibold">接入 {{ plugin.name }}</h2>
         <button class="btn btn-ghost px-1.5" aria-label="关闭" @click="emit('close')"><X :size="16" /></button>
       </header>
       <div class="flex-1 space-y-3 overflow-y-auto p-5">
         <p v-if="plugin.description" class="text-sm text-mute">{{ plugin.description }}</p>
-        <div><label class="label">名称</label><input v-model="name" class="input" /></div>
+        <div><label class="label">名称</label><input v-model="name" class="input" autofocus /></div>
         <SchemaForm v-model="config" :schema="plugin.config_schema" :picks="picks" />
       </div>
       <footer class="flex justify-end gap-2 border-t border-line px-5 py-3">

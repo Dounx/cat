@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, useId } from 'vue'
 import {
   ArrowLeft,
   ClipboardPaste,
@@ -23,6 +23,7 @@ import {
 import { useHub, clock, summarize } from '../hub'
 import { del, post, put } from '../api'
 import { activeConfirm, confirmAction } from '../confirm'
+import { useOverlay } from '../composables/useOverlay'
 import type { Rule, Run } from '../types'
 import { eventTitle } from '../labels'
 import { picksFor } from '../picks'
@@ -369,31 +370,26 @@ function onKey(e: KeyboardEvent) {
   else return
   e.preventDefault()
 }
-function onEscape(e: KeyboardEvent) {
-  if (activeConfirm.value) return
-  if (e.key === 'Escape' && sharing.value) {
-    e.stopPropagation()
-    sharing.value = null
-    return
+function interceptEscape(): boolean {
+  if (menu.value) {
+    menu.value = null
+    return true
   }
-  if (e.key === 'Escape' && (connecting.value || picker.value || trying.value)) {
-    e.stopPropagation()
-    picker.value = null
-    trying.value = false
-    if (!connecting.value?.plugin.setup) connecting.value = null
-    return
+  if (sel.value) {
+    ;(document.activeElement as HTMLElement | null)?.blur?.()
+    sel.value = null
+    return true
   }
-  if (e.key !== 'Escape' || !sel.value || menu.value) return
-  e.stopPropagation()
-  ;(document.activeElement as HTMLElement | null)?.blur?.()
-  sel.value = null
+  return false
 }
+const tryPanelEl = ref<HTMLElement | null>(null)
+const tryTitleId = useId()
+useOverlay(tryPanelEl, () => (trying.value = false), { active: trying })
+
 onMounted(() => {
-  window.addEventListener('keydown', onEscape, true)
   window.addEventListener('keydown', onKey)
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onEscape, true)
   window.removeEventListener('keydown', onKey)
 })
 
@@ -451,7 +447,7 @@ async function remove() {
 </script>
 
 <template>
-  <Drawer title="" full @close="close">
+  <Drawer title="" full :intercept-escape="interceptEscape" @close="close">
     <template #header>
       <header class="flex items-center gap-3 border-b border-line px-3 py-2">
         <div class="flex min-w-0 flex-1 items-center gap-2">
@@ -569,9 +565,16 @@ async function remove() {
           class="scrim fixed inset-0 z-50 flex items-center justify-center p-4"
           @click.self="trying = false"
         >
-          <section class="pop flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden">
+          <section
+            ref="tryPanelEl"
+            role="dialog"
+            aria-modal="true"
+            :aria-labelledby="tryTitleId"
+            tabindex="-1"
+            class="pop flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden outline-none"
+          >
             <header class="flex items-center justify-between border-b border-line px-5 py-3">
-              <h2 class="text-[15px] font-semibold">试运行</h2>
+              <h2 :id="tryTitleId" class="text-[15px] font-semibold">试运行</h2>
               <button class="btn btn-ghost px-1.5" aria-label="关闭" @click="trying = false"><X :size="16" /></button>
             </header>
             <div class="space-y-3.5 overflow-y-auto p-5">

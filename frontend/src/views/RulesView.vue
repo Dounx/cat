@@ -130,8 +130,12 @@ function describe(r: Rule): string {
           <div
             v-for="r in hub.rules"
             :key="r.id"
+            role="button"
+            tabindex="0"
             class="row link flex cursor-pointer items-center gap-4 px-4 py-3"
             @click="editing = JSON.parse(JSON.stringify(r))"
+            @keydown.enter="editing = JSON.parse(JSON.stringify(r))"
+            @keydown.space.prevent="editing = JSON.parse(JSON.stringify(r))"
           >
             <div class="min-w-0 flex-1 transition-opacity duration-200" :class="{ 'opacity-50': !r.enabled }">
               <div class="text-sm font-medium">{{ r.name || '未命名规则' }}</div>
@@ -167,6 +171,7 @@ function describe(r: Rule): string {
               type="checkbox"
               :checked="r.enabled"
               :title="r.enabled ? '已启用' : '已停用'"
+              :aria-label="`${r.enabled ? '停用' : '启用'}规则 ${r.name || '未命名规则'}`"
               @click.stop
               @change="toggle(r)"
             />

@@ -460,9 +460,12 @@ async function replay() {
             <tr
               v-for="e in filtered"
               :key="e.id"
+              tabindex="0"
               class="cursor-pointer"
               :class="{ 'row-arrived': arrivedIds.has(e.id) }"
               @click="selected = e"
+              @keydown.enter="selected = e"
+              @keydown.space.prevent="selected = e"
             >
               <td class="w-36 py-2.5 pr-3 pl-4 font-mono text-xs whitespace-nowrap text-mute tabular-nums">
                 {{ clock(e.time) }}

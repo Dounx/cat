@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { Check, Copy, Download, X } from 'lucide-vue-next'
 import { useHub } from '../hub'
 import { exportRule, fileName } from '../share'
 import type { Rule } from '../types'
+import { useOverlay } from '../composables/useOverlay'
 
 const props = defineProps<{ rule: Rule }>()
-defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: [] }>()
 const hub = useHub()
+const panelEl = ref<HTMLElement | null>(null)
+const titleId = useId()
+useOverlay(panelEl, () => emit('close'))
 
 const text = computed(() => JSON.stringify(exportRule(props.rule, hub.instances), null, 2))
 const copied = ref(false)
@@ -26,11 +30,18 @@ function download() {
 </script>
 
 <template>
-  <div class="scrim fixed inset-0 z-50 flex items-start justify-center p-4 pt-[10vh]" @click.self="$emit('close')">
-    <section class="pop flex max-h-[78vh] w-full max-w-xl flex-col overflow-hidden">
+  <div class="scrim fixed inset-0 z-50 flex items-start justify-center p-4 pt-[10vh]" @click.self="emit('close')">
+    <section
+      ref="panelEl"
+      role="dialog"
+      aria-modal="true"
+      :aria-labelledby="titleId"
+      tabindex="-1"
+      class="pop flex max-h-[78vh] w-full max-w-xl flex-col overflow-hidden outline-none"
+    >
       <header class="flex items-center gap-2 border-b border-line px-4 py-3">
-        <h2 class="mr-auto text-[15px] font-semibold">导出规则</h2>
-        <button class="btn btn-ghost px-1.5" aria-label="关闭" @click="$emit('close')"><X :size="16" /></button>
+        <h2 :id="titleId" class="mr-auto text-[15px] font-semibold">导出规则</h2>
+        <button class="btn btn-ghost px-1.5" aria-label="关闭" @click="emit('close')"><X :size="16" /></button>
       </header>
       <div class="flex min-h-0 flex-1 flex-col gap-3 p-4">
         <p class="text-sm text-mute">

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import QRCode from 'qrcode'
 import { CircleCheck, CircleX, ExternalLink, LoaderCircle, X } from 'lucide-vue-next'
 import { useHub } from '../hub'
 import { get, post } from '../api'
 import type { Plugin, Schema } from '../types'
+import { useOverlay } from '../composables/useOverlay'
 import SchemaForm from './SchemaForm.vue'
 
 interface Step {
@@ -33,6 +34,11 @@ const props = defineProps<{ plugin: Plugin; instanceId?: string }>()
 const emit = defineEmits<{ close: []; rule: [] }>()
 const hub = useHub()
 
+const panelEl = ref<HTMLElement | null>(null)
+const titleId = useId()
+useOverlay(panelEl, () => {
+  void cancel()
+})
 const session = ref<Session | null>(null)
 const startError = ref('')
 const values = ref<Record<string, any>>({})
@@ -100,9 +106,16 @@ async function cancel() {
 
 <template>
   <div class="scrim fixed inset-0 z-50 flex items-center justify-center p-4">
-    <section class="pop flex max-h-full w-full max-w-md flex-col overflow-hidden">
+    <section
+      ref="panelEl"
+      role="dialog"
+      aria-modal="true"
+      :aria-labelledby="titleId"
+      tabindex="-1"
+      class="pop flex max-h-full w-full max-w-md flex-col overflow-hidden outline-none"
+    >
       <header class="flex items-center justify-between border-b border-line px-5 py-3">
-        <h2 class="text-[15px] font-semibold">接入 {{ plugin.name }}</h2>
+        <h2 :id="titleId" class="text-[15px] font-semibold">接入 {{ plugin.name }}</h2>
         <button class="btn btn-ghost px-1.5" aria-label="关闭" @click="cancel"><X :size="16" /></button>
       </header>
 

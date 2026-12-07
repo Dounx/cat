@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, useId } from 'vue'
 import { ArrowLeft, Check, FileUp, Plus, X } from 'lucide-vue-next'
 import { useHub } from '../hub'
 import { importRule, needsOf, parseShared, suggest, type Need, type Shared } from '../share'
 import type { Rule } from '../types'
+import { useOverlay } from '../composables/useOverlay'
 import ConnectDialog from './ConnectDialog.vue'
 
 const emit = defineEmits<{ start: [rule: Rule]; close: [] }>()
 const hub = useHub()
+const panelEl = ref<HTMLElement | null>(null)
+const titleId = useId()
+useOverlay(panelEl, () => emit('close'))
 
 const text = ref('')
 const error = ref('')
@@ -47,12 +51,19 @@ function start() {
 
 <template>
   <div class="scrim fixed inset-0 z-40 flex items-start justify-center p-4 pt-[10vh]" @click.self="emit('close')">
-    <section class="pop flex max-h-[78vh] w-full max-w-xl flex-col overflow-hidden">
+    <section
+      ref="panelEl"
+      role="dialog"
+      aria-modal="true"
+      :aria-labelledby="titleId"
+      tabindex="-1"
+      class="pop flex max-h-[78vh] w-full max-w-xl flex-col overflow-hidden outline-none"
+    >
       <header class="flex items-center gap-2 border-b border-line px-4 py-3">
         <button v-if="shared" class="btn btn-ghost px-1.5" aria-label="返回" @click="shared = null">
           <ArrowLeft :size="16" />
         </button>
-        <h2 class="mr-auto truncate text-[15px] font-semibold">
+        <h2 :id="titleId" class="mr-auto truncate text-[15px] font-semibold">
           {{ shared ? `导入「${shared.name || '未命名规则'}」` : '导入规则' }}
         </h2>
         <button class="btn btn-ghost px-1.5" aria-label="关闭" @click="emit('close')"><X :size="16" /></button>
@@ -62,6 +73,7 @@ function start() {
         <p class="text-sm text-mute">粘贴别人导出的规则，或选一个 .cat-rule.json 文件。</p>
         <textarea
           v-model="text"
+          autofocus
           class="input min-h-40 flex-1 font-mono text-xs"
           placeholder='{ "format": "cat-rule", … }'
           spellcheck="false"

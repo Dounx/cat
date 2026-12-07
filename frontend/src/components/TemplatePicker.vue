@@ -1,14 +1,19 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, useId } from 'vue'
 import { ArrowLeft, Check, ChevronRight, Plus, X } from 'lucide-vue-next'
 import { useHub } from '../hub'
 import type { Plugin, Rule } from '../types'
 import { templates, type Need, type Template } from '../templates'
+import { useOverlay } from '../composables/useOverlay'
 import ConnectDialog from './ConnectDialog.vue'
 
-defineProps<{ inline?: boolean }>()
+const props = defineProps<{ inline?: boolean }>()
 const emit = defineEmits<{ start: [rule: Rule]; close: [] }>()
 const hub = useHub()
+const panelEl = ref<HTMLElement | null>(null)
+const titleId = useId()
+const isModal = computed(() => !props.inline)
+useOverlay(panelEl, () => emit('close'), { active: isModal })
 
 const picked = ref<Template | null>(null)
 const chosen = reactive<Record<string, string>>({})
@@ -52,7 +57,14 @@ function start() {
     :class="inline ? '' : 'scrim fixed inset-0 z-40 flex items-start justify-center p-4 pt-[10vh]'"
     @click.self="!inline && emit('close')"
   >
-    <section :class="inline ? '' : 'pop flex max-h-[78vh] w-full max-w-xl flex-col overflow-hidden'">
+    <section
+      ref="panelEl"
+      :role="inline ? undefined : 'dialog'"
+      :aria-modal="inline ? undefined : 'true'"
+      :aria-labelledby="inline ? undefined : titleId"
+      :tabindex="inline ? undefined : -1"
+      :class="inline ? '' : 'pop flex max-h-[78vh] w-full max-w-xl flex-col overflow-hidden outline-none'"
+    >
       <header
         v-if="!inline || picked"
         class="flex items-center gap-2"
@@ -61,7 +73,9 @@ function start() {
         <button v-if="picked" class="btn btn-ghost px-1.5" aria-label="返回" @click="picked = null">
           <ArrowLeft :size="16" />
         </button>
-        <h2 class="mr-auto text-[15px] font-semibold">{{ picked ? picked.title : '新建规则：你想做什么' }}</h2>
+        <h2 :id="titleId" class="mr-auto text-[15px] font-semibold">
+          {{ picked ? picked.title : '新建规则：你想做什么' }}
+        </h2>
         <button v-if="!inline" class="btn btn-ghost px-1.5" aria-label="关闭" @click="emit('close')">
           <X :size="16" />
         </button>

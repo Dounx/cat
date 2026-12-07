@@ -134,6 +134,8 @@ onMounted(() => {
           <button
             class="flex cursor-pointer items-center gap-1 pt-0.5 text-xs text-mute tabular-nums hover:text-accent"
             :title="`当前版本 ${hub.update.version}${hub.update.channel ? `（${channelLabel}）` : ''}，点击管理更新`"
+            :aria-expanded="updateMenuOpen"
+            aria-haspopup="menu"
             @click="updateMenuOpen = !updateMenuOpen"
           >
             <span class="max-w-44 truncate">{{ checking ? '正在检查…' : hub.update.version }}</span>
@@ -319,7 +321,7 @@ onMounted(() => {
 
     <Transition name="modal">
       <div v-if="hub.needAuth" class="scrim fixed inset-0 z-50 flex items-center justify-center">
-        <form class="pop w-80 p-5" @submit.prevent="login">
+        <form role="dialog" aria-modal="true" aria-label="需要访问令牌" class="pop w-80 p-5" @submit.prevent="login">
           <h2 class="mb-1 text-base font-semibold">需要访问令牌</h2>
           <p class="mb-3 text-xs text-mute">填写启动 catd 时设置的 --token。</p>
           <input v-model="token" type="password" class="input" autofocus />

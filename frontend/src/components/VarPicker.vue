@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, type Component } from 'vue'
 import { Braces } from 'lucide-vue-next'
+import { useOverlay } from '../composables/useOverlay'
 
 export interface VarGroup {
   title: string
@@ -15,22 +16,17 @@ const emit = defineEmits<{ pick: [expr: string] }>()
 
 const open = ref(false)
 const root = ref<HTMLElement>()
+const popEl = ref<HTMLElement | null>(null)
+useOverlay(popEl, () => (open.value = false), { active: open, trapFocus: false, autoFocus: false, restoreFocus: false })
 
 function outside(e: MouseEvent) {
   if (open.value && !root.value?.contains(e.target as Node)) open.value = false
 }
-function onKey(e: KeyboardEvent) {
-  if (!open.value || e.key !== 'Escape') return
-  e.stopPropagation()
-  open.value = false
-}
 onMounted(() => {
   window.addEventListener('mousedown', outside)
-  window.addEventListener('keydown', onKey, true)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('mousedown', outside)
-  window.removeEventListener('keydown', onKey, true)
 })
 
 function pick(expr: string) {
@@ -45,6 +41,8 @@ function pick(expr: string) {
       type="button"
       class="flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-mute hover:bg-sunken hover:text-accent"
       :class="{ '!bg-accent-soft !text-accent': open }"
+      :aria-expanded="open"
+      aria-haspopup="listbox"
       @mousedown.prevent
       @click="open = !open"
     >
@@ -52,6 +50,7 @@ function pick(expr: string) {
     </button>
     <div
       v-if="open"
+      ref="popEl"
       class="pop absolute right-0 z-10 mt-1 max-h-72 w-72 overflow-y-auto p-1.5"
       style="animation: item-in 0.16s var(--ease-glide)"
       @mousedown.prevent

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Check, Plus, X } from 'lucide-vue-next'
+import { useOverlay } from '../composables/useOverlay'
 
 export interface Choice {
   value: string
@@ -23,6 +24,13 @@ const open = ref(false)
 const at = ref(0)
 const root = ref<HTMLElement>()
 const box = ref<HTMLInputElement>()
+const menuEl = ref<HTMLElement | null>(null)
+useOverlay(menuEl, () => (open.value = false), {
+  active: open,
+  trapFocus: false,
+  autoFocus: false,
+  restoreFocus: false,
+})
 
 const matches = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -49,7 +57,12 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault()
     open.value = true
-    if (count.value) at.value = (at.value + (e.key === 'ArrowDown' ? 1 : count.value - 1)) % count.value
+    if (count.value) {
+      at.value = (at.value + (e.key === 'ArrowDown' ? 1 : count.value - 1)) % count.value
+      void nextTick(() => {
+        menuEl.value?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({ block: 'nearest' })
+      })
+    }
   } else if (e.key === 'Enter') {
     e.preventDefault()
     const row = rows.value[at.value]
@@ -63,18 +76,11 @@ function onKey(e: KeyboardEvent) {
 function outside(e: MouseEvent) {
   if (open.value && !root.value?.contains(e.target as Node)) open.value = false
 }
-function onEscape(e: KeyboardEvent) {
-  if (!open.value || e.key !== 'Escape') return
-  e.stopPropagation()
-  open.value = false
-}
 onMounted(() => {
   window.addEventListener('mousedown', outside)
-  window.addEventListener('keydown', onEscape, true)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('mousedown', outside)
-  window.removeEventListener('keydown', onEscape, true)
 })
 </script>
 
@@ -87,6 +93,7 @@ onBeforeUnmount(() => {
           type="button"
           class="cursor-pointer text-mute hover:text-bad"
           :title="`去掉 ${v}`"
+          :aria-label="`去掉 ${v}`"
           @click.stop="toggle(v)"
         >
           <X :size="11" />
@@ -103,13 +110,19 @@ onBeforeUnmount(() => {
         @keydown="onKey"
       />
     </div>
-    <div v-if="open" class="pop absolute right-0 left-0 z-10 mt-1 max-h-64 overflow-y-auto p-1.5" @mousedown.prevent>
+    <div
+      v-if="open"
+      ref="menuEl"
+      class="pop absolute right-0 left-0 z-10 mt-1 max-h-64 overflow-y-auto p-1.5"
+      @mousedown.prevent
+    >
       <button
         v-for="(o, i) in rows"
         :key="o.value"
         type="button"
         class="flex w-full cursor-pointer items-baseline gap-2 rounded-md px-2 py-1 text-left hover:bg-sunken"
         :class="{ 'bg-sunken': i === at }"
+        :data-active="i === at"
         @click="toggle(o.value)"
       >
         <Check :size="12" class="shrink-0 self-center text-accent" :class="{ invisible: !chosen.includes(o.value) }" />
@@ -121,6 +134,7 @@ onBeforeUnmount(() => {
         type="button"
         class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-sunken"
         :class="{ 'bg-sunken': at === rows.length }"
+        :data-active="at === rows.length"
         @click="toggle(typed)"
       >
         <Plus :size="12" class="shrink-0 text-accent" />添加「{{ typed }}」

@@ -370,15 +370,29 @@ const levelClass = (lvl: string) => {
             <button class="btn btn-ghost px-2" title="日志" aria-label="日志" @click="openInstanceLogs(i)">
               <ScrollText :size="15" />
             </button>
-            <button class="btn btn-ghost px-2" title="编辑" @click="edit(i)"><Pencil :size="15" /></button>
-            <button class="btn btn-ghost px-2" title="重启" :disabled="restarting[i.id]" @click="restart(i)">
+            <button class="btn btn-ghost px-2" title="编辑" aria-label="编辑" @click="edit(i)">
+              <Pencil :size="15" />
+            </button>
+            <button
+              class="btn btn-ghost px-2"
+              title="重启"
+              aria-label="重启"
+              :disabled="restarting[i.id]"
+              @click="restart(i)"
+            >
               <RefreshCw :size="15" :class="{ spin: restarting[i.id] }" />
             </button>
-            <button class="btn btn-ghost btn-danger px-2" title="删除" @click="remove(i)">
+            <button class="btn btn-ghost btn-danger px-2" title="删除" aria-label="删除" @click="remove(i)">
               <Trash2 :size="15" />
             </button>
           </div>
-          <input type="checkbox" :checked="i.enabled" :title="i.enabled ? '停用' : '启用'" @change="toggle(i)" />
+          <input
+            type="checkbox"
+            :checked="i.enabled"
+            :title="i.enabled ? '停用' : '启用'"
+            :aria-label="`${i.enabled ? '停用' : '启用'} ${i.name}`"
+            @change="toggle(i)"
+          />
         </div>
       </TransitionGroup>
       <div v-if="takesCalls" class="flex flex-wrap items-center justify-between gap-2 text-xs text-mute">
