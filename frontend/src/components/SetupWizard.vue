@@ -44,6 +44,8 @@ const startError = ref('')
 const values = ref<Record<string, any>>({})
 const qr = ref('')
 const busy = ref(false)
+const cancelling = ref(false)
+let unmounted = false
 let timer: ReturnType<typeof setInterval> | undefined
 
 const step = computed(() => session.value?.step)
@@ -77,27 +79,43 @@ watch(
 
 onMounted(async () => {
   try {
-    session.value = await post<Session>('/setup', { plugin: props.plugin.id, instance_id: props.instanceId || '' })
-    values.value = { ...(session.value.step?.values || {}) }
+    const created = await post<Session>('/setup', { plugin: props.plugin.id, instance_id: props.instanceId || '' })
+    if (unmounted) {
+      void post(`/setup/${created.id}/answer`, { cancel: true }).catch(() => {})
+      return
+    }
+    session.value = created
+    values.value = { ...(created.step?.values || {}) }
   } catch (e: any) {
-    startError.value = e.message
+    if (!unmounted) startError.value = e.message
     return
   }
   const refresh = async () => {
-    if (session.value && !finished.value)
-      apply(await get<Session>(`/setup/${session.value.id}`).catch(() => session.value!))
+    if (unmounted || !session.value || finished.value) return
+    const latest = await get<Session>(`/setup/${session.value.id}`).catch(() => null)
+    if (!unmounted && latest) apply(latest)
   }
-  refresh()
+  void refresh()
   timer = setInterval(refresh, 1500)
 })
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => {
+  unmounted = true
+  clearInterval(timer)
+})
 
 async function answer(v: Record<string, any>) {
+  if (busy.value || !session.value) return
   busy.value = true
-  await hub.run(async () => apply(await post<Session>(`/setup/${session.value!.id}/answer`, { values: v })))
-  busy.value = false
+  try {
+    await hub.run(async () => apply(await post<Session>(`/setup/${session.value!.id}/answer`, { values: v })))
+  } finally {
+    busy.value = false
+  }
 }
 async function cancel() {
+  if (cancelling.value) return
+  cancelling.value = true
+  clearInterval(timer)
   if (session.value && !finished.value)
     await post(`/setup/${session.value.id}/answer`, { cancel: true }).catch(() => {})
   emit('close')
@@ -186,8 +204,8 @@ async function cancel() {
         <template v-if="step?.kind === 'confirm' && waiting">
           <button class="btn" :disabled="busy" @click="answer({ confirmed: false })">取消</button>
           <button
-            class="btn btn-primary"
-            :class="{ '!border-bad !bg-bad': step.danger }"
+            class="btn"
+            :class="step.danger ? 'btn-danger-solid' : 'btn-primary'"
             :disabled="busy"
             @click="answer({ confirmed: true })"
           >
