@@ -48,12 +48,12 @@ function showBuilder(n: ENode) {
   n.ask = false
 }
 
-function judgeSchema(n: ENode): Schema | undefined {
-  const params = specOf(n)?.params
+const judgeSchema = computed<Schema | undefined>(() => {
+  const params = specOf(props.node)?.params
   if (!params) return undefined
   const { choices: _, ...properties } = params.properties || {}
   return { ...params, properties, 'x-order': params['x-order']?.filter((k) => k !== 'choices') }
-}
+})
 function showAsk(n: ENode, instance: string) {
   Object.assign(n, { ask: true, action: JUDGE, instance })
   if (!n.params?.prompt) resetParams(n)
@@ -152,7 +152,7 @@ async function test(n: ENode) {
     <SchemaForm
       v-else
       :model-value="node.params || {}"
-      :schema="judgeSchema(node)"
+      :schema="judgeSchema"
       :variables="variablesFor(node)"
       :options-from="node.instance ? `/instances/${node.instance}/options?action=judge` : undefined"
       templated

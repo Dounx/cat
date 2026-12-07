@@ -23,11 +23,38 @@ const emit = defineEmits<{ 'update:modelValue': [value: Record<string, any>] }>(
 const formId = useId()
 const jsonDrafts = ref<Record<string, string>>({})
 const jsonErrors = ref<Record<string, string>>({})
+const lastEmittedJSON = new Map<string, unknown>()
 watch(
   () => props.schema,
   () => {
     jsonDrafts.value = {}
     jsonErrors.value = {}
+    lastEmittedJSON.clear()
+  },
+)
+watch(
+  () => props.modelValue,
+  (val) => {
+    let changedDrafts = false
+    let changedErrors = false
+    const nextDrafts = { ...jsonDrafts.value }
+    const nextErrors = { ...jsonErrors.value }
+    for (const key of new Set([...Object.keys(nextDrafts), ...Object.keys(nextErrors)])) {
+      const external = val?.[key]
+      if (!lastEmittedJSON.has(key) || lastEmittedJSON.get(key) !== external) {
+        if (key in nextDrafts) {
+          delete nextDrafts[key]
+          changedDrafts = true
+        }
+        if (key in nextErrors) {
+          delete nextErrors[key]
+          changedErrors = true
+        }
+        lastEmittedJSON.delete(key)
+      }
+    }
+    if (changedDrafts) jsonDrafts.value = nextDrafts
+    if (changedErrors) jsonErrors.value = nextErrors
   },
 )
 
@@ -152,6 +179,7 @@ function setJSON(key: string, raw: string) {
     const nextErr = { ...jsonErrors.value }
     delete nextErr[key]
     jsonErrors.value = nextErr
+    lastEmittedJSON.set(key, undefined)
     return set(key, undefined)
   }
   try {
@@ -159,6 +187,7 @@ function setJSON(key: string, raw: string) {
     const nextErr = { ...jsonErrors.value }
     delete nextErr[key]
     jsonErrors.value = nextErr
+    lastEmittedJSON.set(key, parsed)
     set(key, parsed)
   } catch {
     if (props.templated && raw.includes('{{')) {
@@ -168,6 +197,7 @@ function setJSON(key: string, raw: string) {
     } else {
       jsonErrors.value = { ...jsonErrors.value, [key]: 'JSON 格式有误，请检查引号与括号' }
     }
+    lastEmittedJSON.set(key, raw)
     set(key, raw)
   }
 }
@@ -176,6 +206,7 @@ function blurJSON(key: string) {
     const next = { ...jsonDrafts.value }
     delete next[key]
     jsonDrafts.value = next
+    lastEmittedJSON.delete(key)
   }
 }
 </script>
