@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useOverlay } from '../composables/useOverlay'
 
 export interface MenuItem {
@@ -24,8 +24,8 @@ function outside(e: Event) {
 }
 const close = () => emit('close')
 
-onMounted(() => {
-  nextTick(() => {
+function place() {
+  void nextTick(() => {
     const el = root.value
     if (!el) return
     pos.value = {
@@ -34,6 +34,12 @@ onMounted(() => {
     }
     el.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true })
   })
+}
+
+watch(() => [props.x, props.y, props.items], place)
+
+onMounted(() => {
+  place()
   window.addEventListener('mousedown', outside, true)
   window.addEventListener('wheel', close, true)
   window.addEventListener('blur', close)
