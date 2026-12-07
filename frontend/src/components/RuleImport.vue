@@ -81,7 +81,7 @@ function start() {
           />
           <p v-if="error" class="rounded-lg bg-bad/10 px-3 py-2 text-sm text-bad">{{ error }}</p>
           <div class="flex justify-end gap-2">
-            <label class="btn cursor-pointer">
+            <label class="btn relative cursor-pointer">
               <FileUp :size="14" />选文件
               <input type="file" accept=".json,application/json" class="sr-only" @change="pick" />
             </label>
