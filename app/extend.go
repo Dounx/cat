@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -112,12 +113,32 @@ func (a *App) extend() error {
 		kind = update.Desktop
 	}
 	a.Updater = update.New(a.opts.UpdateURL, Version, kind, filepath.Join(a.DataDir, "update"))
+	if a.opts.UpdateURL == "" {
+		ch := update.DefaultChannel
+		locked := false
+		if raw := strings.TrimSpace(a.opts.UpdateChannel); raw != "" {
+			if norm, err := update.NormalizeChannel(raw); err == nil {
+				ch = norm
+				locked = true
+			} else {
+				slog.Warn("ignoring invalid update channel", "channel", raw, "err", err)
+			}
+		}
+		if !locked {
+			if saved, ok := a.Engine.Store.KVGet("settings", "update_channel"); ok && strings.TrimSpace(saved) != "" {
+				if norm, err := update.NormalizeChannel(saved); err == nil {
+					ch = norm
+				}
+			}
+		}
+		_ = a.Updater.ConfigureChannel(ch, locked)
+	}
 	var told string
 	a.Updater.Changed = func(s update.Status) {
 		// Once per state: a download reports its progress many times.
-		if state := s.State + s.Latest; state != told {
+		if state := s.State + "|" + s.Channel + "|" + s.Latest; state != told {
 			told = state
-			slog.Info("update", "state", s.State, "running", s.Version, "latest", s.Latest, "reason", s.Reason)
+			slog.Info("update", "state", s.State, "channel", s.Channel, "running", s.Version, "latest", s.Latest, "reason", s.Reason)
 		}
 		a.Engine.Publish("update", s)
 	}
@@ -215,11 +236,48 @@ func (a *App) mcpRoutes(mux *http.ServeMux) {
 	})
 }
 
+// SetUpdateChannel persists the chosen release channel ("latest" or "stable")
+// and switches the updater to it.
+func (a *App) SetUpdateChannel(channel string) (update.Status, error) {
+	norm, err := update.NormalizeChannel(channel)
+	if err != nil {
+		return a.Updater.Status(), err
+	}
+	if cur := a.Updater.Status(); cur.ChannelLocked {
+		return cur, errors.New("更新通道已由启动参数固定")
+	}
+	if err := a.Engine.Store.KVSet("settings", "update_channel", norm); err != nil {
+		return a.Updater.Status(), err
+	}
+	if err := a.Updater.SetChannel(norm); err != nil {
+		return a.Updater.Status(), err
+	}
+	return a.Updater.Status(), nil
+}
+
 // updateRoutes tell what version is running and whether a newer one is
-// there, look for one when asked, and install the one that was downloaded.
+// there, switch release channels, look for one when asked, and install the
+// one that was downloaded.
 func (a *App) updateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/update", func(w http.ResponseWriter, r *http.Request) {
 		api.WriteJSON(w, 200, a.Updater.Status())
+	})
+	mux.HandleFunc("PUT /api/update/channel", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Channel string `json:"channel"`
+		}
+		if !api.ReadJSON(w, r, &body) {
+			return
+		}
+		s, err := a.SetUpdateChannel(body.Channel)
+		if err != nil {
+			api.WriteErr(w, 400, err.Error())
+			return
+		}
+		if s.State != update.Off {
+			go a.Updater.Check(context.Background())
+		}
+		api.WriteJSON(w, 200, s)
 	})
 	mux.HandleFunc("POST /api/update/check", func(w http.ResponseWriter, r *http.Request) {
 		// Not the request's context: a download goes on when the page is closed.

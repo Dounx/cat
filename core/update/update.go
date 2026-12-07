@@ -25,8 +25,42 @@ import (
 	"github.com/dounx/cat/core/pluginhost"
 )
 
-// DefaultURL is the manifest of the latest release.
-const DefaultURL = "https://github.com/Dounx/cat/releases/latest/download/update.json"
+// Release channels.
+const (
+	ChannelLatest  = "latest" // newest commit on main (default)
+	ChannelStable  = "stable" // newest v* tag release
+	DefaultChannel = ChannelLatest
+)
+
+// LatestURL is the rolling manifest built from the newest commit on main.
+const LatestURL = "https://github.com/Dounx/cat/releases/download/main-latest/update.json"
+
+// StableURL is the manifest of the latest tagged release.
+const StableURL = "https://github.com/Dounx/cat/releases/latest/download/update.json"
+
+// DefaultURL is the manifest URL for the default release channel.
+const DefaultURL = LatestURL
+
+// NormalizeChannel validates and normalizes a release channel name.
+// Empty input selects DefaultChannel.
+func NormalizeChannel(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", ChannelLatest:
+		return ChannelLatest, nil
+	case ChannelStable:
+		return ChannelStable, nil
+	default:
+		return "", fmt.Errorf("更新通道只能是 %s（最新版）或 %s（稳定版）", ChannelLatest, ChannelStable)
+	}
+}
+
+// ChannelURL returns the manifest URL for the given release channel.
+func ChannelURL(channel string) string {
+	if strings.EqualFold(strings.TrimSpace(channel), ChannelStable) {
+		return StableURL
+	}
+	return LatestURL
+}
 
 // Dev is the version of a build that was not given one. Such a build is run
 // from a source tree, and never updates itself.
@@ -41,6 +75,7 @@ const (
 // Manifest is update.json, written when a release is published.
 type Manifest struct {
 	Version string `json:"version"`
+	Channel string `json:"channel,omitempty"`
 	// Notes is the page that says what changed.
 	Notes string `json:"notes,omitempty"`
 	// Packages maps a kind, then "os/arch", to the archive for it. The
@@ -62,8 +97,12 @@ const (
 type Status struct {
 	Version string `json:"version"` // what is running
 	State   string `json:"state"`
-	Latest  string `json:"latest,omitempty"`
-	Notes   string `json:"notes,omitempty"`
+	// Channel is the active release channel ("latest" or "stable"), empty
+	// when a custom manifest URL is configured directly.
+	Channel       string `json:"channel,omitempty"`
+	ChannelLocked bool   `json:"channel_locked,omitempty"`
+	Latest        string `json:"latest,omitempty"`
+	Notes         string `json:"notes,omitempty"`
 	// Reason says why, for Manual and Failed.
 	Reason string `json:"reason,omitempty"`
 	// Done and Total are the bytes of a download; Total is -1 when unknown.
@@ -77,32 +116,50 @@ type Updater struct {
 	// has been replaced the system no longer tells.
 	Exe    string
 	Client *http.Client
+	// ChannelURLs overrides the manifest URL per channel (used in tests).
+	ChannelURLs map[string]string
 	// Changed is told every new status.
 	Changed func(Status)
 	// Restart starts the app again from Exe. Without it an installed update
 	// waits for the next start.
 	Restart func()
 
-	url, kind, dir string
-	root, rel      string
+	customURL, kind, dir string
+	root, rel            string
 
-	busy   sync.Mutex // one check or install at a time
-	mu     sync.Mutex
-	status Status
-	staged string // the unpacked package, when Ready
+	busy        sync.Mutex // one check or install at a time
+	mu          sync.Mutex
+	channel     string
+	locked      bool
+	gen         uint64
+	status      Status
+	staged      string // the unpacked package, when Ready
+	checkCancel context.CancelFunc
 }
 
 // New makes the updater of a build of the given version and kind, reading the
-// manifest at url ("" for DefaultURL, "off" for none) and keeping downloads
-// in dir.
+// manifest at url ("" for the active channel's URL, "off" for none) and
+// keeping downloads in dir.
 func New(url, version, kind, dir string) *Updater {
-	if url == "" {
-		url = DefaultURL
-	}
 	if version == "" {
 		version = Dev
 	}
-	u := &Updater{url: url, kind: kind, dir: dir, status: Status{Version: version, State: Off}}
+	u := &Updater{
+		kind:    kind,
+		dir:     dir,
+		channel: DefaultChannel,
+		status:  Status{Version: version, State: Off, Channel: DefaultChannel},
+	}
+	if url == "off" {
+		u.locked = true
+		u.status.ChannelLocked = true
+	} else if url != "" {
+		u.customURL = url
+		u.channel = ""
+		u.locked = true
+		u.status.Channel = ""
+		u.status.ChannelLocked = true
+	}
 	exe, err := os.Executable()
 	if err == nil {
 		exe, err = filepath.EvalSymlinks(exe)
@@ -117,19 +174,143 @@ func New(url, version, kind, dir string) *Updater {
 	return u
 }
 
+// ConfigureChannel sets the initial channel and whether it is locked by startup
+// flags/environment. It is a no-op when an explicit manifest URL was passed.
+func (u *Updater) ConfigureChannel(channel string, locked bool) error {
+	norm, err := NormalizeChannel(channel)
+	if err != nil {
+		return err
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.customURL != "" {
+		return nil
+	}
+	u.channel = norm
+	u.locked = locked
+	u.gen++
+	u.status.Channel = norm
+	u.status.ChannelLocked = locked
+	return nil
+}
+
+// SetChannel switches the active release channel unless locked by startup
+// flags or a custom manifest URL. Any staged update from the previous channel
+// is discarded and an in-flight check is cancelled.
+func (u *Updater) SetChannel(channel string) error {
+	norm, err := NormalizeChannel(channel)
+	if err != nil {
+		return err
+	}
+	u.mu.Lock()
+	if u.locked || u.customURL != "" {
+		u.mu.Unlock()
+		return errors.New("更新通道已由启动参数固定")
+	}
+	if u.channel == norm {
+		u.mu.Unlock()
+		return nil
+	}
+	u.channel = norm
+	u.gen++
+	u.status.Channel = norm
+	if u.status.State != Off && u.status.State != Restarting {
+		u.staged = ""
+		u.status.State = Current
+		u.status.Latest = ""
+		u.status.Notes = ""
+		u.status.Reason = ""
+		u.status.Done = 0
+		u.status.Total = 0
+	}
+	s := u.status
+	changed := u.Changed
+	cancel := u.checkCancel
+	u.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if changed != nil {
+		changed(s)
+	}
+	return nil
+}
+
+func (u *Updater) manifestTarget() (gen uint64, url, channel string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.customURL != "" {
+		return u.gen, u.customURL, ""
+	}
+	ch := u.channel
+	if ch == "" {
+		ch = DefaultChannel
+	}
+	if u.ChannelURLs != nil {
+		if override := u.ChannelURLs[ch]; override != "" {
+			return u.gen, override, ch
+		}
+	}
+	return u.gen, ChannelURL(ch), ch
+}
+
+func (u *Updater) genMatches(want uint64) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.gen == want
+}
+
 func (u *Updater) Status() Status {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return u.status
 }
 
+func (u *Updater) setIfGen(gen uint64, fn func(s *Status)) (Status, bool) {
+	u.mu.Lock()
+	if u.gen != gen {
+		s := u.status
+		u.mu.Unlock()
+		return s, false
+	}
+	fn(&u.status)
+	s := u.status
+	changed := u.Changed
+	u.mu.Unlock()
+	if changed != nil {
+		changed(s)
+	}
+	return s, true
+}
+
+func (u *Updater) finishStagedIfGen(gen uint64, staged string) (Status, bool) {
+	u.mu.Lock()
+	if u.gen != gen {
+		s := u.status
+		u.mu.Unlock()
+		return s, false
+	}
+	u.staged = staged
+	u.status.State = Ready
+	u.status.Done = 0
+	u.status.Total = 0
+	s := u.status
+	changed := u.Changed
+	u.mu.Unlock()
+	if changed != nil {
+		changed(s)
+	}
+	return s, true
+}
+
 func (u *Updater) set(fn func(s *Status)) Status {
 	u.mu.Lock()
 	fn(&u.status)
 	s := u.status
+	changed := u.Changed
 	u.mu.Unlock()
-	if u.Changed != nil {
-		u.Changed(s)
+	if changed != nil {
+		changed(s)
 	}
 	return s
 }
@@ -160,47 +341,94 @@ func (u *Updater) Check(ctx context.Context) Status {
 	if was.State == Off || was.State == Restarting {
 		return was
 	}
-	m, err := u.fetch(ctx)
+	gen, targetURL, targetCh := u.manifestTarget()
+	checkCtx, cancel := context.WithCancel(ctx)
+	u.mu.Lock()
+	u.checkCancel = cancel
+	u.mu.Unlock()
+	defer func() {
+		cancel()
+		u.mu.Lock()
+		u.checkCancel = nil
+		u.mu.Unlock()
+	}()
+
+	m, err := u.fetch(checkCtx, targetURL)
+	if !u.genMatches(gen) {
+		return u.Status()
+	}
 	if err != nil {
 		// What is already unpacked stays ready to install.
 		if was.State == Ready {
 			return was
 		}
-		return u.set(func(s *Status) { s.State, s.Reason = Failed, err.Error() })
+		s, _ := u.setIfGen(gen, func(s *Status) { s.State, s.Reason = Failed, err.Error() })
+		return s
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	if !Newer(m.Version, was.Version) {
-		_ = os.RemoveAll(filepath.Join(u.dir, "app"))
-		return u.set(func(s *Status) { *s = Status{Version: s.Version, State: Current, CheckedAt: now} })
+		s, ok := u.setIfGen(gen, func(s *Status) {
+			u.staged = ""
+			*s = Status{
+				Version:       s.Version,
+				Channel:       s.Channel,
+				ChannelLocked: s.ChannelLocked,
+				State:         Current,
+				CheckedAt:     now,
+			}
+		})
+		if ok {
+			_ = os.RemoveAll(filepath.Join(u.dir, "app"))
+		}
+		return s
 	}
-	found := Status{Version: was.Version, Latest: m.Version, Notes: m.Notes, CheckedAt: now}
+	found := Status{
+		Version:       was.Version,
+		Channel:       targetCh,
+		ChannelLocked: was.ChannelLocked,
+		Latest:        m.Version,
+		Notes:         m.Notes,
+		CheckedAt:     now,
+	}
 	if was.State == Ready && was.Latest == m.Version {
 		return was
 	}
 	art, ok := m.Packages[u.kind][runtime.GOOS+"/"+runtime.GOARCH]
 	if !ok {
 		found.State, found.Reason = Manual, "这一版没有给这个系统的安装包"
-		return u.set(func(s *Status) { *s = found })
+		s, _ := u.setIfGen(gen, func(s *Status) { *s = found })
+		return s
 	}
 	if !writable(u.root) {
 		found.State, found.Reason = Manual, "Cat 装在 "+u.root+"，这里改不了它的文件"
-		return u.set(func(s *Status) { *s = found })
+		s, _ := u.setIfGen(gen, func(s *Status) { *s = found })
+		return s
 	}
 	found.State = Downloading
-	u.set(func(s *Status) { *s = found })
-	staged, err := u.download(ctx, m.Version, art)
-	if err != nil {
-		return u.set(func(s *Status) { s.State, s.Reason, s.Done, s.Total = Failed, err.Error(), 0, 0 })
+	if s, ok := u.setIfGen(gen, func(s *Status) { *s = found }); !ok {
+		return s
 	}
-	u.mu.Lock()
-	u.staged = staged
-	u.mu.Unlock()
-	return u.set(func(s *Status) { s.State, s.Done, s.Total = Ready, 0, 0 })
+	staged, err := u.download(checkCtx, gen, m.Version, art)
+	if !u.genMatches(gen) {
+		if staged != "" {
+			_ = os.RemoveAll(filepath.Join(u.dir, "app"))
+		}
+		return u.Status()
+	}
+	if err != nil {
+		s, _ := u.setIfGen(gen, func(s *Status) { s.State, s.Reason, s.Done, s.Total = Failed, err.Error(), 0, 0 })
+		return s
+	}
+	s, ok := u.finishStagedIfGen(gen, staged)
+	if !ok {
+		_ = os.RemoveAll(filepath.Join(u.dir, "app"))
+	}
+	return s
 }
 
-func (u *Updater) fetch(ctx context.Context) (*Manifest, error) {
+func (u *Updater) fetch(ctx context.Context, manifestURL string) (*Manifest, error) {
 	var raw []byte
-	if path, ok := strings.CutPrefix(u.url, "file://"); ok {
+	if path, ok := strings.CutPrefix(manifestURL, "file://"); ok {
 		b, err := os.ReadFile(path)
 		if err != nil {
 			return nil, err
@@ -209,7 +437,7 @@ func (u *Updater) fetch(ctx context.Context) (*Manifest, error) {
 	} else {
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, "GET", u.url, nil)
+		req, err := http.NewRequestWithContext(ctx, "GET", manifestURL, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -242,7 +470,7 @@ func (u *Updater) fetch(ctx context.Context) (*Manifest, error) {
 
 // download fetches, verifies and unpacks the archive, and returns the
 // directory in it that is laid out as the installed app is.
-func (u *Updater) download(ctx context.Context, version string, art pluginhost.Artifact) (string, error) {
+func (u *Updater) download(ctx context.Context, gen uint64, version string, art pluginhost.Artifact) (string, error) {
 	deps := &pluginhost.Deps{Dir: u.dir, Client: u.Client}
 	dep := pluginhost.Dependency{Name: u.kind, Version: version, Platforms: map[string]pluginhost.Artifact{"any": art}}
 	if !deps.Installed("app", dep) {
@@ -255,7 +483,7 @@ func (u *Updater) download(ctx context.Context, version string, art pluginhost.A
 			return
 		}
 		last = time.Now()
-		u.set(func(s *Status) { s.Done, s.Total = done, total })
+		u.setIfGen(gen, func(s *Status) { s.Done, s.Total = done, total })
 	})
 	if err != nil {
 		return "", err
@@ -441,8 +669,10 @@ func copyFile(src, dst string, perm os.FileMode) error {
 }
 
 // Newer reports whether version a is later than b. Versions are numbers
-// separated by dots, with or without a leading "v"; one that cannot be read
-// is never newer, and anything is newer than one that cannot be read.
+// separated by dots, with or without a leading "v", optionally followed by a
+// main-channel build suffix "-main.<count>.<sha>" (which ranks ahead of the
+// same numeric base tag, and behind any higher numeric tag). One that cannot
+// be read is never newer, and anything is newer than one that cannot be read.
 func Newer(a, b string) bool {
 	x, ok := parse(a)
 	if !ok {
@@ -452,37 +682,55 @@ func Newer(a, b string) bool {
 	if !ok {
 		return true
 	}
-	for i := 0; i < len(x) || i < len(y); i++ {
+	for i := 0; i < len(x.nums) || i < len(y.nums); i++ {
 		var p, q int
-		if i < len(x) {
-			p = x[i]
+		if i < len(x.nums) {
+			p = x.nums[i]
 		}
-		if i < len(y) {
-			q = y[i]
+		if i < len(y.nums) {
+			q = y.nums[i]
 		}
 		if p != q {
 			return p > q
 		}
 	}
-	return false
+	return x.mainN > y.mainN
 }
 
-func parse(v string) ([]int, bool) {
+type parsedVersion struct {
+	nums  []int
+	mainN int
+}
+
+func parse(v string) (parsedVersion, bool) {
 	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
-	// A suffix such as -rc1 or +build is not compared.
+	var suffix string
 	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		suffix = v[i+1:]
 		v = v[:i]
 	}
 	if v == "" {
-		return nil, false
+		return parsedVersion{}, false
 	}
 	var out []int
 	for _, part := range strings.Split(v, ".") {
 		n, err := strconv.Atoi(part)
 		if err != nil || n < 0 {
-			return nil, false
+			return parsedVersion{}, false
 		}
 		out = append(out, n)
 	}
-	return out, true
+	var mainN int
+	if rest, ok := strings.CutPrefix(suffix, "main."); ok {
+		numStr := rest
+		if dot := strings.IndexByte(rest, '.'); dot >= 0 {
+			numStr = rest[:dot]
+		}
+		n, err := strconv.Atoi(numStr)
+		if err != nil || n < 0 {
+			return parsedVersion{}, false
+		}
+		mainN = n
+	}
+	return parsedVersion{nums: out, mainN: mainN}, true
 }

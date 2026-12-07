@@ -31,6 +31,16 @@ func TestNewer(t *testing.T) {
 		{"0.2.0-rc1", "0.1.0", true},
 		{"latest", "0.1.0", false},
 		{"0.1.0", "dev", true},
+		// main-channel builds: newer than same base tag, older than next tag
+		{"0.1.0-main.3.064f425", "0.1.0", true},
+		{"0.1.0-main.4.abcdef0", "0.1.0-main.3.064f425", true},
+		{"0.1.0-main.3.064f425", "0.1.0-main.3.064f425", false},
+		{"0.1.0-main.3.064f425", "0.1.0-main.4.abcdef0", false},
+		{"0.1.0", "0.1.0-main.3.064f425", false}, // switching back to stable never downgrades
+		{"0.2.0", "0.1.0-main.3.064f425", true},  // next higher stable tag upgrades
+		{"0.1.0-main.0.1111111", "0.1.0", false}, // same commit as tag
+		{"0.1.0", "0.1.0-main.0.1111111", false},
+		{"0.1.0-main.bad.1234567", "0.1.0", false},
 	} {
 		if got := Newer(c.a, c.b); got != c.want {
 			t.Errorf("Newer(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
@@ -266,5 +276,164 @@ func TestDevBuildNeverUpdates(t *testing.T) {
 		if err := u.Apply(); err == nil {
 			t.Error("a build that does not update installed one")
 		}
+	}
+}
+
+func TestNormalizeChannelAndURLs(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want string
+		ok   bool
+	}{
+		{"", ChannelLatest, true},
+		{"latest", ChannelLatest, true},
+		{" LATEST ", ChannelLatest, true},
+		{"stable", ChannelStable, true},
+		{"Stable", ChannelStable, true},
+		{"beta", "", false},
+	} {
+		got, err := NormalizeChannel(c.in)
+		if (err == nil) != c.ok || got != c.want {
+			t.Errorf("NormalizeChannel(%q) = (%q, %v), want (%q, ok=%v)", c.in, got, err, c.want, c.ok)
+		}
+	}
+	if ChannelURL(ChannelLatest) != LatestURL {
+		t.Fatalf("latest URL = %q", ChannelURL(ChannelLatest))
+	}
+	if ChannelURL(ChannelStable) != StableURL {
+		t.Fatalf("stable URL = %q", ChannelURL(ChannelStable))
+	}
+}
+
+func TestChannelSwitchingAndNoDowngrade(t *testing.T) {
+	mainArchive := pack(t, "cat-0.1.0-main.5.abc1234", map[string]string{"catd": "main catd"})
+	stableArchive := pack(t, "cat-v0.2.0", map[string]string{"catd": "stable 0.2.0 catd"})
+	stableVersion := "0.1.0"
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latest/update.json":
+			m := release("0.1.0-main.5.abc1234", mainArchive)(srv.URL)
+			m.Packages[Catd][runtime.GOOS+"/"+runtime.GOARCH] = pluginhost.Artifact{
+				URL:    srv.URL + "/main.zip",
+				SHA256: m.Packages[Catd][runtime.GOOS+"/"+runtime.GOARCH].SHA256,
+			}
+			json.NewEncoder(w).Encode(m)
+		case "/stable/update.json":
+			m := release(stableVersion, stableArchive)(srv.URL)
+			m.Packages[Catd][runtime.GOOS+"/"+runtime.GOARCH] = pluginhost.Artifact{
+				URL:    srv.URL + "/stable.zip",
+				SHA256: m.Packages[Catd][runtime.GOOS+"/"+runtime.GOARCH].SHA256,
+			}
+			json.NewEncoder(w).Encode(m)
+		case "/main.zip":
+			w.Write(mainArchive)
+		case "/stable.zip":
+			w.Write(stableArchive)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "catd"), []byte("old catd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Default channel is latest: running 0.1.0 sees main build and stages it.
+	u := New("", "0.1.0", Catd, t.TempDir())
+	u.Exe, u.root, u.rel = filepath.Join(root, "catd"), root, "catd"
+	u.ChannelURLs = map[string]string{
+		ChannelLatest: srv.URL + "/latest/update.json",
+		ChannelStable: srv.URL + "/stable/update.json",
+	}
+	if s := u.Status(); s.Channel != ChannelLatest || s.ChannelLocked {
+		t.Fatalf("initial status: %+v", s)
+	}
+	if s := u.Check(context.Background()); s.State != Ready || s.Latest != "0.1.0-main.5.abc1234" || s.Channel != ChannelLatest {
+		t.Fatalf("latest check: %+v", s)
+	}
+
+	// Switching to stable clears the staged latest update and reports Current against stable 0.1.0.
+	if err := u.SetChannel(ChannelStable); err != nil {
+		t.Fatal(err)
+	}
+	if s := u.Status(); s.Channel != ChannelStable || s.State != Current || s.Latest != "" {
+		t.Fatalf("after switching to stable: %+v", s)
+	}
+	if s := u.Check(context.Background()); s.State != Current || s.Channel != ChannelStable {
+		t.Fatalf("stable check at 0.1.0: %+v", s)
+	}
+
+	// Running a main build on stable channel does NOT downgrade to 0.1.0.
+	uMain := New("", "0.1.0-main.5.abc1234", Catd, t.TempDir())
+	uMain.Exe, uMain.root, uMain.rel = filepath.Join(root, "catd"), root, "catd"
+	uMain.ChannelURLs = u.ChannelURLs
+	if err := uMain.SetChannel(ChannelStable); err != nil {
+		t.Fatal(err)
+	}
+	if s := uMain.Check(context.Background()); s.State != Current || s.Latest != "" {
+		t.Fatalf("main build on stable 0.1.0 should not downgrade: %+v", s)
+	}
+
+	// Once a higher stable tag (0.2.0) ships, the main build upgrades cleanly.
+	stableVersion = "0.2.0"
+	if s := uMain.Check(context.Background()); s.State != Ready || s.Latest != "0.2.0" || s.Channel != ChannelStable {
+		t.Fatalf("main build on stable 0.2.0 should upgrade: %+v", s)
+	}
+
+	// Locked channel or custom URL rejects runtime channel switches.
+	if err := uMain.ConfigureChannel(ChannelStable, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := uMain.SetChannel(ChannelLatest); err == nil {
+		t.Fatal("locked updater allowed SetChannel")
+	}
+	uCustom := New(srv.URL+"/stable/update.json", "0.1.0", Catd, t.TempDir())
+	if !uCustom.Status().ChannelLocked {
+		t.Fatalf("custom URL should lock channel: %+v", uCustom.Status())
+	}
+	if err := uCustom.SetChannel(ChannelLatest); err == nil {
+		t.Fatal("custom URL updater allowed SetChannel")
+	}
+}
+
+func TestChannelABASwitchDoesNotReportCanceledAsFailed(t *testing.T) {
+	started := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "catd"), []byte("old catd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	u := New("", "0.1.0", Catd, t.TempDir())
+	u.Exe, u.root, u.rel = filepath.Join(root, "catd"), root, "catd"
+	u.ChannelURLs = map[string]string{
+		ChannelLatest: srv.URL + "/latest",
+		ChannelStable: srv.URL + "/stable",
+	}
+
+	done := make(chan Status, 1)
+	go func() { done <- u.Check(context.Background()) }()
+	<-started
+
+	// Switch latest -> stable -> latest while the first check is cancelled.
+	if err := u.SetChannel(ChannelStable); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.SetChannel(ChannelLatest); err != nil {
+		t.Fatal(err)
+	}
+	if s := <-done; s.State == Failed {
+		t.Fatalf("cancelled check after ABA switch polluted state: %+v", s)
+	}
+	if s := u.Status(); s.State != Current || s.Channel != ChannelLatest {
+		t.Fatalf("final status after ABA switch: %+v", s)
 	}
 }

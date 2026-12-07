@@ -333,37 +333,41 @@ make dev-web                             # 同上，但用无窗口的 catd，�
 
 ### 发布
 
-推送和 PR 会跑 CI（`.github/workflows/ci.yml`）。推一个 `v` 开头的标签就会发布：
+PR 会跑 CI（`.github/workflows/ci.yml`）；推送到 `main` 或推一个 `v` 开头的标签都会跑发布流程（`.github/workflows/release.yml`），先跑一遍 CI，再打包发布：
+
+- **最新版通道（`latest`）**：每次推送到 `main` 通过 CI 后自动打包，并原子更新滚动预发布 `main-latest`（版本号形如 `0.1.0-main.<提交数>.<短SHA>`，旧的进行中 `main` 构建会被新的提交自动取消）。
+- **稳定版通道（`stable`）**：推一个 `v` 开头的标签就会创建正式 GitHub Release：
 
 ```bash
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-发布流程（`.github/workflows/release.yml`）先跑一遍 CI，再把这些放进 GitHub Release：
+每次发布会把这些产物放进对应的 GitHub Release：
 
 - `catd-<版本>-<系统>-<架构>.tar.gz`（Windows 是 `.zip`）：`catd` 和全部官方插件，解压即可运行；`SHA256SUMS` 是它们的校验和。
 - 桌面应用，都没有代码签名：
   - macOS：`cat-<版本>-macos-arm64.dmg`（拖拽到「应用程序」安装）和 `.zip`（供自动更新）；首次打开需要在「系统设置 → 隐私与安全性」里放行。
   - Linux：`cat-<版本>-linux-<架构>.deb`（Debian/Ubuntu）、`.rpm`（Fedora/openSUSE，装到 `/opt/cat`）、`.AppImage`（免安装单文件）和 `.tar.gz`（免安装目录，支持自动更新），有 amd64 和 arm64；运行时依赖 GTK 4 与 WebKitGTK 6.0。
   - Windows：`cat-<版本>-windows-amd64-setup.exe`（单用户安装器，装到 `%LOCALAPPDATA%\Programs\Cat`，免管理员权限且支持自动更新）和 `.zip`（免安装目录）；首次运行时 SmartScreen 可能提示，选「仍要运行」。
-- `update.json`：这一版的版本号，和每种安装包在每个平台上的下载地址与 SHA-256。运行中的 Cat 靠它更新自己（见下面的「自动更新」）。
+- `update.json`：这一版的版本号、通道，以及每种安装包在每个平台上的下载地址与 SHA-256。运行中的 Cat 靠它更新自己（见下面的「自动更新」）。
 
 在 Actions 页面手动运行 Release 只构建、不发布，产物留在这次运行的附件里，可以用来试跑。本地也能打同样的包：
 
 ```bash
 make frontend
 python3 scripts/build-release.py v0.2.0      # 输出到 dist/release
-python3 scripts/build-update.py v0.2.0 <基础地址> dist/release   # 在 dist/release 里写出 update.json
+python3 scripts/build-update.py v0.2.0 <基础地址> dist/release --channel stable   # 在 dist/release 里写出 update.json
 ```
 
 ### 自动更新
 
-发布出来的 Cat（桌面应用和 `catd`）会自己更新：启动后不久、之后每 6 小时读一次最新 Release 里的 `update.json`，有新版本就在后台下载、校验 SHA-256 并解压。下载好以后界面右上角出现「更新到 x.y.z」，点了才安装：把新文件换到安装位置，然后重新启动（`catd` 原地换成新程序，进程号不变；桌面应用退出后重新打开）。不点就一直用现在的版本。
+发布出来的 Cat（桌面应用和 `catd`）会自己更新：启动后不久、之后每 6 小时读一次当前通道的 `update.json`，有新版本就在后台下载、校验 SHA-256 并解压。下载好以后界面右上角出现「更新到 ...」，点了才安装：把新文件换到安装位置，然后重新启动（`catd` 原地换成新程序，进程号不变；桌面应用退出后重新打开）。不点就一直用现在的版本。
 
-- 界面左上角的版本号可以点，立即检查一次；桌面应用的托盘菜单里也有「检查更新」。
+- **双通道**：默认使用**最新版（`latest`）**，跟随 `main` 分支最新提交（`releases/download/main-latest/update.json`）；可随时切换为**稳定版（`stable`）**，仅跟随正式 `v*` 标签（`releases/latest/download/update.json`）。从最新版切回稳定版时不会降级，会留在当前版本直到下一个更高版本的稳定标签发布。
+- 点击界面左上角的版本号可以打开更新菜单，切换更新通道或立即检查更新；桌面应用的托盘菜单里也有「检查更新」和「接收 main 最新版」开关。
 - 只替换安装包里有的文件，装在旁边的其它插件和文件不动。
 - 装的位置改不了（比如 `.deb` 装到 `/opt/cat`）或这个平台没有安装包时，只提示有新版本并给出下载页，需要手动安装。
-- `--update <地址>`（或环境变量 `CAT_UPDATE`）换一个 `update.json` 的地址，`--update off` 关掉自动更新。
+- `--update-channel latest|stable`（或环境变量 `CAT_UPDATE_CHANNEL`）可固定更新通道；`--update <地址>`（或环境变量 `CAT_UPDATE`）换一个自定义 `update.json` 地址，`--update off` 关掉自动更新。
 - 版本号在构建时写进程序（`CAT_VERSION=0.2.0 make app`）；没有版本号的构建（`make run`、`make run-web`、`make dev`、`make dev-web`）是 `dev`，从不更新自己。
 - 和插件市场一样，安装包没有代码签名，可信度来自 HTTPS 和 `update.json` 里的校验值。
 

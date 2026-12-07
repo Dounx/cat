@@ -37,7 +37,8 @@ func main() {
 	data := flag.String("data", os.Getenv("CAT_DATA"), "data directory (default ~/.cat)")
 	plugins := flag.String("plugins", os.Getenv("CAT_PLUGINS"), "extra plugin directories")
 	marketURL := flag.String("market", os.Getenv("CAT_MARKET"), "optional third-party plugin market index URL; \"off\" disables it")
-	updateURL := flag.String("update", os.Getenv("CAT_UPDATE"), "update manifest URL; \"off\" never updates (default: the latest release)")
+	updateURL := flag.String("update", os.Getenv("CAT_UPDATE"), "update manifest URL; \"off\" never updates (default: active release channel)")
+	updateChannel := flag.String("update-channel", os.Getenv("CAT_UPDATE_CHANNEL"), "release channel: latest (main) or stable (tags)")
 	hidden := flag.Bool("hidden", false, "start in the tray without opening the window")
 	uiDev := flag.String("ui-dev", os.Getenv("CAT_UI_DEV"), "frontend dev server URL to proxy the UI to (development)")
 	flag.Parse()
@@ -73,7 +74,7 @@ func main() {
 	var logDir string
 	hub, err := app.New(app.Options{
 		Addr: *addr, DataDir: *data, PluginDirs: filepath.SplitList(*plugins),
-		Secrets: secrets, Desktop: true, UIDev: *uiDev, MarketURL: *marketURL, UpdateURL: *updateURL,
+		Secrets: secrets, Desktop: true, UIDev: *uiDev, MarketURL: *marketURL, UpdateURL: *updateURL, UpdateChannel: *updateChannel,
 		OpenURL: func(url string) error { return wails.Browser.OpenURL(url) },
 		OpenLogs: func() error {
 			if logDir == "" {
@@ -161,11 +162,26 @@ func main() {
 			slog.Error("autostart", "err", err)
 		}
 	})
-	if hub.Updater.Status().State != update.Off {
+	var latestChannelItem *application.MenuItem
+	if st := hub.Updater.Status(); st.State != update.Off {
 		menu.Add("检查更新").OnClick(func(*application.Context) {
 			go hub.Updater.Check(context.Background())
 			show()
 		})
+		if !st.ChannelLocked && st.Channel != "" {
+			latestChannelItem = menu.AddCheckbox("接收 main 最新版", st.Channel == update.ChannelLatest)
+			latestChannelItem.OnClick(func(c *application.Context) {
+				ch := update.ChannelStable
+				if c.ClickedMenuItem().Checked() {
+					ch = update.ChannelLatest
+				}
+				if _, err := hub.SetUpdateChannel(ch); err != nil {
+					slog.Error("switch update channel", "err", err)
+					return
+				}
+				go hub.Updater.Check(context.Background())
+			})
+		}
 	}
 	menu.AddSeparator()
 	menu.Add("退出").OnClick(func(*application.Context) { wails.Quit() })
@@ -199,6 +215,12 @@ func main() {
 			case m := <-ch:
 				if m.Kind == "instance" || m.Kind == "plugins" {
 					refresh()
+				} else if m.Kind == "update" && latestChannelItem != nil {
+					want := hub.Updater.Status().Channel == update.ChannelLatest
+					if latestChannelItem.Checked() != want {
+						latestChannelItem.SetChecked(want)
+						menu.Update()
+					}
 				}
 			}
 		}

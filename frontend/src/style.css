@@ -501,6 +501,22 @@ body {
   transform: translate(-50%, 10px) scale(0.96);
 }
 
+.popover-enter-active {
+  transition:
+    opacity 0.16s,
+    transform 0.2s var(--ease-glide);
+}
+.popover-leave-active {
+  transition:
+    opacity 0.12s,
+    transform 0.12s ease-in;
+}
+.popover-enter-from,
+.popover-leave-to {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+}
+
 /* a row that has just arrived (a live event, a run) slides in and glows once */
 tr.arrive-enter-active {
   animation: row-flash 1.1s ease-out;

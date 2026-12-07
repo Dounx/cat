@@ -4,8 +4,14 @@
 set -e
 cd "$(dirname "$0")/.."
 APP=bin/Cat.app
-# The release workflow passes the tag's version.
+# The release workflow passes the build version.
 VERSION=${CAT_VERSION:-0.1.0}
+# CFBundleVersion prefers dot-separated integers (e.g. 0.1.0 or 0.1.0.120).
+BUNDLE_VER=$(printf '%s' "$VERSION" | sed -E -e 's/^v?([0-9]+\.[0-9]+\.[0-9]+)-main\.([0-9]+).*/\1.\2/' -e 't' -e 's/^v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
+case "$BUNDLE_VER" in
+  [0-9]*) ;;
+  *) BUNDLE_VER=0.1.0 ;;
+esac
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS/plugins" "$APP/Contents/Resources"
 cp bin/cat-desktop "$APP/Contents/MacOS/Cat"
@@ -40,7 +46,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>Cat</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUNDLE_VER</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

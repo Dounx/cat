@@ -180,17 +180,22 @@ export interface Run {
   rule?: Rule
 }
 
+export type UpdateChannel = 'latest' | 'stable'
+
 // What the hub knows of its own version and of a newer one.
 export interface Update {
   version: string
   // off: this build does not update. ready: latest is downloaded, and
   // installing it restarts the hub. manual: latest has to be installed by hand.
   state: 'off' | 'current' | 'downloading' | 'ready' | 'manual' | 'failed' | 'restarting'
+  channel?: UpdateChannel
+  channel_locked?: boolean
   latest?: string
   notes?: string
   reason?: string
   done?: number
   total?: number
+  checked_at?: string
 }
 
 export interface LogEntry {

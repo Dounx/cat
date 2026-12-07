@@ -1,10 +1,8 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
-  # Lets the release workflow run the same checks before it publishes.
+  # Lets the release workflow run the same checks on main pushes and tags before publishing.
   workflow_call:
 
 permissions:

@@ -42,8 +42,11 @@ type Options struct {
 	// MarketURL is the plugin market index (http(s):// or file://).
 	MarketURL string
 	// UpdateURL is the manifest the app updates itself from: empty for the
-	// latest release, "off" for never.
+	// active release channel, "off" for never.
 	UpdateURL string
+	// UpdateChannel pins the release channel ("latest" or "stable") when
+	// UpdateURL is empty; empty lets the user switch channels in the UI.
+	UpdateChannel string
 	// Secrets overrides where credentials are kept (default: a private file
 	// in the data directory).
 	Secrets engine.Secrets

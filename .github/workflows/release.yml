@@ -1,26 +1,53 @@
 name: Release
 
-# Pushing a tag like v0.2.0 tests, builds and publishes a GitHub release with:
-#   - catd plus the official plugins, one archive per platform
-#   - the desktop app: .dmg & .zip for macOS, .deb / .rpm / .AppImage /
-#     .tar.gz for Linux, a setup .exe & portable .zip for Windows
-#   - update.json, which running copies read to update themselves
+# Two release channels, both gated by CI:
+#   - stable: pushing a tag like v0.2.0 publishes a regular GitHub release
+#     (served at releases/latest/download/update.json).
+#   - latest: every push to main builds and atomically updates the rolling
+#     "main-latest" pre-release (served at releases/download/main-latest/update.json).
+#     Superseded main runs are cancelled automatically via concurrency.
 #
 # Running it by hand (workflow_dispatch) builds everything and keeps it as
 # workflow artifacts, without publishing.
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      asset_version: ${{ steps.meta.outputs.asset_version }}
+      channel: ${{ steps.meta.outputs.channel }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      should_publish: ${{ steps.meta.outputs.should_publish }}
+      base_tag: ${{ steps.meta.outputs.base_tag }}
+      commit_sha: ${{ steps.meta.outputs.commit_sha }}
+      commit_subject: ${{ steps.meta.outputs.commit_subject }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Resolve release metadata
+        id: meta
+        run: python3 scripts/resolve-version.py --github-output "$GITHUB_OUTPUT"
+
   ci:
     uses: ./.github/workflows/ci.yml
 
   packages:
+    needs: [prepare]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -39,7 +66,7 @@ jobs:
         run: make frontend
 
       - name: Package catd
-        run: python3 scripts/build-release.py "${{ github.ref_name }}"
+        run: python3 scripts/build-release.py "${{ needs.prepare.outputs.asset_version }}"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -49,6 +76,7 @@ jobs:
 
   # The desktop shell is built natively: it needs each platform's webview.
   desktop-app:
+    needs: [prepare]
     strategy:
       fail-fast: false
       matrix:
@@ -90,14 +118,15 @@ jobs:
           fi
 
       - name: Build the app
-        run: |
-          # Tags are v1.2.3; a manual run on a branch keeps the default.
-          case "$GITHUB_REF_NAME" in v[0-9]*) export CAT_VERSION="${GITHUB_REF_NAME#v}" ;; esac
-          make app
+        env:
+          CAT_VERSION: ${{ needs.prepare.outputs.version }}
+        run: make app
 
       - name: Archive the app
+        env:
+          ASSET_VERSION: ${{ needs.prepare.outputs.asset_version }}
         run: |
-          name="cat-${GITHUB_REF_NAME//\//-}-$(go env GOOS | sed s/darwin/macos/)-$(go env GOARCH)"
+          name="cat-${ASSET_VERSION//\//-}-$(go env GOOS | sed s/darwin/macos/)-$(go env GOARCH)"
           cd bin
           case "$RUNNER_OS" in
             # ditto keeps the bundle's signature and symlinks intact.
@@ -128,8 +157,8 @@ jobs:
             cat-*.AppImage
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [ci, packages, desktop-app]
+    if: needs.prepare.outputs.should_publish == 'true'
+    needs: [prepare, ci, packages, desktop-app]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -138,18 +167,33 @@ jobs:
         with:
           path: assets
           merge-multiple: true
-      # Only the script is needed from the repository.
+      # Only scripts (plus git history metadata for tagging main-latest) are needed.
       - uses: actions/checkout@v7
         with:
           path: source
           sparse-checkout: scripts
-      # Running copies read this from releases/latest/download/update.json.
+      # Running copies read this from releases/latest/download/update.json (stable)
+      # or releases/download/main-latest/update.json (latest).
       - name: Write the update manifest
-        run: python3 source/scripts/build-update.py "$GITHUB_REF_NAME" "${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}" assets
-      - name: Create the release
+        env:
+          BUILD_VERSION: ${{ needs.prepare.outputs.version }}
+          BUILD_CHANNEL: ${{ needs.prepare.outputs.channel }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+        run: |
+          python3 source/scripts/build-update.py "$BUILD_VERSION" \
+            "${{ github.server_url }}/${{ github.repository }}/releases/download/${RELEASE_TAG}" \
+            assets --channel "$BUILD_CHANNEL"
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+          IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
+          BASE_TAG: ${{ needs.prepare.outputs.base_tag }}
+          COMMIT_SHA: ${{ needs.prepare.outputs.commit_sha }}
+          COMMIT_SUBJECT: ${{ needs.prepare.outputs.commit_subject }}
         run: |
+          set -euo pipefail
           find assets -type f | sort
           # GitHub release asset names collide case-insensitively and fail with 404.
           dupes=$(find assets -type f -exec basename {} \; | tr '[:upper:]' '[:lower:]' | sort | uniq -d)
@@ -158,6 +202,56 @@ jobs:
             echo "$dupes" >&2
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --title "$GITHUB_REF_NAME" --generate-notes --verify-tag \
-            $(find assets -type f)
+
+          mapfile -t all_files < <(find assets -type f | sort)
+
+          if [ "$IS_PRERELEASE" != "true" ]; then
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$RELEASE_TAG" --generate-notes --verify-tag \
+              "${all_files[@]}"
+            exit 0
+          fi
+
+          {
+            echo "Latest build from \`main\`."
+            echo
+            echo "- Version: \`$BUILD_VERSION\`"
+            echo "- Commit: \`$COMMIT_SHA\` — $COMMIT_SUBJECT"
+            if [ -n "$BASE_TAG" ]; then
+              echo "- Compare with stable: ${{ github.server_url }}/${{ github.repository }}/compare/${BASE_TAG}...${COMMIT_SHA}"
+            fi
+          } > notes.md
+
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            old_assets=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+            # Upload new archives first so clients reading the previous update.json keep working.
+            mapfile -t new_bins < <(find assets -type f ! -name update.json ! -name SHA256SUMS | sort)
+            gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${new_bins[@]}"
+            # Flip update.json and SHA256SUMS once every new archive is in place.
+            meta_files=()
+            for f in assets/update.json assets/SHA256SUMS; do
+              [ -f "$f" ] && meta_files+=("$f")
+            done
+            gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${meta_files[@]}"
+            # Point the rolling tag at this commit and refresh release metadata.
+            (cd source && git tag -f "$RELEASE_TAG" "$GITHUB_SHA" && git push -f origin "refs/tags/$RELEASE_TAG")
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --prerelease \
+              --title "Latest ($BUILD_VERSION)" \
+              --notes-file notes.md
+            # Clean up superseded assets from the previous main build.
+            new_names=$(find assets -type f -exec basename {} \;)
+            while IFS= read -r old; do
+              [ -z "$old" ] && continue
+              if ! printf '%s\n' "$new_names" | grep -Fxq "$old"; then
+                gh release delete-asset "$RELEASE_TAG" "$old" --repo "$GITHUB_REPOSITORY" --yes
+              fi
+            done <<< "$old_assets"
+          else
+            (cd source && git tag -f "$RELEASE_TAG" "$GITHUB_SHA" && git push -f origin "refs/tags/$RELEASE_TAG")
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --prerelease \
+              --title "Latest ($BUILD_VERSION)" \
+              --notes-file notes.md \
+              "${all_files[@]}"
+          fi

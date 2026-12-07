@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/dounx/cat/core/update"
 )
 
 func TestMCPInitializeReportsAppVersion(t *testing.T) {
@@ -94,5 +96,109 @@ func TestMarketUnconfiguredReturnsCleanResponse(t *testing.T) {
 	}
 	if resp.Configured || resp.URL != "" || resp.Error != "" {
 		t.Fatalf("unexpected unconfigured market response: %+v", resp)
+	}
+}
+
+func TestUpdateChannelPersistenceAndLocking(t *testing.T) {
+	prevVersion := Version
+	prevLogger := slog.Default()
+	Version = "0.1.0"
+	t.Cleanup(func() {
+		Version = prevVersion
+		slog.SetDefault(prevLogger)
+	})
+
+	manifestSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(update.Manifest{Version: "0.1.0"})
+	}))
+	t.Cleanup(manifestSrv.Close)
+
+	dataDir := t.TempDir()
+	a, err := New(Options{
+		Addr:      "127.0.0.1:0",
+		DataDir:   dataDir,
+		MarketURL: "off",
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	a.Updater.ChannelURLs = map[string]string{
+		update.ChannelLatest: manifestSrv.URL + "/latest",
+		update.ChannelStable: manifestSrv.URL + "/stable",
+	}
+
+	// Default channel is latest and unlocked.
+	if s := a.Updater.Status(); s.Channel != update.ChannelLatest || s.ChannelLocked {
+		t.Fatalf("initial status: %+v", s)
+	}
+
+	// Switch to stable via API.
+	req := httptest.NewRequest(http.MethodPut, "/api/update/channel", strings.NewReader(`{"channel":"stable"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	a.Server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /api/update/channel status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var got update.Status
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.Channel != update.ChannelStable {
+		t.Fatalf("channel = %q, want %q", got.Channel, update.ChannelStable)
+	}
+
+	// Invalid channel returns 400.
+	badReq := httptest.NewRequest(http.MethodPut, "/api/update/channel", strings.NewReader(`{"channel":"nightly"}`))
+	badReq.Header.Set("Content-Type", "application/json")
+	badRec := httptest.NewRecorder()
+	a.Server.Handler().ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid channel status = %d, want 400", badRec.Code)
+	}
+
+	_ = a.listener.Close()
+	_ = a.Store.Close()
+
+	// Reopening with the same DataDir restores the saved "stable" channel.
+	b, err := New(Options{
+		Addr:      "127.0.0.1:0",
+		DataDir:   dataDir,
+		MarketURL: "off",
+	})
+	if err != nil {
+		t.Fatalf("reopen New: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = b.listener.Close()
+		_ = b.Store.Close()
+	})
+	if s := b.Updater.Status(); s.Channel != update.ChannelStable || s.ChannelLocked {
+		t.Fatalf("reopened status = %+v, want stable unlocked", s)
+	}
+
+	// Startup UpdateChannel pins and locks the channel.
+	c, err := New(Options{
+		Addr:          "127.0.0.1:0",
+		DataDir:       t.TempDir(),
+		MarketURL:     "off",
+		UpdateChannel: "stable",
+	})
+	if err != nil {
+		t.Fatalf("pinned New: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = c.listener.Close()
+		_ = c.Store.Close()
+	})
+	if s := c.Updater.Status(); s.Channel != update.ChannelStable || !s.ChannelLocked {
+		t.Fatalf("pinned status = %+v", s)
+	}
+	lockReq := httptest.NewRequest(http.MethodPut, "/api/update/channel", strings.NewReader(`{"channel":"latest"}`))
+	lockReq.Header.Set("Content-Type", "application/json")
+	lockRec := httptest.NewRecorder()
+	c.Server.Handler().ServeHTTP(lockRec, lockReq)
+	if lockRec.Code != http.StatusBadRequest {
+		t.Fatalf("locked channel switch status = %d, want 400", lockRec.Code)
 	}
 }
