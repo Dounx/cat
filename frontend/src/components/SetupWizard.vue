@@ -80,20 +80,20 @@ watch(
 onMounted(async () => {
   try {
     const created = await post<Session>('/setup', { plugin: props.plugin.id, instance_id: props.instanceId || '' })
-    if (unmounted) {
+    if (unmounted || cancelling.value) {
       void post(`/setup/${created.id}/answer`, { cancel: true }).catch(() => {})
       return
     }
     session.value = created
     values.value = { ...(created.step?.values || {}) }
   } catch (e: any) {
-    if (!unmounted) startError.value = e.message
+    if (!unmounted && !cancelling.value) startError.value = e.message
     return
   }
   const refresh = async () => {
-    if (unmounted || !session.value || finished.value) return
+    if (unmounted || cancelling.value || !session.value || finished.value) return
     const latest = await get<Session>(`/setup/${session.value.id}`).catch(() => null)
-    if (!unmounted && latest) apply(latest)
+    if (!unmounted && !cancelling.value && latest) apply(latest)
   }
   void refresh()
   timer = setInterval(refresh, 1500)
