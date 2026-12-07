@@ -431,11 +431,14 @@ body {
 
 .drawer-enter-active,
 .drawer-leave-active {
-  transition: opacity 0.26s var(--ease-snap);
+  transition: opacity 0.34s var(--ease-snap);
 }
 .drawer-enter-active > section,
 .drawer-leave-active > section {
   transition: transform 0.34s var(--ease-glide);
+}
+.drawer-leave-active {
+  pointer-events: none;
 }
 .drawer-leave-active,
 .drawer-leave-active > section {
@@ -452,15 +455,18 @@ body {
 
 .modal-enter-active,
 .modal-leave-active {
-  transition: opacity 0.2s var(--ease-snap);
+  transition: opacity 0.26s var(--ease-snap);
 }
 .modal-enter-active > :first-child,
 .modal-leave-active > :first-child {
   transition: transform 0.26s var(--ease-glide);
 }
+.modal-leave-active {
+  pointer-events: none;
+}
 .modal-leave-active,
 .modal-leave-active > :first-child {
-  transition-duration: 0.14s;
+  transition-duration: 0.16s;
 }
 .modal-enter-from,
 .modal-leave-to {

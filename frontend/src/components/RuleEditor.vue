@@ -512,7 +512,7 @@ async function remove() {
       <Transition name="modal">
         <RuleExport v-if="sharing" :rule="sharing" @close="sharing = null" />
       </Transition>
-      <Transition name="modal">
+      <Transition name="modal" mode="out-in">
         <NodePicker
           v-if="picker"
           :title="picker.title"
