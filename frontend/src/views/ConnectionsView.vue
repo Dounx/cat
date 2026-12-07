@@ -16,6 +16,7 @@ import {
 } from 'lucide-vue-next'
 import { useHub, clock } from '../hub'
 import { del, get, post, put } from '../api'
+import { confirmAction } from '../confirm'
 import type { Instance, LogEntry, Plugin } from '../types'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
@@ -157,9 +158,11 @@ watch(
 async function install(p: MarketPlugin) {
   const verb = p.installed_version ? '更新' : '安装'
   if (
-    !confirm(
-      `${verb}插件「${p.name}」${p.version}？\n\n插件以你的用户身份运行，没有沙箱，能做你能做的任何事。请只安装你信任的插件。`,
-    )
+    !(await confirmAction({
+      title: `${verb}插件「${p.name}」`,
+      message: `版本 ${p.version}。插件以你的用户身份运行，没有沙箱，能做你能做的任何事。请只安装你信任的插件。`,
+      confirmText: `确认${verb}`,
+    }))
   )
     return false
   installing.value = p.id
@@ -175,7 +178,15 @@ async function installAndAdd(p: MarketPlugin) {
   else picking.value = false
 }
 async function uninstall(p: MarketPlugin) {
-  if (!confirm(`卸载插件「${p.name}」？`)) return
+  if (
+    !(await confirmAction({
+      title: '卸载插件',
+      message: `确定卸载插件「${p.name}」？`,
+      confirmText: '卸载',
+      danger: true,
+    }))
+  )
+    return
   await hub.run(() => del(`/market/${p.id}`), '已卸载')
   await Promise.all([hub.reloadPlugins(), loadMarket()])
 }
@@ -244,7 +255,15 @@ async function remove(i: Instance) {
   const what = users.length
     ? `这些规则用到它，删除后它们的这一部分不再起作用：\n${users.join('\n')}`
     : '没有规则指定用它。'
-  if (!confirm(`删除「${i.name}」？\n\n${what}`)) return
+  if (
+    !(await confirmAction({
+      title: `删除「${i.name}」`,
+      message: what,
+      confirmText: '删除接入',
+      danger: true,
+    }))
+  )
+    return
   await hub.run(() => del(`/instances/${i.id}`), '已删除')
   hub.reloadInstances()
 }

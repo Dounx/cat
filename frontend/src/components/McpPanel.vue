@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { Check, Copy, Download, LoaderCircle, Trash2 } from 'lucide-vue-next'
 import { useHub } from '../hub'
 import { del, get, post } from '../api'
+import { confirmAction } from '../confirm'
 
 interface Harness {
   id: string
@@ -80,7 +81,15 @@ async function installAll() {
 
 async function uninstallAll() {
   if (busy.value || !installedHarnesses.value.length) return
-  if (!confirm(`确定从全部 ${installedHarnesses.value.length} 个已安装的 AI 应用中卸载 Cat MCP？`)) return
+  if (
+    !(await confirmAction({
+      title: '一键卸载 Cat MCP',
+      message: `确定从全部 ${installedHarnesses.value.length} 个已安装的 AI 应用中卸载 Cat MCP？`,
+      confirmText: '全部卸载',
+      danger: true,
+    }))
+  )
+    return
   busy.value = 'uninstall-all'
   const res = await hub.run(() => post<BatchResponse>('/mcp/harnesses/uninstall-all'))
   if (res) {

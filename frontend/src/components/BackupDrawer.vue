@@ -12,6 +12,7 @@ import {
   RefreshCw,
 } from 'lucide-vue-next'
 import { get, post } from '../api'
+import { confirmAction } from '../confirm'
 import { useHub } from '../hub'
 import type { BackupImportResult, WorkspaceBackup } from '../types'
 import Drawer from './Drawer.vue'
@@ -106,7 +107,12 @@ async function runImport() {
   }
   if (
     importMode.value === 'replace' &&
-    !confirm('覆盖模式会清除当前已有的非内置接入和全部规则，并按备份重建（同 ID 接入仍会保留本机已存密钥）。确定继续？')
+    !(await confirmAction({
+      title: '覆盖现有工作区？',
+      message: '覆盖模式会清除当前已有的非内置接入和全部规则，并按备份重建（同 ID 接入仍会保留本机已存密钥）。',
+      confirmText: '覆盖并导入',
+      danger: true,
+    }))
   ) {
     return
   }

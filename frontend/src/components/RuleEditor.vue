@@ -22,6 +22,7 @@ import {
 } from 'lucide-vue-next'
 import { useHub, clock, summarize } from '../hub'
 import { del, post, put } from '../api'
+import { activeConfirm, confirmAction } from '../confirm'
 import type { Rule, Run } from '../types'
 import { eventTitle } from '../labels'
 import { picksFor } from '../picks'
@@ -350,7 +351,7 @@ function onMenu(target: { node?: string; edge?: string } | null, at: Point, e: M
 }
 
 function onKey(e: KeyboardEvent) {
-  if (connecting.value || picker.value || trying.value || sharing.value) return
+  if (connecting.value || picker.value || trying.value || sharing.value || activeConfirm.value) return
   const cmd = e.metaKey || e.ctrlKey
   const key = e.key.toLowerCase()
   if (cmd && key === 's') {
@@ -369,6 +370,7 @@ function onKey(e: KeyboardEvent) {
   e.preventDefault()
 }
 function onEscape(e: KeyboardEvent) {
+  if (activeConfirm.value) return
   if (e.key === 'Escape' && sharing.value) {
     e.stopPropagation()
     sharing.value = null
@@ -395,9 +397,20 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
 })
 
-function close() {
+async function close() {
   settle()
-  if (state.dirty && !confirm('有未保存的修改，确定要关闭吗？')) return
+  if (
+    state.dirty &&
+    !(await confirmAction({
+      title: '放弃未保存的修改？',
+      message: '关闭后，当前未保存的更改将会丢失。',
+      confirmText: '放弃并关闭',
+      cancelText: '继续编辑',
+      danger: true,
+    }))
+  ) {
+    return
+  }
   emit('close')
 }
 const saving = ref(false)
@@ -422,7 +435,16 @@ function share() {
   sharing.value = toRule(doc, props.rule, (t) => !!triggerSchema(t))
 }
 async function remove() {
-  if (!confirm(`删除规则「${doc.name}」？`)) return
+  if (
+    !(await confirmAction({
+      title: '删除规则',
+      message: `删除规则「${doc.name || '未命名规则'}」？此操作不可撤销。`,
+      confirmText: '删除规则',
+      danger: true,
+    }))
+  ) {
+    return
+  }
   await hub.run(() => del(`/rules/${props.rule.id}`), '已删除')
   emit('saved')
 }

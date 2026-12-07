@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Activity, ArrowUpCircle, Check, ChevronDown, Plug, RefreshCw, Settings, Workflow, X } from 'lucide-vue-next'
 import { useHub } from './hub'
 import { post, put } from './api'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 import type { Update, UpdateChannel } from './types'
 
 const hub = useHub()
@@ -327,5 +328,7 @@ onMounted(() => {
         </form>
       </div>
     </Transition>
+
+    <ConfirmDialog />
   </div>
 </template>
