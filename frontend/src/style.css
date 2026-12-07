@@ -331,6 +331,15 @@ body {
     animation: dot-blink 0.9s ease-in-out infinite alternate;
   }
   .dot.live {
+    position: relative;
+  }
+  .dot.live::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: var(--color-ok);
+    pointer-events: none;
     animation: dot-ring 2s var(--ease-snap) infinite;
   }
 
@@ -369,11 +378,6 @@ body {
     transform: translateY(6px);
   }
 }
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-}
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -381,11 +385,13 @@ body {
 }
 @keyframes dot-ring {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-ok) 45%, transparent);
+    transform: scale(1);
+    opacity: 0.45;
   }
   70%,
   100% {
-    box-shadow: 0 0 0 5px transparent;
+    transform: scale(2.4);
+    opacity: 0;
   }
 }
 @keyframes dot-blink {
@@ -581,5 +587,12 @@ tr.row-arrived > td {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  .spin {
+    animation: dot-blink 1.4s ease-in-out infinite alternate !important;
+  }
+  .bar-sweep {
+    width: 100%;
+    animation: dot-blink 1.4s ease-in-out infinite alternate !important;
   }
 }

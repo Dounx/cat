@@ -141,7 +141,11 @@ onMounted(() => {
             @click="updateMenuOpen = !updateMenuOpen"
           >
             <span class="max-w-44 truncate">{{ checking ? '正在检查…' : hub.update.version }}</span>
-            <ChevronDown :size="12" class="shrink-0 opacity-70" />
+            <ChevronDown
+              :size="12"
+              class="shrink-0 opacity-70 transition-transform duration-150"
+              :class="{ 'rotate-180': updateMenuOpen }"
+            />
           </button>
           <Transition name="popover">
             <div v-if="updateMenuOpen" class="pop absolute top-full left-0 z-50 mt-2 w-68 p-3 text-xs">
