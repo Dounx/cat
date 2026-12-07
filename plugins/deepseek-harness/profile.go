@@ -11,12 +11,8 @@ import (
 	"strings"
 )
 
-// runProfile is the DeepSeek Harness profile that answers one task and exits.
-// The other profiles boot an app (desktop, web, ACP), so they cannot be run
-// here; what they can lend is their model choice.
 const runProfile = "headless"
 
-// dshHome is where DeepSeek Harness keeps its profiles.
 func dshHome() string {
 	if d := os.Getenv("DSH_HOME"); d != "" {
 		return d
@@ -34,10 +30,6 @@ var (
 	fieldLine = regexp.MustCompile(`(?m)^\s+(provider|model):\s*(.+)$`)
 )
 
-// modelEntries returns the entries of a profile's patch list that decide which
-// model answers: the default model and every llm-* provider setup. The file is
-// a top-level YAML list, so entries are cut where a line starts with "- ";
-// they are passed on verbatim, which keeps tags such as !!js intact.
 func modelEntries(profile string) (entries []string, chosen dshProfile) {
 	chosen.name = profile
 	raw, err := os.ReadFile(filepath.Join(dshHome(), "profiles", profile, "cordis.patch.yml"))
@@ -75,13 +67,10 @@ func modelEntries(profile string) (entries []string, chosen dshProfile) {
 	return entries, chosen
 }
 
-// A model a profile's provider setup declares.
 type dshModel struct {
 	provider, id, name string
 }
 
-// declaredModels reads the models out of llm-* entries: under "providers:",
-// each key is a provider and each "- id:" below it one of its models.
 func declaredModels(entries []string) []dshModel {
 	clean := func(v string) string {
 		return strings.Trim(strings.TrimSpace(strings.SplitN(v, " #", 2)[0]), `"'`)
@@ -91,7 +80,7 @@ func declaredModels(entries []string) []dshModel {
 		if m := entryID.FindStringSubmatch(e); m == nil || !strings.HasPrefix(m[1], "llm-") {
 			continue
 		}
-		at, provider := -1, "" // indent of "providers:", and whose models follow
+		at, provider := -1, ""
 		for _, line := range strings.Split(e, "\n") {
 			text := strings.TrimSpace(line)
 			if text == "" || strings.HasPrefix(text, "#") {
@@ -116,8 +105,6 @@ func declaredModels(entries []string) []dshModel {
 	return out
 }
 
-// listProfiles returns the profiles that have picked a model, plus the run
-// profile itself.
 func listProfiles() []dshProfile {
 	dirs, _ := os.ReadDir(filepath.Join(dshHome(), "profiles"))
 	out := []dshProfile{}
@@ -134,11 +121,6 @@ func listProfiles() []dshProfile {
 	return append(out, own)
 }
 
-// overlay writes a patch file for `dsh --patch`: the model setup borrowed from
-// another profile and, when model is given ("provider/model"), that model in
-// place of the profile's own choice. It is rebuilt on every run, so a model
-// switched in that profile takes effect here too. Empty when there is nothing
-// to change.
 func overlay(profile, model, dataDir string) (string, error) {
 	var entries []string
 	if profile != "" && profile != runProfile {
@@ -167,7 +149,6 @@ func overlay(profile, model, dataDir string) (string, error) {
 		return "", err
 	}
 	body := "# Written by Cat: which model DeepSeek Harness answers with.\n" + strings.Join(entries, "\n") + "\n"
-	// Named by content: runs with different models may overlap.
 	sum := sha1.Sum([]byte(body))
 	path := filepath.Join(dataDir, fmt.Sprintf("harness-model-%x.patch.yml", sum[:4]))
 	return path, os.WriteFile(path, []byte(body), 0o600)

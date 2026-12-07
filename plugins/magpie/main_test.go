@@ -19,10 +19,6 @@ type seenChat struct {
 	Messages []map[string]string `json:"messages"`
 }
 
-// fakeMagpie is a gateway with two models. With key set it turns away every
-// other key, as a Magpie reached from another machine does; without, it takes
-// requests that carry none, as one on this machine does. It answers a chat
-// with "echo: <last user text>".
 func fakeMagpie(t *testing.T, key string) (*httptest.Server, func() []seenChat) {
 	var mu sync.Mutex
 	var seen []seenChat
@@ -66,7 +62,6 @@ func fakeMagpie(t *testing.T, key string) (*httptest.Server, func() []seenChat) 
 
 func TestChatNeedsNoKeyOnThisMachine(t *testing.T) {
 	srv, seen := fakeMagpie(t, "")
-	// an address pasted with the API's /v1 is the same gateway
 	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": srv.URL + "/v1/", "model": "auto/fast", "system_prompt": "be kind"}})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
@@ -76,7 +71,6 @@ func TestChatNeedsNoKeyOnThisMachine(t *testing.T) {
 	if err != nil || out["text"] != "echo: one" || out["session_id"] == "" || out["model"] != "auto/fast" {
 		t.Fatalf("first: %v %v", out, err)
 	}
-	// The conversation carries on, and one action may ask another model.
 	out, err = h.Invoke("chat", map[string]any{"prompt": "two", "model": "deepseek/deepseek-chat"}, ev)
 	if err != nil || out["model"] != "deepseek/deepseek-chat" {
 		t.Fatalf("second: %v %v", out, err)
@@ -109,7 +103,6 @@ func TestMagpieNotRunning(t *testing.T) {
 	url := srv.URL
 	srv.Close()
 	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": url, "model": "auto/fast"}})
-	// Cat may start before Magpie does.
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +122,6 @@ func TestSetupFindsMagpieAndOffersItsModels(t *testing.T) {
 	if cfg["model"] != "deepseek/deepseek-chat" || cfg["base_url"] != srv.URL || cfg["system_prompt"] != "be brief" {
 		t.Fatalf("config: %+v", cfg)
 	}
-	// The only question was which model, with the routing group first and picked.
 	var form cat.Step
 	for len(h.Steps) > 0 {
 		if s := <-h.Steps; s.Kind == cat.StepForm {
@@ -162,10 +154,10 @@ func TestSetupAsksWhereMagpieIs(t *testing.T) {
 	}))
 	t.Cleanup(notMagpie.Close)
 	h := cattest.New(t, New(), cattest.Options{})
-	h.Answers <- map[string]any{"base_url": srv.URL}                           // a Magpie, but no key
-	h.Answers <- map[string]any{"base_url": srv.URL, "api_key": "sk-wrong"}    // a wrong key
-	h.Answers <- map[string]any{"base_url": srv.URL, "api_key": "sk-magpie-1"} // right
-	h.Answers <- map[string]any{"model": "auto/fast"}                          // the model form
+	h.Answers <- map[string]any{"base_url": srv.URL}
+	h.Answers <- map[string]any{"base_url": srv.URL, "api_key": "sk-wrong"}
+	h.Answers <- map[string]any{"base_url": srv.URL, "api_key": "sk-magpie-1"}
+	h.Answers <- map[string]any{"model": "auto/fast"}
 	cfg, err := h.RunSetup(map[string]any{"base_url": notMagpie.URL, "model": "gone/model"})
 	if err != nil {
 		t.Fatal(err)
@@ -184,12 +176,6 @@ func TestSetupAsksWhereMagpieIs(t *testing.T) {
 	}
 }
 
-// The wizard and one short exchange against the Magpie on this machine. It
-// spends a few tokens there, so it only runs when asked:
-// CAT_REAL_MAGPIE=1 go test ./plugins/magpie -run Real -v
-// CAT_REAL_MAGPIE_MODEL names the model; the first one Magpie lists otherwise.
-// CAT_REAL_MAGPIE_OTHER names a second model, asked through the actions' own
-// "model" parameter.
 func TestRealMagpie(t *testing.T) {
 	if os.Getenv("CAT_REAL_MAGPIE") == "" {
 		t.Skip("set CAT_REAL_MAGPIE=1 to run against the local Magpie")

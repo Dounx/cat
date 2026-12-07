@@ -1,5 +1,3 @@
-// What is done to the graph on the canvas: nodes added, wired, copied and
-// removed.
 import { nextTick, type Ref } from 'vue'
 import { useHub } from '../hub'
 import {
@@ -32,7 +30,6 @@ export function useGraphEditing(editor: Editor, canvas: Ref<Canvas | undefined>)
     if (at) Object.assign(at, { x, y })
   }
 
-  // Nudge a new node down until it is clear of the others.
   function clear(at: Point): Point {
     const taken = (p: Point) =>
       doc.nodes.some((n) => Math.abs(n.x - p.x) < NODE_W + 16 && Math.abs(n.y - p.y) < NODE_H + 12)
@@ -40,9 +37,6 @@ export function useGraphEditing(editor: Editor, canvas: Ref<Canvas | undefined>)
     while (taken(p)) p.y += NODE_H + 24
     return p
   }
-  // Add a node, wired from `from` when given, and open it for editing. `pick`
-  // is what was picked for it: the instance a trigger listens to (none for
-  // all of them), the way a condition is worked out, what carries an action out.
   function addNode(kind: ENode['kind'], at?: Point, from?: { id: string; branch: string }, pick = ''): ENode {
     const c = canvas.value!.center()
     const p = clear(at || { x: c.x - NODE_W / 2, y: c.y - NODE_H / 2 })
@@ -71,7 +65,6 @@ export function useGraphEditing(editor: Editor, canvas: Ref<Canvas | undefined>)
       return hub.notify('这样连成的循环停不下来：绕回去的路上要有一个条件节点，由它决定何时不再循环', true)
     doc.edges.push({ from, to, ...(branch ? { branch } : {}) })
   }
-  // Put a new node in the middle of a wire.
   function splice(key: string, kind: ENode['kind'], at: Point, pick?: string) {
     const i = doc.edges.findIndex((e) => edgeKey(e) === key)
     if (i < 0) return
@@ -108,7 +101,6 @@ export function useGraphEditing(editor: Editor, canvas: Ref<Canvas | undefined>)
     if (node.value) removeNode(sel.value)
     else removeEdge(sel.value)
   }
-  // A copy of a node placed nearby (or at `at`), under a new id and unwired.
   function paste(src: ENode, at?: Point) {
     const p = clear(at || { x: src.x + 28, y: src.y + 28 })
     const n: ENode = { ...JSON.parse(JSON.stringify(src)), id: freshId(doc, src.kind), ...p }

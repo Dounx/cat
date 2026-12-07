@@ -1,5 +1,3 @@
-// Package openaichat is a small client for OpenAI-compatible chat completion
-// endpoints with conversation history kept on disk.
 package openaichat
 
 import (
@@ -28,12 +26,10 @@ type Message struct {
 }
 
 type Client struct {
-	Base  string // e.g. https://api.deepseek.com or https://api.openai.com/v1
-	Key   string
-	Model string
-	HTTP  *http.Client
-	// Keyless lets requests go out without a key, for an endpoint that asks
-	// for none (a gateway on this machine).
+	Base    string
+	Key     string
+	Model   string
+	HTTP    *http.Client
 	Keyless bool
 }
 
@@ -42,7 +38,6 @@ type Usage struct {
 	CompletionTokens int `json:"completion_tokens"`
 }
 
-// Chat sends the messages and returns the assistant's reply.
 func (c *Client) Chat(ctx context.Context, msgs []Message) (string, Usage, error) {
 	if c.Key == "" && !c.Keyless {
 		return "", Usage{}, errors.New("缺少 API Key")
@@ -59,10 +54,6 @@ func (c *Client) Chat(ctx context.Context, msgs []Message) (string, Usage, error
 	return parseChatJSON(raw)
 }
 
-// ChatStream sends the messages with SSE streaming enabled, calling onProgress
-// with accumulated text and delta as chunks arrive. If the server responds with
-// a non-SSE JSON body instead, it falls back gracefully and reports the full
-// reply via onProgress.
 func (c *Client) ChatStream(ctx context.Context, msgs []Message, onProgress func(text, delta string)) (string, Usage, error) {
 	if onProgress == nil {
 		return c.Chat(ctx, msgs)
@@ -251,14 +242,11 @@ func parseChatJSON(raw []byte) (string, Usage, error) {
 	return out.Choices[0].Message.Content, out.Usage, nil
 }
 
-// History stores each conversation as a JSON file under Dir.
 type History struct {
 	Dir string
-	// Max is the number of most recent messages kept (0 = 40).
 	Max int
 }
 
-// ID is the stable session id for a key.
 func ID(key string) string {
 	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:8])
@@ -281,7 +269,6 @@ func (h History) Save(key string, msgs []Message) error {
 	}
 	if len(msgs) > max {
 		msgs = msgs[len(msgs)-max:]
-		// Never start the kept window with an assistant turn.
 		for len(msgs) > 0 && msgs[0].Role != "user" {
 			msgs = msgs[1:]
 		}
@@ -295,19 +282,14 @@ func (h History) Save(key string, msgs []Message) error {
 
 func (h History) Clear(key string) { _ = os.Remove(h.path(key)) }
 
-// Converse runs one turn: it loads the conversation for key (if any), asks
-// the model, and stores the exchange. An empty key means a one-off exchange.
 func Converse(ctx context.Context, c *Client, h History, key, system, prompt string, fresh bool) (text, sessionID string, usage Usage, err error) {
 	return ConverseWithFiles(ctx, c, h, key, system, prompt, nil, fresh)
 }
 
-// ConverseWithFiles runs one turn with optional image or text file attachments.
 func ConverseWithFiles(ctx context.Context, c *Client, h History, key, system, prompt string, files []string, fresh bool) (text, sessionID string, usage Usage, err error) {
 	return ConverseStream(ctx, c, h, key, system, prompt, files, fresh, nil)
 }
 
-// ConverseStream runs one turn with optional attachments and streams incremental
-// replies to onProgress when non-nil.
 func ConverseStream(ctx context.Context, c *Client, h History, key, system, prompt string, files []string, fresh bool, onProgress func(text, delta string)) (text, sessionID string, usage Usage, err error) {
 	userContent, savedPrompt, err := buildUserContent(prompt, files)
 	if err != nil {
@@ -406,10 +388,6 @@ func isTextAttachment(baseCT, ext string) bool {
 	return false
 }
 
-// Pick asks the model which of the choices fits the prompt and returns that
-// one. The model is told to answer with a choice and nothing else; a reply
-// that still wraps it in other words counts when it names exactly one of
-// them. The second result is the reply as it came.
 func Pick(ctx context.Context, c *Client, system, prompt string, choices []string) (choice, reply string, usage Usage, err error) {
 	if len(choices) < 2 {
 		return "", "", Usage{}, errors.New("至少要有两个选项")
@@ -436,8 +414,6 @@ func Pick(ctx context.Context, c *Client, system, prompt string, choices []strin
 	return choice, reply, usage, nil
 }
 
-// Match finds the choice a reply stands for: the reply itself, give or take
-// case, quotes and punctuation around it, or else the only choice it names.
 func Match(reply string, choices []string) (string, bool) {
 	trim := func(s string) string {
 		return strings.ToLower(strings.Trim(strings.TrimSpace(s), " \t\r\n\"'`*.。,，:：!！「」“”‘’()（）[]【】-"))
@@ -448,8 +424,6 @@ func Match(reply string, choices []string) (string, bool) {
 			return ch, true
 		}
 	}
-	// A choice that is part of another ("no" in "not sure") only counts
-	// where the longer one does not: take the longest of those named.
 	found, n := "", 0
 	for _, ch := range choices {
 		if t := trim(ch); t != "" && strings.Contains(got, t) {

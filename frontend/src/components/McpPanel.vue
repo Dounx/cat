@@ -1,8 +1,4 @@
 <script setup lang="ts">
-// The other way round from a connection: instead of Cat handing events to an
-// AI, an AI is given Cat's tools (its connections, events and rules) through
-// an MCP server. It is installed into the harnesses found on this machine,
-// each its own way, and taken out again from here.
 import { computed, onMounted, ref } from 'vue'
 import { Check, Copy, Download, LoaderCircle, Trash2 } from 'lucide-vue-next'
 import { useHub } from '../hub'
@@ -14,7 +10,6 @@ interface Harness {
   about: string
   found: boolean
   installed: boolean
-  // where the entry points, and whether that is somewhere else than here
   url?: string
   stale?: boolean
 }

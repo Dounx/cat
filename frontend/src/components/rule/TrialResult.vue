@@ -1,10 +1,8 @@
 <script setup lang="ts">
-// What became of a node the last time the rule was tried out.
 import { computed } from 'vue'
 import type { StepResult } from '../../types'
 import JsonView from '../JsonView.vue'
 
-// `times` is how often the node ran, when a loop took the rule through it again.
 const props = defineProps<{ step?: StepResult; times?: number }>()
 const hasParams = computed(() => props.step?.params && Object.keys(props.step.params).length > 0)
 </script>

@@ -1,12 +1,8 @@
 #!/bin/sh
-# Builds bin/Cat.app from bin/cat-desktop, the generated icon and the plugins
-# built in the source tree. Run through `make app`.
 set -e
 cd "$(dirname "$0")/.."
 APP=bin/Cat.app
-# The release workflow passes the build version.
 VERSION=${CAT_VERSION:-0.1.0}
-# CFBundleVersion prefers dot-separated integers (e.g. 0.1.0 or 0.1.0.120).
 BUNDLE_VER=$(printf '%s' "$VERSION" | sed -E -e 's/^v?([0-9]+\.[0-9]+\.[0-9]+)-main\.([0-9]+).*/\1.\2/' -e 't' -e 's/^v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
 case "$BUNDLE_VER" in
   [0-9]*) ;;
@@ -16,7 +12,6 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS/plugins" "$APP/Contents/Resources"
 cp bin/cat-desktop "$APP/Contents/MacOS/Cat"
 
-# Plugins live next to the executable, where the hub looks for them.
 for dir in plugins/*/; do
   name=$(basename "$dir")
   [ -f "$dir/plugin.json" ] && [ -f "$dir/cat-plugin-$name" ] || continue

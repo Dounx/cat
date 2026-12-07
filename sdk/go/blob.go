@@ -17,10 +17,8 @@ import (
 
 const defaultMaxBlob = 10 << 20
 
-// Attachment describes a downloaded media item or file kept in Cat's blobs
-// directory so rules and downstream actions can read or forward it.
 type Attachment struct {
-	Kind string `json:"kind"` // image | audio | video | file
+	Kind string `json:"kind"`
 	Name string `json:"name"`
 	MIME string `json:"mime"`
 	Size int64  `json:"size"`
@@ -28,8 +26,6 @@ type Attachment struct {
 	Rel  string `json:"rel"`
 }
 
-// Map converts an Attachment into the payload map placed under
-// event.payload.attachments.
 func (a Attachment) Map() map[string]any {
 	return map[string]any{
 		"kind": a.Kind,
@@ -42,8 +38,6 @@ func (a Attachment) Map() map[string]any {
 	}
 }
 
-// SaveBlob reads an attachment from r (up to maxBytes; 10 MiB when <= 0),
-// writes it under Host.BlobsDir (or DataDir/blobs), and returns its metadata.
 func (h *Host) SaveBlob(name, mimeType string, r io.Reader, maxBytes int64) (Attachment, error) {
 	dir := h.BlobsDir
 	if dir == "" && h.DataDir != "" {
@@ -149,15 +143,11 @@ func sanitizeBlobName(name, mimeType string) string {
 	return clean
 }
 
-// FileRef identifies a local file path and its display filename.
 type FileRef struct {
 	Path string
 	Name string
 }
 
-// Files extracts local file paths from action params["files"], accepting either
-// newline-separated strings, JSON arrays/objects, attachment objects with "path",
-// or slices thereof (for example {{ payload.attachments }}).
 func Files(params map[string]any) []string {
 	refs := NamedFiles(params)
 	if len(refs) == 0 {
@@ -170,8 +160,6 @@ func Files(params map[string]any) []string {
 	return out
 }
 
-// NamedFiles extracts FileRefs from action params["files"], preserving original
-// attachment filenames when available.
 func NamedFiles(params map[string]any) []FileRef {
 	if params == nil {
 		return nil

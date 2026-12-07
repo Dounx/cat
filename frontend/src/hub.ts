@@ -14,10 +14,8 @@ export const useHub = defineStore('hub', {
     events: [] as HubEvent[],
     runs: [] as Run[],
     approvals: [] as ApprovalRequest[],
-    // where the hub is reached from outside, when set: see ingressBase
     publicURL: '',
     marketURL: '',
-    // the hub's own version, and the newer one it found
     update: { version: '', state: 'off' } as Update,
     connected: false,
     needAuth: false,
@@ -31,25 +29,15 @@ export const useHub = defineStore('hub', {
     pluginOf: (s) => (id: string) => s.plugins.find((p) => p.id === id),
     instanceOf: (s) => (id: string) => s.instances.find((i) => i.id === id),
     instanceName: (s) => (id: string) => s.instances.find((i) => i.id === id)?.name || id,
-    // Whether an instance is there without anyone having set it up: a
-    // built-in action's, or the one a plugin that is told everything by the
-    // rules comes with. Such an instance is not a connection to look after.
     given: (s) => (i: { id: string; plugin: string }) => {
       const p = s.plugins.find((p) => p.id === i.plugin)
       return !!p && (!!p.singleton || (!!p.default_instance && i.id === p.id))
     },
-    // What an ingress address starts with: the address the hub was given as
-    // reachable from outside, or failing that the one this page was opened at.
     ingressBase: (s) => s.publicURL || location.origin,
-    // The connections that are not working: the ones to look at first.
     troubled(): Instance[] {
       return this.instances.filter((i) => i.status === 'error' && !this.given(i))
     },
-    // The rules that name an instance: as what a trigger listens to, or as
-    // what a condition or an action is put to.
     rulesUsing: (s) => (id: string) => s.rules.filter((r) => named(r).has(id)),
-    // The rules with a trigger that listens to every connection: they name
-    // none, and still take what any of them sends.
     rulesHearingAll: (s) => s.rules.filter(hearsAll),
     pendingApprovals: (s) => s.approvals.filter((a) => a.status === 'pending'),
   },
@@ -76,9 +64,7 @@ export const useHub = defineStore('hub', {
         this.publicURL = settings.public_url
         this.marketURL = settings.market_url || ''
         this.update = await get<Update>('/update')
-      } catch {
-        /* 401 is surfaced through needAuth */
-      }
+      } catch {}
     },
     upsertApproval(req: ApprovalRequest) {
       const i = this.approvals.findIndex((a) => a.id === req.id)
@@ -121,8 +107,6 @@ export const useHub = defineStore('hub', {
     listen() {
       const es = new EventSource('/api/stream')
       es.onopen = () => {
-        // Connected again after the hub went away: when it came back as
-        // another version, this page is the old version's and is loaded anew.
         if (!this.connected && this.update.version) {
           const was = this.update.version
           get<Update>('/update')
@@ -153,7 +137,6 @@ export const useHub = defineStore('hub', {
         if (i >= 0) this.instances[i] = inst
         else this.instances.push(inst)
       })
-      // a rule has something new to show, e.g. a subscription its source cannot read
       es.addEventListener('rules', () => void this.reloadRules())
       es.addEventListener('update', (m) => {
         this.update = JSON.parse((m as MessageEvent).data)
@@ -164,7 +147,6 @@ export const useHub = defineStore('hub', {
       es.addEventListener('approval', (m) => {
         this.upsertApproval(JSON.parse((m as MessageEvent).data))
       })
-      // Other kinds (setup, download, ...) are exposed as the latest payload per kind.
       for (const kind of ['setup', 'download', 'plugins']) {
         es.addEventListener(kind, (m) => {
           this.signals[kind] = JSON.parse((m as MessageEvent).data)

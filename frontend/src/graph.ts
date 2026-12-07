@@ -1,14 +1,10 @@
-// The rule editor's working copy of a rule: everything the user can change,
-// held as one plain object so that undo is a matter of keeping snapshots.
 import { compile, type Builder } from './condition'
 import type { GraphEdge, GraphNode, Rule, Visit } from './types'
 
 export const NODE_W = 208
 export const NODE_H = 64
-// the id older graphs use for the rule's one, implicit trigger
 const IMPLICIT_TRIGGER = 'trigger'
 export const ELSE = 'else'
-// the action a condition asks of the instance that judges it
 export const JUDGE = 'judge'
 
 export interface ENode {
@@ -16,19 +12,13 @@ export interface ENode {
   kind: 'trigger' | 'condition' | 'action'
   x: number
   y: number
-  // trigger
   sources: string[]
-  pickedTypes: string[] // event types the sources declare, ticked in a list
-  otherTypes: string // anything else, typed: globs such as "message.*"
-  // condition
+  pickedTypes: string[]
+  otherTypes: string
   builder: Builder
-  expr: string // the expression as typed, used when the builder is switched off
-  // put to `instance` (a model) with `params`, instead of being worked out
+  expr: string
   ask: boolean
-  // what the condition can come to; empty means yes or no
   choices: string[]
-  // action, and a condition that is asked; for a trigger, what it asks of
-  // its sources (the routes to subscribe to, say)
   instance: string
   action: string
   params: Record<string, unknown>
@@ -69,9 +59,7 @@ export function blankNode(kind: ENode['kind'], id: string, x = 0, y = 0): ENode 
   }
 }
 
-// The choices as they are saved: trimmed, none empty, none twice.
 export const choicesOf = (n: ENode) => [...new Set(n.choices.map((c) => c.trim()).filter((c) => c && c !== ELSE))]
-// The ways out of a node: the branch an edge carries and what to call it.
 export function outcomes(n: ENode): { branch: string; label?: string }[] {
   if (n.kind !== 'condition') return [{ branch: '' }]
   const list = choicesOf(n)
@@ -83,8 +71,6 @@ export function outcomes(n: ENode): { branch: string; label?: string }[] {
   return [...list.map((c) => ({ branch: c, label: c })), { branch: ELSE, label: '其他' }]
 }
 
-// An id no node has yet: t1… for triggers, c1… for conditions, s1… for
-// actions.
 export function freshId(doc: Doc, kind: ENode['kind']): string {
   const prefix = { trigger: 't', condition: 'c', action: 's' }[kind]
   let n = doc.nodes.filter((x) => x.kind === kind).length + 1
@@ -92,9 +78,6 @@ export function freshId(doc: Doc, kind: ENode['kind']): string {
   return prefix + n
 }
 
-// Open a stored rule for editing. A rule saved before graphs existed (one
-// condition, then steps in order) becomes the equivalent chain, and a rule
-// whose trigger is its own sources and types gets a trigger node for them.
 export function fromRule(rule: Rule, declared: Set<string>): Doc {
   const doc: Doc = {
     name: rule.name || '',
@@ -120,7 +103,6 @@ export function fromRule(rule: Rule, declared: Set<string>): Doc {
   let placed = false
   if (rule.graph) {
     const stored = rule.graph.nodes || []
-    // the rule's own trigger stands first, under an id nothing else has
     let own = ''
     if (!stored.some((n) => n.kind === 'trigger')) {
       own = 't1'
@@ -197,10 +179,7 @@ export function fromRule(rule: Rule, declared: Set<string>): Doc {
   return doc
 }
 
-// The rule as the hub stores it. `asks` says whether a trigger's sources take
-// parameters at all: what was filled in for other sources is not kept.
 export function toRule(doc: Doc, base: Rule, asks: (t: ENode) => boolean = () => true): Rule {
-  // a wire left on a way out its condition no longer has is not kept
   const ways = new Map(doc.nodes.map((n) => [n.id, outcomes(n).map((o) => o.branch)]))
   const edges: GraphEdge[] = doc.edges.filter((e) => ways.get(e.from)?.includes(e.branch || ''))
   const nodes: GraphNode[] = doc.nodes.map((n) => {
@@ -246,8 +225,6 @@ export function toRule(doc: Doc, base: Rule, asks: (t: ENode) => boolean = () =>
   const meta: Record<string, any> = { ...base.meta }
   delete meta.builder
   delete meta.trigger
-  // The rule's own sources and types only say, for lists and filters, what
-  // the triggers take in between them: empty as soon as one takes anything.
   const triggers = doc.nodes.filter((n) => n.kind === 'trigger')
   const union = (lists: string[][]) => (lists.some((l) => !l.length) ? [] : [...new Set(lists.flat())])
   return {
@@ -263,8 +240,6 @@ export function toRule(doc: Doc, base: Rule, asks: (t: ENode) => boolean = () =>
   }
 }
 
-// The path a run took, as the doc names its nodes (the rule's own trigger is
-// a node here), and the wires it went along.
 export function tracePath(doc: Doc, trace: Visit[] = []): { visits: Visit[]; lit: Set<string> } {
   const own = doc.nodes.some((n) => n.id === IMPLICIT_TRIGGER) ? '' : doc.nodes.find((n) => n.kind === 'trigger')?.id
   const at = (id?: string) => (id === IMPLICIT_TRIGGER && own ? own : id)
@@ -273,10 +248,6 @@ export function tracePath(doc: Doc, trace: Visit[] = []): { visits: Visit[]; lit
   return { visits, lit }
 }
 
-// Would an edge from → to close a loop that nothing could end? A wire may
-// lead back to an earlier node, but some condition on the way round has to be
-// able to send the rule another way. So it would if neither end is a
-// condition and `from` can already be reached from `to` past actions alone.
 export function endlessLoop(doc: Doc, from: string, to: string): boolean {
   const plain = (id: string) => doc.nodes.find((n) => n.id === id)?.kind !== 'condition'
   if (!plain(from) || !plain(to)) return false
@@ -292,8 +263,6 @@ export function endlessLoop(doc: Doc, from: string, to: string): boolean {
   return false
 }
 
-// The wires that lead back to a node the rule has come through on its way
-// there, going from the triggers and taking the wires in order.
 export function backWires(doc: Doc): Set<string> {
   const back = new Set<string>()
   const state = new Map<string, 'on' | 'done'>()
@@ -311,7 +280,6 @@ export function backWires(doc: Doc): Set<string> {
   return back
 }
 
-// Is the node on a loop: can it be come back to?
 export function onLoop(doc: Doc, id: string): boolean {
   const todo = doc.edges.filter((e) => e.from === id).map((e) => e.to)
   const seen = new Set<string>()
@@ -325,9 +293,6 @@ export function onLoop(doc: Doc, id: string): boolean {
   return false
 }
 
-// The nodes that leave an output before `id` on some path, nearest last:
-// actions, and conditions that were put to a model. On a loop that takes in
-// the node itself and what comes after it, as they were the last time round.
 export function upstreamActions(doc: Doc, id: string): ENode[] {
   const seen = new Set<string>()
   const order: string[] = []
@@ -345,10 +310,6 @@ export function upstreamActions(doc: Doc, id: string): ENode[] {
     .filter((n) => n?.kind === 'action' || (n?.kind === 'condition' && n.ask))
 }
 
-// Lay the graph out in columns: triggers on the left, and every other node
-// one column right of its furthest predecessor. A wire that leads back does
-// not count: the node it leads to stays where the rule first comes to it.
-// Each column is stacked around the same middle row.
 export function layout(doc: Doc) {
   const back = backWires(doc)
   const depth = new Map<string, number>()
@@ -360,7 +321,6 @@ export function layout(doc: Doc) {
     depth.set(id, d)
     return d
   }
-  // walk from the triggers so that rows follow the order of the wires
   const order: string[] = []
   const walk = (id: string) => {
     if (order.includes(id)) return
@@ -383,5 +343,4 @@ export function layout(doc: Doc) {
   )
 }
 
-// A node copied in one rule can be pasted into another.
 export const clipboard: { node: ENode | null } = { node: null }

@@ -1,9 +1,3 @@
-// Command mailtest runs a mail server for one mailbox on this machine, to
-// try the email plugin against without a mail provider: connect the plugin
-// to it with "不加密连接" on, and whatever is sent through its SMTP side
-// (by the plugin, or by anything else) lands in the mailbox.
-//
-//	go run ./plugins/internal/mailtest/cmd/mailtest -imap 127.0.0.1:1143 -smtp 127.0.0.1:1025
 package main
 
 import (

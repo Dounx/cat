@@ -1,7 +1,4 @@
 <script setup lang="ts">
-// Taking in a rule someone exported: paste it or pick the file, choose which
-// of the connections here stand in for the ones it was made with (connecting
-// what is missing on the spot), and the editor opens on it, unsaved.
 import { computed, reactive, ref } from 'vue'
 import { ArrowLeft, Check, FileUp, Plus, X } from 'lucide-vue-next'
 import { useHub } from '../hub'
@@ -31,7 +28,6 @@ function read() {
   }
   for (const k of Object.keys(chosen)) delete chosen[k]
   Object.assign(chosen, suggest(needs.value))
-  // nothing to choose: straight to the editor
   if (!needs.value.length) start()
 }
 async function pick(e: Event) {

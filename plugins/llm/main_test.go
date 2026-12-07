@@ -14,7 +14,6 @@ import (
 	"github.com/dounx/cat/sdk/go/cattest"
 )
 
-// fakeAPI records each request's messages and answers "echo: <last user text>".
 func fakeAPI(t *testing.T) (*httptest.Server, func() [][]map[string]string) {
 	var mu sync.Mutex
 	var seen [][]map[string]string
@@ -63,22 +62,18 @@ func TestLLMConversation(t *testing.T) {
 		}
 	}
 	reqs := seen()
-	// Second request: system + previous exchange + the new prompt.
 	if got := len(reqs[1]); got != 4 || reqs[1][0]["role"] != "system" || reqs[1][1]["content"] != "one" || reqs[1][3]["content"] != "two" {
 		t.Fatalf("second request: %+v", reqs[1])
 	}
-	// History is capped at 4 messages, so the fourth request no longer has "one".
 	if got := len(reqs[3]); got != 6 || reqs[3][1]["content"] != "two" {
 		t.Fatalf("fourth request should carry a trimmed history: %+v", reqs[3])
 	}
-	// Without an event or key there is no memory.
 	if _, err := h.Invoke("chat", map[string]any{"prompt": "solo"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if last := seen()[4]; len(last) != 2 {
 		t.Fatalf("one-off request: %+v", last)
 	}
-	// new_session forgets the conversation.
 	if _, err := h.Invoke("chat", map[string]any{"prompt": "fresh", "new_session": true}, ev); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +94,6 @@ func TestLLMBadKey(t *testing.T) {
 }
 
 func TestLLMJudge(t *testing.T) {
-	// answers with whatever follows "say:" in the user's text
 	var system string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {

@@ -31,14 +31,13 @@ func TestNewer(t *testing.T) {
 		{"0.2.0-rc1", "0.1.0", true},
 		{"latest", "0.1.0", false},
 		{"0.1.0", "dev", true},
-		// main-channel builds: newer than same base tag, older than next tag
 		{"0.1.0-main.3.064f425", "0.1.0", true},
 		{"0.1.0-main.4.abcdef0", "0.1.0-main.3.064f425", true},
 		{"0.1.0-main.3.064f425", "0.1.0-main.3.064f425", false},
 		{"0.1.0-main.3.064f425", "0.1.0-main.4.abcdef0", false},
-		{"0.1.0", "0.1.0-main.3.064f425", false}, // switching back to stable never downgrades
-		{"0.2.0", "0.1.0-main.3.064f425", true},  // next higher stable tag upgrades
-		{"0.1.0-main.0.1111111", "0.1.0", false}, // same commit as tag
+		{"0.1.0", "0.1.0-main.3.064f425", false},
+		{"0.2.0", "0.1.0-main.3.064f425", true},
+		{"0.1.0-main.0.1111111", "0.1.0", false},
 		{"0.1.0", "0.1.0-main.0.1111111", false},
 		{"0.1.0-main.bad.1234567", "0.1.0", false},
 	} {
@@ -59,7 +58,6 @@ func TestLayout(t *testing.T) {
 	}
 }
 
-// pack zips files under one top-level directory, as a release archive is.
 func pack(t *testing.T, top string, files map[string]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -79,8 +77,6 @@ func pack(t *testing.T, top string, files map[string]string) []byte {
 	return buf.Bytes()
 }
 
-// installed is an updater for version 0.1.0 of an app unpacked in a
-// temporary directory, reading its manifest from the test server.
 func installed(t *testing.T, files map[string]string, manifest func(base string) Manifest, archive []byte) (*Updater, string) {
 	t.Helper()
 	root := t.TempDir()
@@ -107,7 +103,6 @@ func installed(t *testing.T, files map[string]string, manifest func(base string)
 	if u.Status().State != Current {
 		t.Fatalf("a versioned build starts %q", u.Status().State)
 	}
-	// As if the test binary were the app's catd.
 	u.Exe, u.root, u.rel = filepath.Join(root, "catd"), root, "catd"
 	return u, root
 }
@@ -163,7 +158,6 @@ func TestDownloadAndInstall(t *testing.T) {
 	if got := read(t, filepath.Join(root, "catd")); got != "old catd" {
 		t.Fatalf("a download alone changed the app: %q", got)
 	}
-	// Asking again does not download again.
 	if s := u.Check(context.Background()); s.State != Ready {
 		t.Fatalf("second check: %+v", s)
 	}
@@ -230,7 +224,6 @@ func TestRefusesWhatItCannotVerify(t *testing.T) {
 }
 
 func TestRefusesAnotherKindOfPackage(t *testing.T) {
-	// The desktop app's archive, offered to catd.
 	archive := pack(t, "Cat", map[string]string{"cat-desktop": "desktop"})
 	u, root := installed(t, map[string]string{"catd": "old catd"}, release("0.2.0", archive), archive)
 	if s := u.Check(context.Background()); s.State != Failed {
@@ -254,7 +247,7 @@ func TestNewVersionThatCannotBeInstalledHere(t *testing.T) {
 	}
 
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {
-		return // no read-only directory to try
+		return
 	}
 	u, root := installed(t, map[string]string{"catd": "old catd"}, release("0.2.0", archive), archive)
 	os.Chmod(root, 0o555)
@@ -342,7 +335,6 @@ func TestChannelSwitchingAndNoDowngrade(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Default channel is latest: running 0.1.0 sees main build and stages it.
 	u := New("", "0.1.0", Catd, t.TempDir())
 	u.Exe, u.root, u.rel = filepath.Join(root, "catd"), root, "catd"
 	u.ChannelURLs = map[string]string{
@@ -356,7 +348,6 @@ func TestChannelSwitchingAndNoDowngrade(t *testing.T) {
 		t.Fatalf("latest check: %+v", s)
 	}
 
-	// Switching to stable clears the staged latest update and reports Current against stable 0.1.0.
 	if err := u.SetChannel(ChannelStable); err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +358,6 @@ func TestChannelSwitchingAndNoDowngrade(t *testing.T) {
 		t.Fatalf("stable check at 0.1.0: %+v", s)
 	}
 
-	// Running a main build on stable channel does NOT downgrade to 0.1.0.
 	uMain := New("", "0.1.0-main.5.abc1234", Catd, t.TempDir())
 	uMain.Exe, uMain.root, uMain.rel = filepath.Join(root, "catd"), root, "catd"
 	uMain.ChannelURLs = u.ChannelURLs
@@ -378,13 +368,11 @@ func TestChannelSwitchingAndNoDowngrade(t *testing.T) {
 		t.Fatalf("main build on stable 0.1.0 should not downgrade: %+v", s)
 	}
 
-	// Once a higher stable tag (0.2.0) ships, the main build upgrades cleanly.
 	stableVersion = "0.2.0"
 	if s := uMain.Check(context.Background()); s.State != Ready || s.Latest != "0.2.0" || s.Channel != ChannelStable {
 		t.Fatalf("main build on stable 0.2.0 should upgrade: %+v", s)
 	}
 
-	// Locked channel or custom URL rejects runtime channel switches.
 	if err := uMain.ConfigureChannel(ChannelStable, true); err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +411,6 @@ func TestChannelABASwitchDoesNotReportCanceledAsFailed(t *testing.T) {
 	go func() { done <- u.Check(context.Background()) }()
 	<-started
 
-	// Switch latest -> stable -> latest while the first check is cancelled.
 	if err := u.SetChannel(ChannelStable); err != nil {
 		t.Fatal(err)
 	}

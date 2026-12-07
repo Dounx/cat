@@ -1,6 +1,3 @@
-// Command cat-plugin-magpie chats through a Magpie gateway: the models, the
-// subscriptions and the keys behind them stay in Magpie, and an instance only
-// says which model to ask. No tools: the model can only produce text.
 package main
 
 import (
@@ -21,15 +18,12 @@ import (
 )
 
 const (
-	// where a Magpie on this machine serves its gateway
 	defaultBase = "http://127.0.0.1:3425"
-	// what Cat hands a wizard in place of a saved secret
-	secretMask = "••••••••"
+	secretMask  = "••••••••"
 )
 
 func main() { cat.Run(New()) }
 
-// gateway is a Magpie to talk to. A Magpie on this machine asks for no key.
 type gateway struct {
 	base string
 	key  string
@@ -37,7 +31,6 @@ type gateway struct {
 
 func readGateway(cfg map[string]any) gateway {
 	base := strings.TrimRight(harness.Str(cfg, "base_url"), "/")
-	// the address is the gateway's own; take one pasted with the API's /v1 too
 	base = strings.TrimSuffix(base, "/v1")
 	if base == "" {
 		base = defaultBase
@@ -89,7 +82,6 @@ func (g gateway) unreachable(err error) error {
 	return fmt.Errorf("连不上 %s 的 Magpie（%v）。请确认 Magpie 开着，或运行 magpie serve", g.base, err)
 }
 
-// probe says which version of Magpie answers at the address.
 func (g gateway) probe(ctx context.Context) (string, error) {
 	var out struct {
 		Name    string `json:"name"`
@@ -107,10 +99,9 @@ func (g gateway) probe(ctx context.Context) (string, error) {
 type model struct {
 	ID    string `json:"id"`
 	Name  string `json:"display_name"`
-	Label string `json:"magpie_label"` // the name with what it is: "… · routing group"
+	Label string `json:"magpie_label"`
 }
 
-// name is what the model is called, with what it is: "… · routing group".
 func (m model) name() string {
 	if m.Label != "" {
 		return m.Label
@@ -128,7 +119,6 @@ func (m model) title() string {
 	return m.ID
 }
 
-// models lists what the key may ask, routing groups first, as Magpie orders them.
 func (g gateway) models(ctx context.Context) ([]model, error) {
 	var out struct {
 		Data []model `json:"data"`
@@ -147,15 +137,12 @@ func New() cat.Plugin {
 		locks   harness.Locks
 		system  string
 	)
-	// the client for one call: the instance's model unless the action names another
 	client := func(p map[string]any) *openaichat.Client {
 		if m := harness.Str(p, "model"); m != "" {
 			return gw.client(m)
 		}
 		return gw.client(model)
 	}
-	// A request that never reached the gateway says so in words that tell
-	// what to do about it; what the gateway itself answered is left as it is.
 	explain := func(ctx context.Context, err error) error {
 		var ue *url.Error
 		if errors.As(err, &ue) && ctx.Err() == nil {
@@ -164,7 +151,6 @@ func New() cat.Plugin {
 		return err
 	}
 	return cat.Plugin{
-		// The models to choose from, for the instance and for each action.
 		Options: func(ctx context.Context, _ *cat.Host, _, field string) ([]cat.Option, error) {
 			if field != "model" {
 				return nil, nil
@@ -179,7 +165,6 @@ func New() cat.Plugin {
 			}
 			return opts, nil
 		},
-		// Magpie need not be running yet: it is only asked when an action runs.
 		Start: func(_ context.Context, h *cat.Host) error {
 			gw = readGateway(h.Config)
 			if model = harness.Str(h.Config, "model"); model == "" {
@@ -213,8 +198,6 @@ func New() cat.Plugin {
 				}
 				return map[string]any{"text": text, "session_id": sid, "model": c.Model, "usage": usage}, nil
 			},
-			// One question, one answer out of a fixed set, no memory. A rule's
-			// condition node asks this and takes the way out named by "choice".
 			"judge": func(ctx context.Context, h *cat.Host, p map[string]any, actx cat.ActionContext) (any, error) {
 				prompt := harness.Str(p, "prompt")
 				if prompt == "" {
@@ -240,9 +223,6 @@ func New() cat.Plugin {
 	}
 }
 
-// setup looks for a Magpie, on this machine unless the instance says where,
-// and has the user pick one of its models. The address and key are only asked
-// for when no Magpie answers there.
 func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	cfg := map[string]any{}
 	for k, v := range s.Existing {

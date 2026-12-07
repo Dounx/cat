@@ -24,35 +24,31 @@ import (
 )
 
 const (
-	defaultInterval = 10 // minutes
+	defaultInterval = 10
 	maxBody         = 8 << 20
-	maxKeep         = 256 << 10 // bytes of page text remembered for the next diff
-	diffLinesShown  = 10        // per side, in payload.text
+	maxKeep         = 256 << 10
+	diffLinesShown  = 10
 	lineRunes       = 200
 	userAgent       = "Mozilla/5.0 (compatible; Cat-WebWatch/0.1; +https://github.com/dounx/cat)"
 )
 
-// page is one watched page.
 type page struct {
-	Spec     string // "URL" or "URL selector": the conversation id and state key
+	Spec     string
 	URL      string
 	Selector string
-	sel      cascadia.Matcher // nil: the whole page
+	sel      cascadia.Matcher
 
-	// How it is watched, as said beside it: by the rule that asks for it, or
-	// by the instance's settings.
 	ignore []*regexp.Regexp
-	rules  string       // identifies the ignore patterns the stored hashes were made with
-	key    string       // Spec and rules: the same page compared differently is watched apart
-	every  atomic.Int64 // time between checks: the shortest anyone asks for
+	rules  string
+	key    string
+	every  atomic.Int64
 
-	mu sync.Mutex // one fetch at a time: the poll loop and "check" can overlap
+	mu sync.Mutex
 }
 
-// pageState is what is remembered about a page between checks and restarts.
 type pageState struct {
 	Hash     string `json:"hash"`
-	Text     string `json:"text,omitempty"` // empty when the page is too large to keep
+	Text     string `json:"text,omitempty"`
 	Rules    string `json:"rules,omitempty"`
 	Title    string `json:"title,omitempty"`
 	ETag     string `json:"etag,omitempty"`
@@ -60,7 +56,6 @@ type pageState struct {
 }
 
 type watcher struct {
-	// the pages in the settings and those rules ask for in their triggers
 	pages  watchlist.List[*page]
 	client *http.Client
 	poll   *poller.Poller[*page]
@@ -69,9 +64,6 @@ type watcher struct {
 func (p *page) Label() string           { return p.Spec }
 func (p *page) Interval() time.Duration { return time.Duration(p.every.Load()) }
 
-// parsePages reads the pages a rule's trigger (or the instance's settings)
-// lists under "pages", with what it says beside them about how to watch.
-// Each line is a URL, optionally followed by a CSS selector.
 func parsePages(params map[string]any) ([]*page, error) {
 	str := func(k string) string { s, _ := params[k].(string); return strings.TrimSpace(s) }
 	var ignore []*regexp.Regexp
@@ -142,8 +134,6 @@ func parsePages(params map[string]any) ([]*page, error) {
 func pageList() watchlist.List[*page] {
 	return watchlist.List[*page]{
 		Field: "pages", Parse: parsePages, Key: func(p *page) string { return p.key },
-		// Rules that want a page looked at at different paces share one watch
-		// of it, at the quickest of them.
 		Merge: func(kept *page, wanted []*page) {
 			every := wanted[0].Interval()
 			for _, p := range wanted[1:] {
@@ -167,14 +157,11 @@ func hash(s string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// snapshot is a page as it looks right now.
 type snapshot struct {
 	Title string
 	Lines []string
 }
 
-// fetch downloads a page and extracts the text to compare. It returns nil
-// without an error when the server says nothing changed since st was recorded.
 func (w *watcher) fetch(ctx context.Context, p *page, st *pageState) (*snapshot, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", p.URL, nil)
 	if err != nil {
@@ -224,8 +211,6 @@ func (w *watcher) fetch(ctx context.Context, p *page, st *pageState) (*snapshot,
 	return &snapshot{Title: title, Lines: lines}, nil
 }
 
-// check looks at one page and emits an event if it changed since last time.
-// It returns how many events it emitted.
 func (w *watcher) check(ctx context.Context, h *cat.Host, p *page) (changed int, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -235,7 +220,6 @@ func (w *watcher) check(ctx context.Context, h *cat.Host, p *page) (changed int,
 	if known && json.Unmarshal([]byte(raw), &st) != nil {
 		known = false
 	}
-	// Hashes made with other ignore patterns can't be compared: start over.
 	if known && st.Rules != p.rules {
 		known = false
 	}
@@ -246,7 +230,7 @@ func (w *watcher) check(ctx context.Context, h *cat.Host, p *page) (changed int,
 	if err != nil {
 		return 0, err
 	}
-	if snap == nil { // not modified
+	if snap == nil {
 		return 0, nil
 	}
 	text := strings.Join(snap.Lines, "\n")
@@ -256,9 +240,7 @@ func (w *watcher) check(ctx context.Context, h *cat.Host, p *page) (changed int,
 		if st.Text != "" {
 			old = strings.Split(st.Text, "\n")
 		}
-		// Without the old text (page too large to keep) there is no diff to show.
 		if _, err := h.Emit(w.event(p, snap, old, st.Text != "" || st.Hash == hash(""), sum)); err != nil {
-			// State is left alone, so the next check finds the change again.
 			return 0, fmt.Errorf("发出事件失败：%v", err)
 		}
 		changed = 1
@@ -318,11 +300,10 @@ func (w *watcher) event(p *page, snap *snapshot, old []string, haveOld bool, sum
 		Type:         "page.changed",
 		Conversation: &cat.Conversation{ID: p.Spec, Kind: "channel", Name: name},
 		Payload:      payload,
-		Triggers:     w.pages.AskedBy(p.key), // the rules that asked for this page take it as theirs
+		Triggers:     w.pages.AskedBy(p.key),
 	}
 }
 
-// section formats a few lines of a diff for a chat message.
 func section(prefix string, lines []string) string {
 	var b strings.Builder
 	for i, l := range lines {
@@ -338,13 +319,10 @@ func section(prefix string, lines []string) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// New builds the plugin. What it watches, and how, is said in the trigger
-// nodes of rules; an instance with settings of its own may list pages there
-// too, under the same names.
 func New() cat.Plugin {
 	var (
 		mu sync.Mutex
-		w  *watcher // set once the instance has started
+		w  *watcher
 	)
 	return cat.Plugin{
 		Start: func(ctx context.Context, h *cat.Host) error {
@@ -354,7 +332,7 @@ func New() cat.Plugin {
 			}
 			mu.Lock()
 			w = nw
-			nw.pages.Ask(h.Triggers()) // under mu: a change of triggers comes after, not in between
+			nw.pages.Ask(h.Triggers())
 			mu.Unlock()
 			if n := len(nw.pages.Items()); n > 0 {
 				h.Log("info", "监控 %d 个网页", n)
@@ -364,15 +342,13 @@ func New() cat.Plugin {
 			go nw.poll.Run(ctx, h)
 			return nil
 		},
-		// The rules changed what they ask for. Before the instance has started
-		// there is only the reading of it to check; Start picks up the rest.
 		Triggers: func(_ context.Context, h *cat.Host, list []cat.Trigger) map[string]string {
 			mu.Lock()
 			defer mu.Unlock()
 			if w == nil {
 				probe := pageList()
 				if probe.Init(h.Config) != nil {
-					return nil // Start says so
+					return nil
 				}
 				return probe.Check(list)
 			}
@@ -381,7 +357,7 @@ func New() cat.Plugin {
 			if n := len(w.pages.Items()); len(added) > 0 || n != before {
 				h.Log("info", "规则要监控的网页有变化：现在监控 %d 个", n)
 			}
-			w.poll.Wake() // a new page is looked at now, and a new pace is kept from now
+			w.poll.Wake()
 			return errs
 		},
 		Actions: map[string]cat.ActionFunc{

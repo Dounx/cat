@@ -1,5 +1,3 @@
-// Command cat-plugin-onebot connects Cat to QQ through a OneBot 11
-// service you run (any implementation with a forward WebSocket server).
 package main
 
 import (
@@ -44,7 +42,7 @@ func New() cat.Plugin {
 				return errors.New("缺少 WebSocket 地址")
 			}
 			c = newClient(url, str(h.Config, "token"))
-			done, err := c.connect(ctx, onEvent) // closes when the connection ends
+			done, err := c.connect(ctx, onEvent)
 			if err != nil {
 				return err
 			}
@@ -53,7 +51,7 @@ func New() cat.Plugin {
 				return err
 			}
 			h.Log("info", "已连接 QQ %s（%s）", info.Nickname, info.UserID)
-			go func() { // reconnect for as long as the instance runs
+			go func() {
 				backoff := time.Second
 				for {
 					select {

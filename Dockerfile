@@ -1,6 +1,5 @@
 # syntax=docker/dockerfile:1
 
-# Stage 1: Build the embedded web UI
 FROM node:22-slim AS frontend-builder
 WORKDIR /src/frontend
 RUN corepack enable
@@ -9,7 +8,6 @@ RUN pnpm install --frozen-lockfile
 COPY frontend/ ./
 RUN pnpm build
 
-# Stage 2: Build catd and bundled Go plugins
 FROM golang:1.27-bookworm AS go-builder
 WORKDIR /src
 ENV CGO_ENABLED=0
@@ -37,7 +35,6 @@ RUN mkdir -p /out/plugins && \
       fi; \
     done
 
-# Stage 3: Minimal non-root runtime image
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update && \
     apt-get install -y --no-install-recommends ca-certificates tzdata curl && \

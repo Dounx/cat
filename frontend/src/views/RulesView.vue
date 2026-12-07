@@ -42,9 +42,6 @@ function start(rule: Rule) {
   editing.value = rule
 }
 
-// Other pages send people here to make a rule: ?new after connecting
-// something, ?event=<id> to start from an event that came in. ?rule=<id>
-// opens one there is.
 watch(
   () => route.query,
   async (q) => {
@@ -66,14 +63,12 @@ async function toggle(r: Rule) {
   await hub.run(() => put(`/rules/${r.id}`, { ...r, enabled: !r.enabled, error: undefined, stats: undefined }))
   hub.reloadRules()
 }
-// "对话" for chat, as the plugin behind the step calls it.
 function actionTitle(instance: string, action: string): string {
   const plugins = instance === '$source' ? hub.plugins : [hub.pluginOf(hub.instanceOf(instance)?.plugin || '')]
   return plugins.flatMap((p) => p?.actions || []).find((a) => a.name === action)?.title || action
 }
 function describe(r: Rule): string {
   const from = r.sources?.length ? r.sources.map(hub.instanceName).join('、') : '所有接入'
-  // a graph may branch, so its actions are listed rather than chained
   const steps = r.graph ? r.graph.nodes.filter((n) => n.kind === 'action') : r.steps || []
   const to = steps
     .map((s) =>
@@ -95,7 +90,6 @@ function describe(r: Rule): string {
       </button>
     </PageHeader>
     <div class="gutter flex-1 overflow-y-auto pb-6">
-      <!-- Nothing yet: start from what the rule is for. -->
       <div v-if="!hub.rules.length" class="mx-auto max-w-3xl pt-4">
         <h2 class="text-base font-semibold">你想让 Cat 做什么？</h2>
         <p class="mt-1 mb-4 text-sm text-mute">

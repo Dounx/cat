@@ -23,24 +23,21 @@ import (
 	"github.com/dounx/cat/sdk/go/cattest"
 )
 
-// The tests don't depend on whether this machine has gh, or is logged in.
 func TestMain(m *testing.M) {
 	ghInstalled = func() (string, bool) { return "", false }
 	os.Exit(m.Run())
 }
 
-// fakeGitHub is a tiny REST API: it serves the lists and objects it is given
-// by path, answers conditional requests, and records what is posted.
 type fakeGitHub struct {
 	*httptest.Server
 	mu          sync.Mutex
 	lists       map[string][]map[string]any
 	objects     map[string]map[string]any
 	posts       []post
-	edited      obj // what the GraphQL API says of acme/app: {"issues": [...], "pullRequests": [...]}
-	graphql     int // how often it was asked
+	edited      obj
+	graphql     int
 	notModified int
-	asked       []string // the list requests, in order
+	asked       []string
 }
 
 type post struct {
@@ -138,7 +135,6 @@ func (f *fakeGitHub) postsCopy() []post {
 	return append([]post(nil), f.posts...)
 }
 
-// rounds waits until the lists have been asked n more times.
 func (f *fakeGitHub) rounds(t *testing.T, n int) {
 	t.Helper()
 	f.mu.Lock()
@@ -163,10 +159,8 @@ func (f *fakeGitHub) config(more ...any) map[string]any {
 	return cfg
 }
 
-// watchApp is the trigger node of a rule that watches acme/app.
 var watchApp = cat.Trigger{ID: "t1", Params: obj{"repos": "acme/app"}}
 
-// begin starts the plugin as Cat does: told first what the rules ask for.
 func begin(t *testing.T, h *cattest.Harness, rules ...cat.Trigger) {
 	t.Helper()
 	if errs, err := h.SetTriggers(rules...); err != nil || len(errs) != 0 {
@@ -183,7 +177,6 @@ func fast(t *testing.T) {
 	t.Cleanup(func() { tick = old })
 }
 
-// started is a state in which everything has been read up to 2026.
 func started() map[string]string {
 	const since = `{"since":"2026-01-01T00:00:00Z"}`
 	return map[string]string{
@@ -225,7 +218,6 @@ func TestMessagesAndActions(t *testing.T) {
 			"pull_request": obj{}, "html_url": "https://github.test/acme/app/pull/9"},
 		obj{"number": 7, "title": "Crash on start", "body": "@Cat-Bot please look", "state": "open", "html_url": "https://github.test/acme/app/issues/7",
 			"user": ann, "created_at": "2026-01-02T10:00:00Z", "updated_at": "2026-01-03T00:00:02Z", "labels": []obj{{"name": "bug"}}},
-		// only changed since, and opened before: not news
 		obj{"number": 3, "title": "Old one", "body": "", "user": ann, "created_at": "2025-06-01T00:00:00Z", "updated_at": "2026-01-03T12:00:00Z"},
 	)
 	f.set(app+"/issues/comments",
@@ -244,7 +236,6 @@ func TestMessagesAndActions(t *testing.T) {
 	h := cattest.New(t, New(), cattest.Options{Config: f.config(), State: started()})
 	begin(t, h, watchApp)
 
-	// What one look finds comes oldest first.
 	opened := h.NextEvent()
 	if opened.Type != "message.created" || opened.Conversation.ID != "acme/app#7" || opened.Conversation.Name != "acme/app#7 Crash on start" || opened.Conversation.Kind != "group" {
 		t.Fatalf("conversation: %+v %+v", opened, opened.Conversation)
@@ -265,7 +256,6 @@ func TestMessagesAndActions(t *testing.T) {
 		commented.Payload["message_id"] != "501" || commented.Payload["mentioned"] != false || commented.Payload["title"] != "Old one" {
 		t.Fatalf("comment: %+v %+v", commented.Conversation, commented.Payload)
 	}
-	// What the plugin wrote itself is skipped; what else the account writes is not.
 	if byHand := h.NextEvent(); byHand.Payload["message_id"] != "503" || byHand.Actor.ID != "1" {
 		t.Fatalf("own account: %+v", byHand.Payload)
 	}
@@ -301,7 +291,6 @@ func TestMessagesAndActions(t *testing.T) {
 	if sent := f.postsCopy()[1]; sent.Path != app+"/issues/9/comments" {
 		t.Fatalf("send by address: %+v", sent)
 	}
-	// Long comments are split.
 	if _, err := h.Invoke("send", map[string]any{"conversation_id": "acme/app#7", "text": strings.Repeat("a", maxText+10)}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +334,6 @@ func TestMessagesAndActions(t *testing.T) {
 		made.Body["body"] != "92%\n\n"+marker || !reflect.DeepEqual(made.Body["labels"], []any{"ops", "urgent"}) {
 		t.Fatalf("create_issue: %+v", made)
 	}
-	// What a rule chooses repositories from: the watched ones, then the rest the account can reach.
 	if opts, err := h.Options("@trigger", "repos"); err != nil || len(opts) != 2 || opts[0].Value != "acme/app" || opts[1].Value != "acme/secret" || opts[1].Note != "私有" {
 		t.Fatalf("options: %+v %v", opts, err)
 	}
@@ -353,8 +341,6 @@ func TestMessagesAndActions(t *testing.T) {
 		t.Fatalf("options: %+v %v", opts, err)
 	}
 
-	// The cursors stay a little behind the newest thing seen, and later looks
-	// neither repeat anything nor cost a request that counts.
 	if c := cursorOf(t, h, "repo:acme/app issues"); !c.Since.Equal(time.Date(2026, 1, 4, 0, 59, 30, 0, time.UTC)) || c.Seen["v801"].IsZero() || len(c.Seen) != 3 {
 		t.Fatalf("issues cursor: %+v", c)
 	}
@@ -410,7 +396,6 @@ func TestEditedTextsAreFoundWithoutAWebhook(t *testing.T) {
 	f.set(app+"/issues",
 		obj{"number": 9, "title": "Faster start", "body": "now with numbers", "user": bob, "created_at": "2025-12-01T00:00:00Z", "updated_at": "2026-01-04T01:00:00Z", "pull_request": obj{}},
 		obj{"number": 3, "title": "Old one", "body": "said better", "user": ann, "created_at": "2025-06-01T00:00:00Z", "updated_at": "2026-01-03T12:00:00Z"},
-		// changed, but not in its text: a label, say
 		obj{"number": 4, "title": "Another", "body": "", "user": ann, "created_at": "2025-06-01T00:00:00Z", "updated_at": "2026-01-03T12:00:00Z"},
 	)
 	f.set(app+"/pulls/9/reviews",
@@ -435,7 +420,6 @@ func TestEditedTextsAreFoundWithoutAWebhook(t *testing.T) {
 	if ev := h.NextEvent(); ev.Type != "message.edited" || ev.Payload["kind"] != "review" || ev.Payload["message_id"] != "700" || ev.Payload["text"] != "on second thought, fine" {
 		t.Fatalf("edited review: %s %+v", ev.Type, ev.Payload)
 	}
-	// Asked once for what has changed, and not again while nothing does.
 	f.rounds(t, 6)
 	none(t, h)
 	f.mu.Lock()
@@ -445,7 +429,6 @@ func TestEditedTextsAreFoundWithoutAWebhook(t *testing.T) {
 	}
 }
 
-// deliver sends a webhook delivery, signed with key.
 func deliver(t *testing.T, h *cattest.Harness, key, event string, body obj) int {
 	t.Helper()
 	data, _ := json.Marshal(body)
@@ -486,13 +469,11 @@ func TestWebhookDeliversAtOnceAndTheListsDoNotRepeatIt(t *testing.T) {
 		ev.Payload["kind"] != "comment" || ev.Payload["mentioned"] != true {
 		t.Fatalf("delivered comment: %+v %+v", ev.Conversation, ev.Payload)
 	}
-	// The same delivery again, and the same comment in the list: no news.
 	deliver(t, h, "s3cret", "issue_comment", obj{"action": "created", "issue": issue7, "comment": c700, "repository": repository})
 	f.set(app+"/issues/comments", c700)
 	f.rounds(t, 3)
 	none(t, h)
 
-	// An edit comes once as well, whichever way it is heard of first.
 	c700["body"], c700["updated_at"] = "@cat-bot any news? (edited)", "2026-02-01T00:20:00Z"
 	f.set(app+"/issues/comments", c700)
 	if ev := h.NextEvent(); ev.Type != "message.edited" || ev.Payload["text"] != "@cat-bot any news? (edited)" {
@@ -501,7 +482,6 @@ func TestWebhookDeliversAtOnceAndTheListsDoNotRepeatIt(t *testing.T) {
 	deliver(t, h, "s3cret", "issue_comment", obj{"action": "edited", "issue": issue7, "comment": c700, "repository": repository})
 	none(t, h)
 
-	// Only a delivery tells that an issue's own text has changed.
 	issue7["body"], issue7["updated_at"] = "it crashes on start", "2026-02-01T00:30:00Z"
 	deliver(t, h, "s3cret", "issues", obj{"action": "edited", "issue": issue7, "repository": repository})
 	if ev := h.NextEvent(); ev.Type != "message.edited" || ev.Payload["kind"] != "issue" || ev.Payload["text"] != "Crash on start\n\nit crashes on start" {
@@ -531,13 +511,11 @@ func TestWebhookDeliversAtOnceAndTheListsDoNotRepeatIt(t *testing.T) {
 		t.Fatalf("comment on a diff: %+v", ev.Payload)
 	}
 
-	// A repository that isn't in the list is taken from a webhook all the same.
 	deliver(t, h, "s3cret", "issues", obj{"action": "opened", "repository": obj{"full_name": "other/lib"},
 		"issue": obj{"number": 1, "title": "Hello", "body": "", "user": ann, "created_at": "2026-02-03T00:00:00Z", "updated_at": "2026-02-03T00:00:00Z"}})
 	if ev := h.NextEvent(); ev.Conversation.ID != "other/lib#1" {
 		t.Fatalf("unwatched repository: %+v", ev.Conversation)
 	}
-	// What the plugin wrote itself is not news from a webhook either.
 	deliver(t, h, "s3cret", "issue_comment", obj{"action": "created", "issue": issue7, "repository": repository,
 		"comment": comment_(702, user(1, "cat-bot"), "acme/app/issues/7", "2026-02-03T00:00:00Z", "", "an answer\n\n"+marker)})
 	none(t, h)
@@ -562,7 +540,7 @@ func TestMentionsAnywhere(t *testing.T) {
 	f.set("/notifications",
 		thread("other/lib", "PullRequest", "other/lib/pulls/6", "2026-01-05T01:00:00Z"),
 		thread("other/lib", "Issue", "other/lib/issues/5", "2026-01-05T00:00:00Z"),
-		thread("acme/app", "Issue", "acme/app/issues/7", "2026-01-05T00:00:00Z"), // watched: the repository's own lists bring it
+		thread("acme/app", "Issue", "acme/app/issues/7", "2026-01-05T00:00:00Z"),
 		thread("other/lib", "Discussion", "other/lib/discussions/2", "2026-01-05T00:00:00Z"),
 	)
 	f.objects["/repos/other/lib/issues/5"] = obj{"number": 5, "title": "Docs", "body": "", "user": ann, "created_at": "2025-01-01T00:00:00Z", "updated_at": "2026-01-05T00:00:00Z"}
@@ -579,7 +557,7 @@ func TestMentionsAnywhere(t *testing.T) {
 	begin(t, h, watchApp, cat.Trigger{ID: "t2", Params: obj{"mentions": true}})
 	ev := h.NextEvent()
 	if ev.Conversation.ID != "other/lib#5" || ev.Conversation.Name != "other/lib#5 Docs" || ev.Payload["message_id"] != "900" || ev.Payload["mentioned"] != true ||
-		!reflect.DeepEqual(ev.Triggers, []string{"t2"}) { // for the rule that wants mentions, not the one that watches acme/app
+		!reflect.DeepEqual(ev.Triggers, []string{"t2"}) {
 		t.Fatalf("mention: %+v %+v", ev.Conversation, ev.Payload)
 	}
 	if ev := h.NextEvent(); ev.Conversation.ID != "other/lib#6" || ev.Payload["kind"] != "review" || ev.Payload["message_id"] != "950" {
@@ -596,7 +574,6 @@ func TestMentionsAnywhere(t *testing.T) {
 	none(t, h)
 }
 
-// forms are the forms a wizard has asked, in order.
 func forms(h *cattest.Harness) (out []cat.Step) {
 	for len(h.Steps) > 0 {
 		if s := <-h.Steps; s.Kind == cat.StepForm {
@@ -606,16 +583,13 @@ func forms(h *cattest.Harness) (out []cat.Step) {
 	return out
 }
 
-// What a rule asks for while the plugin runs is tried at once, and what
-// can't be had is said of that rule.
 func TestRulesSayWhatToWatch(t *testing.T) {
 	fast(t)
 	f := newFake(t)
-	delete(f.lists, "/notifications") // a token that may not read them
+	delete(f.lists, "/notifications")
 	bob := user(43, "bob")
 	old := comment_(501, bob, "acme/app/issues/3", "2026-01-02T00:00:00Z", "", "while no rule cared")
 	f.set(app+"/issues/comments", old)
-	// No rule yet: an account that is signed in, and nothing to look at.
 	h := cattest.New(t, New(), cattest.Options{Config: f.config(), State: started()})
 	begin(t, h)
 	time.Sleep(50 * time.Millisecond)
@@ -633,8 +607,6 @@ func TestRulesSayWhatToWatch(t *testing.T) {
 	if errs, _ := h.SetTriggers(watchApp, cat.Trigger{ID: "t2", Params: obj{"repos": "acme/app\nacme/gone"}}); !strings.Contains(errs["t2"], "acme/gone：找不到") {
 		t.Fatalf("errors: %v", errs)
 	}
-	// What a rule comes to watch begins at the present, whatever was read of
-	// it long ago; and a message is for every rule that watches its repository.
 	f.rounds(t, 3)
 	none(t, h)
 	later := time.Now().Add(2 * time.Second).UTC().Format(time.RFC3339)
@@ -642,7 +614,6 @@ func TestRulesSayWhatToWatch(t *testing.T) {
 	if ev := h.NextEvent(); ev.Payload["text"] != "now" || !reflect.DeepEqual(ev.Triggers, []string{"t1", "t2"}) {
 		t.Fatalf("event: %+v for %v", ev.Payload, ev.Triggers)
 	}
-	// No rule any more: nothing is read any more.
 	if _, err := h.SetTriggers(); err != nil {
 		t.Fatal(err)
 	}
@@ -665,7 +636,6 @@ func TestBadConfigFailsStart(t *testing.T) {
 	}
 }
 
-// The wizard signs in and no more: what to watch is not its to ask.
 func TestSetupAsksAgainUntilEverythingChecksOut(t *testing.T) {
 	f := newFake(t)
 	h := cattest.New(t, New(), cattest.Options{})
@@ -686,8 +656,6 @@ func TestSetupAsksAgainUntilEverythingChecksOut(t *testing.T) {
 	}
 }
 
-// fakeGH compiles the cross-platform stand-in for gh from testdata as the gh
-// "installed on this machine", and returns the directory it keeps its state in.
 func fakeGH(t *testing.T) string {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "gh")
@@ -707,7 +675,6 @@ func TestSignInThroughGH(t *testing.T) {
 	f := newFake(t)
 	state := fakeGH(t)
 
-	// Authorization refused on GitHub: said so, and asked again.
 	os.WriteFile(filepath.Join(state, "deny"), nil, 0o644)
 	h := cattest.New(t, New(), cattest.Options{})
 	h.Answers <- map[string]any{"method": "browser"}
@@ -738,7 +705,6 @@ func TestSignInThroughGH(t *testing.T) {
 			codes = append(codes, s)
 		}
 	}
-	// gh has no login of its own here, so there is none to offer.
 	methods := asked[0].Schema["properties"].(map[string]any)["method"].(map[string]any)["enum"]
 	if len(asked) != 1 || !reflect.DeepEqual(methods, []any{"browser", "token"}) {
 		t.Fatalf("forms: %+v", asked)
@@ -746,7 +712,6 @@ func TestSignInThroughGH(t *testing.T) {
 	if len(codes) != 1 || !strings.Contains(codes[0].Title, "WDJB-MJHT") || codes[0].Notice != "验证码已复制到剪贴板" || codes[0].URL != "https://github.test/login/device" || codes[0].Text != codes[0].URL {
 		t.Fatalf("codes shown: %+v", codes)
 	}
-	// It signed in for the right host, apart from the login the machine has.
 	args, _ := os.ReadFile(filepath.Join(state, "login-args"))
 	host := strings.TrimPrefix(f.URL, "http://")
 	if !strings.Contains(string(args), "--hostname "+host) || !strings.Contains(string(args), "--web") || !strings.Contains(string(args), "--insecure-storage") {

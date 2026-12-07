@@ -1,8 +1,3 @@
-// Package update keeps the app itself current: it reads a manifest that names
-// the latest version and, per kind of package and platform, an archive with
-// its SHA-256; downloads and unpacks a newer one in the background; and, when
-// told to, puts its files in place of the running ones and has the app start
-// again.
 package update
 
 import (
@@ -25,24 +20,18 @@ import (
 	"github.com/dounx/cat/core/pluginhost"
 )
 
-// Release channels.
 const (
-	ChannelLatest  = "latest" // newest commit on main (default)
-	ChannelStable  = "stable" // newest v* tag release
+	ChannelLatest  = "latest"
+	ChannelStable  = "stable"
 	DefaultChannel = ChannelLatest
 )
 
-// LatestURL is the rolling manifest built from the newest commit on main.
 const LatestURL = "https://github.com/Dounx/cat/releases/download/main-latest/update.json"
 
-// StableURL is the manifest of the latest tagged release.
 const StableURL = "https://github.com/Dounx/cat/releases/latest/download/update.json"
 
-// DefaultURL is the manifest URL for the default release channel.
 const DefaultURL = LatestURL
 
-// NormalizeChannel validates and normalizes a release channel name.
-// Empty input selects DefaultChannel.
 func NormalizeChannel(raw string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", ChannelLatest:
@@ -54,7 +43,6 @@ func NormalizeChannel(raw string) (string, error) {
 	}
 }
 
-// ChannelURL returns the manifest URL for the given release channel.
 func ChannelURL(channel string) string {
 	if strings.EqualFold(strings.TrimSpace(channel), ChannelStable) {
 		return StableURL
@@ -62,84 +50,63 @@ func ChannelURL(channel string) string {
 	return LatestURL
 }
 
-// Dev is the version of a build that was not given one. Such a build is run
-// from a source tree, and never updates itself.
 const Dev = "dev"
 
-// The kinds of package: the desktop app, and catd with the plugins.
 const (
 	Desktop = "desktop"
 	Catd    = "catd"
 )
 
-// Manifest is update.json, written when a release is published.
 type Manifest struct {
-	Version string `json:"version"`
-	Channel string `json:"channel,omitempty"`
-	// Notes is the page that says what changed.
-	Notes string `json:"notes,omitempty"`
-	// Packages maps a kind, then "os/arch", to the archive for it. The
-	// archive holds one directory, laid out as the installed app is.
+	Version  string                                    `json:"version"`
+	Channel  string                                    `json:"channel,omitempty"`
+	Notes    string                                    `json:"notes,omitempty"`
 	Packages map[string]map[string]pluginhost.Artifact `json:"packages"`
 }
 
-// What an updater is doing.
 const (
-	Off         = "off"         // this build does not update
-	Current     = "current"     // nothing newer is known
-	Downloading = "downloading" // fetching Latest
-	Ready       = "ready"       // Latest is unpacked: Apply installs it
-	Manual      = "manual"      // Latest exists, and cannot be installed from here
-	Failed      = "failed"      // the last check went wrong
-	Restarting  = "restarting"  // Latest is in place, and the app is starting again
+	Off         = "off"
+	Current     = "current"
+	Downloading = "downloading"
+	Ready       = "ready"
+	Manual      = "manual"
+	Failed      = "failed"
+	Restarting  = "restarting"
 )
 
 type Status struct {
-	Version string `json:"version"` // what is running
-	State   string `json:"state"`
-	// Channel is the active release channel ("latest" or "stable"), empty
-	// when a custom manifest URL is configured directly.
+	Version       string `json:"version"`
+	State         string `json:"state"`
 	Channel       string `json:"channel,omitempty"`
 	ChannelLocked bool   `json:"channel_locked,omitempty"`
 	Latest        string `json:"latest,omitempty"`
 	Notes         string `json:"notes,omitempty"`
-	// Reason says why, for Manual and Failed.
-	Reason string `json:"reason,omitempty"`
-	// Done and Total are the bytes of a download; Total is -1 when unknown.
-	Done      int64  `json:"done,omitempty"`
-	Total     int64  `json:"total,omitempty"`
-	CheckedAt string `json:"checked_at,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+	Done          int64  `json:"done,omitempty"`
+	Total         int64  `json:"total,omitempty"`
+	CheckedAt     string `json:"checked_at,omitempty"`
 }
 
 type Updater struct {
-	// Exe is the running executable, as it was found at start: once its file
-	// has been replaced the system no longer tells.
-	Exe    string
-	Client *http.Client
-	// ChannelURLs overrides the manifest URL per channel (used in tests).
+	Exe         string
+	Client      *http.Client
 	ChannelURLs map[string]string
-	// Changed is told every new status.
-	Changed func(Status)
-	// Restart starts the app again from Exe. Without it an installed update
-	// waits for the next start.
-	Restart func()
+	Changed     func(Status)
+	Restart     func()
 
 	customURL, kind, dir string
 	root, rel            string
 
-	busy        sync.Mutex // one check or install at a time
+	busy        sync.Mutex
 	mu          sync.Mutex
 	channel     string
 	locked      bool
 	gen         uint64
 	status      Status
-	staged      string // the unpacked package, when Ready
+	staged      string
 	checkCancel context.CancelFunc
 }
 
-// New makes the updater of a build of the given version and kind, reading the
-// manifest at url ("" for the active channel's URL, "off" for none) and
-// keeping downloads in dir.
 func New(url, version, kind, dir string) *Updater {
 	if version == "" {
 		version = Dev
@@ -174,8 +141,6 @@ func New(url, version, kind, dir string) *Updater {
 	return u
 }
 
-// ConfigureChannel sets the initial channel and whether it is locked by startup
-// flags/environment. It is a no-op when an explicit manifest URL was passed.
 func (u *Updater) ConfigureChannel(channel string, locked bool) error {
 	norm, err := NormalizeChannel(channel)
 	if err != nil {
@@ -194,9 +159,6 @@ func (u *Updater) ConfigureChannel(channel string, locked bool) error {
 	return nil
 }
 
-// SetChannel switches the active release channel unless locked by startup
-// flags or a custom manifest URL. Any staged update from the previous channel
-// is discarded and an in-flight check is cancelled.
 func (u *Updater) SetChannel(channel string) error {
 	norm, err := NormalizeChannel(channel)
 	if err != nil {
@@ -315,7 +277,6 @@ func (u *Updater) set(fn func(s *Status)) Status {
 	return s
 }
 
-// Run checks shortly after start, then a few times a day, until ctx is done.
 func (u *Updater) Run(ctx context.Context) {
 	if u.Status().State == Off {
 		return
@@ -332,8 +293,6 @@ func (u *Updater) Run(ctx context.Context) {
 	}
 }
 
-// Check reads the manifest and, when it names a newer version that can be
-// installed here, downloads and unpacks it.
 func (u *Updater) Check(ctx context.Context) Status {
 	u.busy.Lock()
 	defer u.busy.Unlock()
@@ -358,7 +317,6 @@ func (u *Updater) Check(ctx context.Context) Status {
 		return u.Status()
 	}
 	if err != nil {
-		// What is already unpacked stays ready to install.
 		if was.State == Ready {
 			return was
 		}
@@ -468,13 +426,10 @@ func (u *Updater) fetch(ctx context.Context, manifestURL string) (*Manifest, err
 	return &m, nil
 }
 
-// download fetches, verifies and unpacks the archive, and returns the
-// directory in it that is laid out as the installed app is.
 func (u *Updater) download(ctx context.Context, gen uint64, version string, art pluginhost.Artifact) (string, error) {
 	deps := &pluginhost.Deps{Dir: u.dir, Client: u.Client}
 	dep := pluginhost.Dependency{Name: u.kind, Version: version, Platforms: map[string]pluginhost.Artifact{"any": art}}
 	if !deps.Installed("app", dep) {
-		// Whatever an earlier version left behind.
 		_ = os.RemoveAll(filepath.Join(u.dir, "app"))
 	}
 	var last time.Time
@@ -504,8 +459,6 @@ func (u *Updater) download(ctx context.Context, gen uint64, version string, art 
 	return "", fmt.Errorf("下载的安装包里没有 %s，和装在这里的不是同一种", filepath.ToSlash(u.rel))
 }
 
-// Apply puts the downloaded version's files in place of the installed ones,
-// then has the app start again.
 func (u *Updater) Apply() error {
 	u.busy.Lock()
 	defer u.busy.Unlock()
@@ -525,7 +478,6 @@ func (u *Updater) Apply() error {
 	seal(u.root)
 	u.set(func(s *Status) { s.State = Restarting })
 	if u.Restart != nil {
-		// After the caller has been answered.
 		go func() {
 			time.Sleep(300 * time.Millisecond)
 			u.Restart()
@@ -536,8 +488,6 @@ func (u *Updater) Apply() error {
 
 func (u *Updater) leftovers() string { return filepath.Join(u.dir, "leftovers") }
 
-// sweep removes the files an update set aside and could not remove while
-// they were in use (a running executable, on Windows).
 func (u *Updater) sweep() {
 	raw, err := os.ReadFile(u.leftovers())
 	if err != nil {
@@ -551,10 +501,6 @@ func (u *Updater) sweep() {
 	_ = os.Remove(u.leftovers())
 }
 
-// seal signs a macOS bundle again, ad hoc as the release was. The signature
-// of what is not a program in it (a plugin's manifest) is kept in extended
-// attributes, which an archive unpacked here does not carry: without this the
-// bundle is left with a broken seal. It still runs when this fails.
 func seal(root string) {
 	if runtime.GOOS != "darwin" || !strings.HasSuffix(root, ".app") {
 		return
@@ -564,8 +510,6 @@ func seal(root string) {
 	}
 }
 
-// layout tells where an installed app starts and where its executable is in
-// it: a macOS bundle, or else the directory the executable is in.
 func layout(exe string) (root, rel string) {
 	dir := filepath.Dir(exe)
 	if bundle := filepath.Dir(filepath.Dir(dir)); strings.HasSuffix(bundle, ".app") &&
@@ -589,13 +533,6 @@ const (
 	oldSuffix = ".cat-old"
 )
 
-// merge puts every file under src at the same place under dest. Files that
-// are only in dest are left alone: plugins added beside the app, and whatever
-// else shares its directory. All of the new files are written out beside the
-// ones they replace before any is swapped in, so that running out of space
-// or of permission leaves the installed version whole. A replaced file is
-// renamed aside first, which works on one that is running, and then removed;
-// the ones that could not be removed are returned.
 func merge(src, dest string) (left []string, err error) {
 	var files []string
 	defer func() {
@@ -618,7 +555,6 @@ func merge(src, dest string) (left []string, err error) {
 		if err != nil {
 			return err
 		}
-		// "._name" is what macOS's tar makes of a file's extended attributes.
 		if !info.Mode().IsRegular() || strings.HasPrefix(d.Name(), "._") {
 			return nil
 		}
@@ -660,7 +596,6 @@ func copyFile(src, dst string, perm os.FileMode) error {
 		out.Close()
 		return err
 	}
-	// The mode asked for, whatever the umask made of it.
 	if err := out.Chmod(perm); err != nil && runtime.GOOS != "windows" {
 		out.Close()
 		return err
@@ -668,11 +603,6 @@ func copyFile(src, dst string, perm os.FileMode) error {
 	return out.Close()
 }
 
-// Newer reports whether version a is later than b. Versions are numbers
-// separated by dots, with or without a leading "v", optionally followed by a
-// main-channel build suffix "-main.<count>.<sha>" (which ranks ahead of the
-// same numeric base tag, and behind any higher numeric tag). One that cannot
-// be read is never newer, and anything is newer than one that cannot be read.
 func Newer(a, b string) bool {
 	x, ok := parse(a)
 	if !ok {

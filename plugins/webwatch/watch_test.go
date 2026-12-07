@@ -16,12 +16,11 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
-// fakeSite serves pages by path and records the requests it gets.
 type fakeSite struct {
 	*httptest.Server
 	mu       sync.Mutex
-	pages    map[string]string // path -> body
-	types    map[string]string // path -> Content-Type
+	pages    map[string]string
+	types    map[string]string
 	requests []*http.Request
 }
 
@@ -64,9 +63,6 @@ func doc(body string) string {
  page </title><style>p{color:red}</style></head><body>` + body + `<script>var t = Date.now()</script></body></html>`
 }
 
-// start starts the plugin and waits for the round it runs on start to have
-// asked for everything it watches. A test that changes the site only after that
-// knows the change is found by its own check, not by that round.
 func start(t *testing.T, site *fakeSite, cfg map[string]any, state map[string]string) *cattest.Harness {
 	t.Helper()
 	watched := 0
@@ -106,9 +102,8 @@ func TestChange(t *testing.T) {
 	site := newSite(t)
 	site.set("/p", doc(`<h1>Plans</h1><p>Basic   $5</p><p>Pro $10</p>`))
 	h := start(t, site, map[string]any{"pages": "# watched\n" + site.URL + "/p\n"}, nil)
-	check(t, h, 0) // the first look only sets the baseline
+	check(t, h, 0)
 
-	// Markup and whitespace changes are not content changes.
 	site.set("/p", doc(`<h1 class="x">Plans</h1><div>Basic $5</div>
 <p>Pro   $10</p><!-- note -->`))
 	check(t, h, 0)
@@ -134,7 +129,6 @@ func TestChange(t *testing.T) {
 		t.Fatalf("conversation: %+v", ev.Conversation)
 	}
 
-	// Unchanged: the server answers 304 and nothing is emitted again.
 	check(t, h, 0)
 	site.mu.Lock()
 	last := site.requests[len(site.requests)-1]
@@ -153,7 +147,7 @@ func TestSelector(t *testing.T) {
 	spec := site.URL + "/p   li.price"
 	h := start(t, site, map[string]any{"pages": spec}, nil)
 	check(t, h, 0)
-	site.set("/p", page("A 1", "10:01")) // outside the selector
+	site.set("/p", page("A 1", "10:01"))
 	check(t, h, 0)
 	site.set("/p", page("A 3", "10:02"))
 	check(t, h, 1)
@@ -162,7 +156,6 @@ func TestSelector(t *testing.T) {
 		t.Fatalf("event: %+v", ev)
 	}
 
-	// A page that lost the element is an error, not a change.
 	site.set("/p", doc(`<p>Please log in</p>`))
 	out, err := h.Invoke("check", map[string]any{"page": site.URL + "/p"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "选择器没有匹配到任何内容") || out != nil && out["changed"] == float64(1) {
@@ -186,7 +179,6 @@ func TestIgnore(t *testing.T) {
 		t.Fatalf("added: %v", ev.Payload["added"])
 	}
 
-	// Changing the patterns starts over instead of reporting a change.
 	key := stateKey(site.URL + "/p")
 	h2 := start(t, site, map[string]any{"pages": site.URL + "/p"}, map[string]string{key: h.State(key)})
 	check(t, h2, 0)
@@ -238,7 +230,6 @@ func TestErrors(t *testing.T) {
 	site := newSite(t)
 	site.set("/ok", doc(`<p>fine</p>`))
 	h := start(t, site, map[string]any{"pages": site.URL + "/ok\n" + site.URL + "/missing"}, nil)
-	// One page works, one doesn't: reported, but not a failure of the action.
 	out, err := h.Invoke("check", nil, nil)
 	if err != nil || out["failed"] != float64(1) || !strings.Contains(fmt.Sprint(out["errors"]), "/missing：HTTP 404") {
 		t.Fatalf("out=%v err=%v", out, err)
@@ -251,8 +242,6 @@ func TestErrors(t *testing.T) {
 	}
 }
 
-// Rules say which pages to watch in their trigger nodes: the instance's own
-// settings may be empty, and each event names the triggers that asked.
 func TestPagesFromRules(t *testing.T) {
 	site := newSite(t)
 	site.set("/p", doc(`<p>Basic $5</p>`))
@@ -262,7 +251,6 @@ func TestPagesFromRules(t *testing.T) {
 		return len(site.requests)
 	}
 	h := cattest.New(t, New(), cattest.Options{})
-	// Cat hands the triggers over before the instance starts.
 	errs, err := h.SetTriggers(
 		cat.Trigger{ID: "t1", Params: map[string]any{"pages": site.URL + "/p"}},
 		cat.Trigger{ID: "t2", Params: map[string]any{"pages": "# the same page\n" + site.URL + "/p"}},
@@ -286,8 +274,6 @@ func TestPagesFromRules(t *testing.T) {
 		t.Fatalf("event: %+v", ev)
 	}
 
-	// A rule is added while the instance runs: its page is looked at right
-	// away. The others are gone, and so is their page.
 	site.set("/q", doc(`<p>Q</p>`))
 	before := requests()
 	if errs, err := h.SetTriggers(cat.Trigger{ID: "t3", Params: map[string]any{"pages": site.URL + "/q"}}); err != nil || len(errs) != 0 {
@@ -301,7 +287,6 @@ func TestPagesFromRules(t *testing.T) {
 	if out, err := h.Invoke("check", nil, nil); err != nil || out["checked"] != float64(1) {
 		t.Fatalf("out=%v err=%v", out, err)
 	}
-	// With no rule asking there is nothing to watch, which is not a failure.
 	if _, err := h.SetTriggers(); err != nil {
 		t.Fatal(err)
 	}
@@ -337,8 +322,6 @@ func TestDiffLines(t *testing.T) {
 	}
 }
 
-// A rule says beside its pages what to leave out; the instance needs no
-// settings for it. The same page compared differently is watched apart.
 func TestSettingsFromRules(t *testing.T) {
 	site := newSite(t)
 	site.set("/p", doc(`<p>Stock: 3</p><p>阅读 120</p>`))
@@ -379,8 +362,6 @@ func TestSettingsFromRules(t *testing.T) {
 	}
 }
 
-// Rules that ask for a page at different paces share one watch of it, at the
-// quickest of them.
 func TestInterval(t *testing.T) {
 	list := pageList()
 	if err := list.Init(map[string]any{"interval": float64(20)}); err != nil {
@@ -410,7 +391,7 @@ func TestInterval(t *testing.T) {
 	if got := ask(float64(30)); got != 30*time.Minute {
 		t.Fatalf("after the quick one left: %s", got)
 	}
-	if got := ask(nil); got != 20*time.Minute { // unsaid: as the instance's settings have it
+	if got := ask(nil); got != 20*time.Minute {
 		t.Fatalf("unsaid: %s", got)
 	}
 	if got := ask(0.1); got != time.Minute {

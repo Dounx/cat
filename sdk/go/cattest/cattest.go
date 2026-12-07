@@ -1,5 +1,3 @@
-// Package cattest runs a plugin in-process against a fake Cat host, so plugin
-// authors can test without starting Cat.
 package cattest
 
 import (
@@ -17,16 +15,12 @@ import (
 	"github.com/dounx/cat/sdk/go/jsonrpc"
 )
 
-// Harness is a fake host connected to a running plugin.
 type Harness struct {
 	t    testing.TB
 	conn *jsonrpc.Conn
 
-	// Events receives every event the plugin emits.
-	Events chan cat.Event
-	// Steps receives every wizard step the plugin shows or asks.
-	Steps chan cat.Step
-	// Answers supplies responses to Ask steps, in order. A nil map cancels.
+	Events  chan cat.Event
+	Steps   chan cat.Step
 	Answers chan map[string]any
 
 	mu       sync.Mutex
@@ -36,7 +30,6 @@ type Harness struct {
 	callSeq  uint64
 }
 
-// Options configure the fake host.
 type Options struct {
 	Config   map[string]any
 	DataDir  string
@@ -44,7 +37,6 @@ type Options struct {
 	State    map[string]string
 }
 
-// New connects a plugin to a fake host and initializes it (without starting).
 func New(t testing.TB, p cat.Plugin, opts Options) *Harness {
 	t.Helper()
 	hostR, pluginW := io.Pipe()
@@ -173,16 +165,12 @@ func (h *Harness) call(method string, params, out any) error {
 	return h.conn.Call(ctx, method, params, out)
 }
 
-// Start calls the plugin's Start.
 func (h *Harness) Start() error { return h.call("start", nil, nil) }
 
-// Invoke calls an action as a rule step would.
 func (h *Harness) Invoke(action string, params map[string]any, trigger *cat.Event) (map[string]any, error) {
 	return h.InvokeWithProgress(action, params, trigger, nil)
 }
 
-// InvokeWithProgress calls an action and delivers incremental action.progress
-// notifications to onProgress.
 func (h *Harness) InvokeWithProgress(action string, params map[string]any, trigger *cat.Event, onProgress func(map[string]any)) (map[string]any, error) {
 	actx := cat.ActionContext{Event: trigger}
 	if onProgress != nil {
@@ -203,9 +191,6 @@ func (h *Harness) InvokeWithProgress(action string, params map[string]any, trigg
 	return out, err
 }
 
-// SetTriggers tells the plugin what rules ask it to watch, as Cat does before
-// Start and whenever the rules change. It returns what the plugin found wrong
-// with single triggers, by id.
 func (h *Harness) SetTriggers(list ...cat.Trigger) (map[string]string, error) {
 	if list == nil {
 		list = []cat.Trigger{}
@@ -217,7 +202,6 @@ func (h *Harness) SetTriggers(list ...cat.Trigger) (map[string]string, error) {
 	return out.Errors, err
 }
 
-// Options asks what the plugin offers for a field, as a form would.
 func (h *Harness) Options(action, field string) ([]cat.Option, error) {
 	var out struct {
 		Options []cat.Option `json:"options"`
@@ -226,15 +210,12 @@ func (h *Harness) Options(action, field string) ([]cat.Option, error) {
 	return out.Options, err
 }
 
-// Ingress delivers an HTTP request to the plugin.
 func (h *Harness) Ingress(req cat.IngressRequest) (cat.IngressResponse, error) {
 	var out cat.IngressResponse
 	err := h.call("ingress.request", req, &out)
 	return out, err
 }
 
-// RunSetup runs the wizard to completion and returns the resulting config.
-// Queue the answers on h.Answers first.
 func (h *Harness) RunSetup(existing map[string]any) (map[string]any, error) {
 	var out struct {
 		Config map[string]any `json:"config"`
@@ -243,7 +224,6 @@ func (h *Harness) RunSetup(existing map[string]any) (map[string]any, error) {
 	return out.Config, err
 }
 
-// NextEvent waits for the next emitted event.
 func (h *Harness) NextEvent() cat.Event {
 	h.t.Helper()
 	select {
@@ -255,7 +235,6 @@ func (h *Harness) NextEvent() cat.Event {
 	}
 }
 
-// State returns a persisted value.
 func (h *Harness) State(key string) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()

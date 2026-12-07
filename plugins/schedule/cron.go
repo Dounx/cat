@@ -9,13 +9,11 @@ import (
 	"time"
 )
 
-// spec says when a schedule fires: either a fixed interval, or the minutes
-// matched by a cron expression.
 type spec struct {
-	every time.Duration // > 0: an interval, on round local times (30m: on the hour and half past)
+	every time.Duration
 
-	minute, hour, dom, month, dow uint64 // bit n set: value n matches
-	domAny, dowAny                bool   // the field was written as "*"
+	minute, hour, dom, month, dow uint64
+	domAny, dowAny                bool
 }
 
 var (
@@ -32,8 +30,6 @@ var (
 
 const whenHelp = "应写成「9:00」（每天）、「@every 30m」（每隔一段时间）或 5 段的 cron 表达式（分 时 日 月 周，如 0 9 * * 1-5）"
 
-// parseWhen reads the time part from the start of a line's fields and reports
-// how many fields it used.
 func parseWhen(fields []string) (spec, int, error) {
 	if len(fields) == 0 {
 		return spec{}, 0, errors.New("空行")
@@ -83,14 +79,12 @@ func parseCron(f []string) (s spec, err error) {
 	if s.dow, s.dowAny, err = parseField(f[4], 0, 7, dayNames); err != nil {
 		return s, fmt.Errorf("「周」%v", err)
 	}
-	if s.dow&(1<<7) != 0 { // 7 is Sunday too
+	if s.dow&(1<<7) != 0 {
 		s.dow |= 1
 	}
 	return s, nil
 }
 
-// parseField parses one cron field: "*", "5", "1-5", "*/15", "1-30/2", and
-// comma-separated lists of those.
 func parseField(text string, lo, hi int, names map[string]int) (mask uint64, any bool, err error) {
 	bad := fmt.Errorf("写法无效「%s」（范围 %d-%d）", text, lo, hi)
 	num := func(s string) (int, bool) {
@@ -120,7 +114,7 @@ func parseField(text string, lo, hi int, names map[string]int) (mask uint64, any
 				if to, ok = num(b); !ok || to < from {
 					return 0, false, bad
 				}
-			} else if hasStep { // "5/10": from 5 on
+			} else if hasStep {
 				to = hi
 			}
 		}
@@ -131,8 +125,6 @@ func parseField(text string, lo, hi int, names map[string]int) (mask uint64, any
 	return mask, strings.HasPrefix(text, "*"), nil
 }
 
-// next returns the first time after t that the schedule fires, in loc. It is
-// the zero time for a schedule that never fires (February 30th).
 func (s *spec) next(after time.Time, loc *time.Location) time.Time {
 	t := after.In(loc)
 	if s.every > 0 {
@@ -142,9 +134,6 @@ func (s *spec) next(after time.Time, loc *time.Location) time.Time {
 		return time.Unix((local/step+1)*step-int64(offset), 0).In(loc)
 	}
 	t = t.Truncate(time.Minute).Add(time.Minute)
-	// Skip ahead a month, a day or an hour at a time where nothing can match.
-	// A clock change can make the computed jump land at or before t; then
-	// just step a minute, so the search always moves forward.
 	jump := func(to time.Time) {
 		if !to.After(t) {
 			to = t.Add(time.Minute)
@@ -169,8 +158,6 @@ func (s *spec) next(after time.Time, loc *time.Location) time.Time {
 	return time.Time{}
 }
 
-// dayMatches follows cron: when both day-of-month and day-of-week are
-// restricted, either one matching is enough.
 func (s *spec) dayMatches(t time.Time) bool {
 	dom := s.dom&(1<<t.Day()) != 0
 	dow := s.dow&(1<<int(t.Weekday())) != 0

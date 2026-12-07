@@ -22,27 +22,24 @@ const (
 	nsDC      = "http://purl.org/dc/elements/1.1/"
 )
 
-// item is one feed entry, whatever format it came in.
 type item struct {
-	ID         string // guid / atom id, may be empty
+	ID         string
 	Title      string
 	Link       string
-	HTML       string // content as published (usually HTML)
+	HTML       string
 	Author     string
 	Categories []string
 	Enclosures []string
-	Published  time.Time // zero when missing or unparseable
+	Published  time.Time
 	RawDate    string
 }
 
 type feed struct {
 	Title string
 	Link  string
-	Items []item // in document order (normally newest first)
+	Items []item
 }
 
-// el captures an element whose meaning depends on its namespace or
-// attributes: <link>text</link> vs <atom:link href>, <title> vs <media:title>.
 type el struct {
 	XMLName xml.Name
 	Href    string `xml:"href,attr"`
@@ -82,8 +79,6 @@ type atomEntry struct {
 	Categories []el `xml:"http://www.w3.org/2005/Atom category"`
 }
 
-// document covers RSS 2.0 / 0.9x (<rss><channel><item>), RSS 1.0
-// (<rdf:RDF><channel/><item>) and Atom (<feed><entry>) in one shape.
 type document struct {
 	XMLName xml.Name
 	Channel struct {
@@ -97,8 +92,6 @@ type document struct {
 	Entries []atomEntry `xml:"entry"`
 }
 
-// parseFeed reads an RSS or Atom document. base is the feed's own URL, used
-// to resolve relative links.
 func parseFeed(data []byte, base string) (*feed, error) {
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	dec.Strict = false
@@ -197,8 +190,6 @@ func parseFeed(data []byte, base string) (*feed, error) {
 	return out, nil
 }
 
-// native picks the element that belongs to the feed format itself rather than
-// to an extension such as media: or itunes:.
 func native(els []el) *el {
 	for i := range els {
 		switch els[i].XMLName.Space {
@@ -276,8 +267,6 @@ var (
 	reSpace = regexp.MustCompile(`[ \t\r\f\v\x{00a0}]+`)
 )
 
-// htmlToText reduces HTML to readable plain text: enough for a chat message
-// or a prompt, not a faithful rendering.
 func htmlToText(s string) string {
 	s = reDrop.ReplaceAllString(s, "")
 	s = strings.ReplaceAll(s, "\n", " ")
@@ -302,7 +291,6 @@ func images(s string) []string {
 	return out
 }
 
-// truncate cuts s to at most n runes, marking the cut.
 func truncate(s string, n int) string {
 	r := []rune(s)
 	if len(r) <= n {

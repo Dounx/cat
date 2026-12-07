@@ -1,7 +1,5 @@
 @import 'tailwindcss';
 
-/* One quiet surface: neutral greys, a single indigo accent, lists gathered
-   into cards, and short eased motion wherever something appears or moves. */
 @theme {
   --font-sans:
     -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI',
@@ -83,14 +81,12 @@ body {
   outline-offset: 2px;
 }
 
-/* Scrollbars stay thin and out of the way. */
 * {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--color-mute) 35%, transparent) transparent;
 }
 
 @layer base {
-  /* Every checkbox is drawn as a switch: the knob slides, the track fills. */
   input[type='checkbox'] {
     appearance: none;
     -webkit-appearance: none;
@@ -143,7 +139,6 @@ body {
 }
 
 @layer components {
-  /* A page keeps to a width the eye can follow, centred in a wide window. */
   .gutter {
     padding-inline: max(1.5rem, calc(50% - 35rem));
   }
@@ -218,7 +213,6 @@ body {
     @apply rounded-xl border border-line bg-surface;
     box-shadow: var(--card-edge);
   }
-  /* A card that can be clicked lifts a little under the pointer. */
   .card-link {
     @apply cursor-pointer;
     transition:
@@ -235,7 +229,6 @@ body {
     transform: translateY(0) scale(0.99);
   }
 
-  /* Rows of one list share a card, parted by hairlines. */
   .list {
     @apply overflow-hidden rounded-xl border border-line bg-surface;
     box-shadow: var(--card-edge);
@@ -271,7 +264,6 @@ body {
     @apply inline-flex items-center rounded-md bg-sunken px-1.5 py-0.5 font-mono text-[11px] text-mute;
   }
 
-  /* Segmented switch: a track, and a thumb under the choice in effect. */
   .seg {
     @apply relative inline-flex rounded-lg p-0.5;
     background: var(--seg-track);
@@ -303,13 +295,11 @@ body {
   .seg > :is(a, button).on {
     @apply font-medium text-ink;
   }
-  /* without a thumb element the chosen button carries the thumb's paint */
   .seg:not(:has(> .thumb)) > .on {
     background: var(--seg-thumb);
     box-shadow: var(--seg-edge);
   }
 
-  /* A state said by a dot beside its word. */
   .dot {
     @apply inline-block h-2 w-2 shrink-0 rounded-full bg-faint;
   }
@@ -359,7 +349,6 @@ body {
   }
 }
 
-/* ---- motion ---------------------------------------------------------------- */
 @keyframes view-in {
   from {
     opacity: 0;
@@ -430,7 +419,6 @@ body {
   }
 }
 
-/* a page: the old one fades, the new one rises into place */
 .view-enter-active {
   animation: view-in 0.26s var(--ease-snap);
 }
@@ -441,7 +429,6 @@ body {
   opacity: 0;
 }
 
-/* a drawer: the scrim fades while the sheet slides from the edge */
 .drawer-enter-active,
 .drawer-leave-active {
   transition: opacity 0.26s var(--ease-snap);
@@ -463,7 +450,6 @@ body {
   transform: translateX(40px);
 }
 
-/* a dialog: it grows a little out of the middle */
 .modal-enter-active,
 .modal-leave-active {
   transition: opacity 0.2s var(--ease-snap);
@@ -517,7 +503,6 @@ body {
   transform: translateY(-4px) scale(0.98);
 }
 
-/* a row that has just arrived (a live event, a run) slides in and glows once */
 tr.arrive-enter-active {
   animation: row-flash 1.1s ease-out;
 }
@@ -525,7 +510,6 @@ tr.arrive-enter-active > td {
   animation: row-slide 0.32s var(--ease-glide);
 }
 
-/* an item added to or taken from a list */
 .item-enter-active {
   animation: item-in 0.24s var(--ease-glide);
 }
@@ -539,7 +523,6 @@ tr.arrive-enter-active > td {
   transform: scale(0.98);
 }
 
-/* something swapped in place: a step of a wizard, a result */
 .swap-enter-active {
   animation: view-in 0.24s var(--ease-snap);
 }

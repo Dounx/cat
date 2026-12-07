@@ -1,15 +1,7 @@
 #!/bin/sh
-# Builds bin/Cat-linux from bin/cat-desktop, the app icon and the plugins
-# built in the source tree: a folder that runs from wherever it is unpacked.
-# Also builds native Linux packages when the corresponding tools are available:
-#   - bin/cat_<version>_<arch>.deb   (dpkg-deb)
-#   - bin/cat_<version>_<arch>.rpm   (rpmbuild)
-#   - bin/Cat.AppImage               (appimagetool)
-# Run through `make app`.
 set -e
 cd "$(dirname "$0")/.."
 OUT=bin/Cat-linux
-# The release workflow passes the tag's version.
 VERSION=${CAT_VERSION:-0.1.0}
 rm -rf "$OUT" bin/cat_*.deb bin/cat_*.rpm bin/Cat.AppImage
 mkdir -p "$OUT/plugins"
@@ -18,7 +10,6 @@ cp desktop/assets/appicon.png "$OUT/cat.png"
 cp desktop/linux/install.sh "$OUT/install.sh"
 chmod 755 "$OUT/cat-desktop" "$OUT/install.sh"
 
-# Plugins live next to the executable, where the hub looks for them.
 for dir in plugins/*/; do
   name=$(basename "$dir")
   [ -f "$dir/plugin.json" ] && [ -f "$dir/cat-plugin-$name" ] || continue

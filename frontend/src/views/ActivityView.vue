@@ -1,7 +1,4 @@
 <script setup lang="ts">
-// What came in and what was done about it, as one list: each event with the
-// rules it set off and how they fared. An event's details show every action
-// taken for it.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Check, ChevronRight, Inbox, Plus, RotateCcw, Search, ShieldCheck, Square, Workflow, X } from 'lucide-vue-next'
@@ -35,7 +32,6 @@ let reqSeq = 0
 let searchTimer: number | undefined
 
 const sources = computed(() => hub.instances.filter((i) => hub.pluginOf(i.plugin)?.capabilities.includes('source')))
-// The runs each event set off, newest first (combining paged runs with live SSE updates).
 const runsOf = computed(() => {
   const byId = new Map<string, Run>()
   for (const r of pageRuns.value) byId.set(r.id, r)
@@ -51,8 +47,6 @@ const runsOf = computed(() => {
   }
   return m
 })
-// A run that did not come through: an action failed, or the hub went down
-// while it was going.
 const bad = (r: Run) => r.status === 'error' || r.status === 'interrupted'
 const filtering = computed(() => !!(source.value || ruleId.value || onlyFailed.value || keyword.value.trim()))
 const filtered = computed(() => pageEvents.value)
@@ -203,7 +197,6 @@ function heldDot(s: StepResult): string {
   return 'ok'
 }
 
-// One line for what became of an event.
 function outcome(e: HubEvent): { dot: string; text: string } | null {
   const runs = runsOf.value.get(e.id)
   if (!runs?.length) return null
@@ -232,7 +225,6 @@ function duration(r: Run): string {
   const ms = new Date(r.finished_at).getTime() - new Date(r.started_at).getTime()
   return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`
 }
-// "Claude Code · 对话" for a step, in the words of the plugin behind it.
 function stepTitle(s: StepResult): string {
   if (s.action === 'condition' && !s.instance) return '条件'
   if (s.action === 'loop' && !s.instance) return '循环'
@@ -256,15 +248,12 @@ watch(selected, async (ev) => {
   selectedRuns.value = [...merged.values()].sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
 })
 
-// A run can be looked at on its rule's graph, as the rule stood then: the
-// rule comes with the run when it is asked for by id.
 const viewing = ref<null | { id: string; rule: Rule }>(null)
 const viewed = computed(() => selectedRuns.value.find((r) => r.id === viewing.value?.id))
 async function view(r: Run) {
   const full = await hub.run(() => get<Run>(`/runs/${r.id}`))
   if (full?.rule) viewing.value = { id: r.id, rule: full.rule }
 }
-// Keep the open drawer's runs current as they stream in.
 watch(
   () => hub.lastRun,
   (run) => {
@@ -286,7 +275,6 @@ function stepUsage(s: StepResult): { prompt: number; completion: number } | null
   if (!prompt && !completion) return null
   return { prompt, completion }
 }
-// Links from elsewhere open one event, named directly or by a run of it.
 watch(
   () => route.query,
   async (q) => {

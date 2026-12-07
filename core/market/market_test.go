@@ -104,7 +104,6 @@ func TestMarketInstallUpdateUninstall(t *testing.T) {
 		t.Fatal("installed version not reported")
 	}
 
-	// A checksum mismatch and a mismatched plugin id are both refused, leaving nothing behind.
 	if err := m.Install(ctx, "tampered", nil); err == nil || !strings.Contains(err.Error(), "校验失败") {
 		t.Fatalf("tampered: %v", err)
 	}
@@ -115,7 +114,6 @@ func TestMarketInstallUpdateUninstall(t *testing.T) {
 		t.Fatalf("plugin dir should hold only hello: %v", entries)
 	}
 
-	// Update in place.
 	current = v2
 	if err := m.Install(ctx, "hello", nil); err != nil {
 		t.Fatal(err)
@@ -124,7 +122,6 @@ func TestMarketInstallUpdateUninstall(t *testing.T) {
 		t.Fatalf("after update: %s", man.Version)
 	}
 
-	// Uninstall is refused while an instance uses the plugin.
 	inst, err := e.SaveInstance(store.Instance{Plugin: "hello", Enabled: false})
 	if err != nil {
 		t.Fatal(err)

@@ -11,7 +11,6 @@ describe('useHistory', () => {
     const restored = vi.fn()
     const scope = effectScope()
     const history = scope.run(() => useHistory(doc, restored))!
-    // a change as the editor sees it: made, noticed, and left to settle
     const change = async (fn: () => void) => {
       fn()
       await nextTick()
@@ -33,7 +32,7 @@ describe('useHistory', () => {
     vi.advanceTimersByTime(100)
     doc.name = 'abc'
     await nextTick()
-    expect(state.undo).toBe(false) // not settled yet
+    expect(state.undo).toBe(false)
     vi.advanceTimersByTime(300)
     expect(state).toEqual({ undo: true, redo: false, dirty: true })
 

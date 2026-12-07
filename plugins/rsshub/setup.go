@@ -35,7 +35,7 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	}
 	was := str(cfg, "mode")
 	if was == "" && len(s.Existing) > 0 {
-		was = "external" // an instance from before there was a choice
+		was = "external"
 	}
 	mode := was
 	if mode == "" {
@@ -64,14 +64,11 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 		if err == nil {
 			cfg["mode"], cfg["port"], cfg["access_key"] = mode, port, key
 			delete(cfg, "base_url")
-			// Nothing more to ask: which routes to subscribe to is said in rules.
 			return cfg, nil
 		}
 		if cancelled(err) || ctx.Err() != nil {
 			return nil, err
 		}
-		// Running it here is not possible: say why, then fall back to an
-		// instance that runs elsewhere.
 		ok, aerr := s.Ask(ctx, cat.Step{
 			Kind: cat.StepConfirm, Title: "无法自动运行 RSSHub", URL: "https://docs.rsshub.app/deploy/",
 			Description: err.Error() + "\n\n你可以按 RSSHub 文档自行部署，或者使用别的实例。点确认，填写实例地址。",
@@ -83,7 +80,7 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 			return nil, cat.ErrCancelled
 		}
 	}
-	if was != "external" { // the key of an instance we ran is of no use elsewhere
+	if was != "external" {
 		delete(cfg, "base_url")
 		delete(cfg, "access_key")
 	}
@@ -92,10 +89,8 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	return askHub(ctx, s, cfg)
 }
 
-// starter runs RSSHub on a port with an access key.
 type starter func(port int, key string) (*sidecar.Process, error)
 
-// prepareDocker makes sure the image is there, asking before it is pulled.
 func prepareDocker(ctx context.Context, s *cat.Setup) (starter, error) {
 	if err := sidecar.DockerUp(ctx, func() { s.Progress("正在启动 Docker…", -1) }); err != nil {
 		return nil, err
@@ -119,7 +114,6 @@ func prepareDocker(ctx context.Context, s *cat.Setup) (starter, error) {
 	return func(port int, key string) (*sidecar.Process, error) { return startDocker(s.DataDir, port, key) }, nil
 }
 
-// prepareLocal downloads RSSHub's source (the host asks first) and builds it.
 func prepareLocal(ctx context.Context, s *cat.Setup) (starter, error) {
 	if _, err := exec.LookPath("node"); err != nil {
 		return nil, errors.New("没有找到 node 命令。请先安装 Node.js（nodejs.org）")
@@ -131,7 +125,7 @@ func prepareLocal(ctx context.Context, s *cat.Setup) (starter, error) {
 	var last time.Time
 	err = buildLocal(ctx, dir, func(stage, line string) {
 		if line != "" && time.Since(last) < 200*time.Millisecond {
-			return // pnpm prints faster than anyone reads
+			return
 		}
 		last = time.Now()
 		s.Show(cat.Step{Kind: cat.StepProgress, Title: stage + "…", Description: line, Progress: -1})
@@ -142,14 +136,11 @@ func prepareLocal(ctx context.Context, s *cat.Setup) (starter, error) {
 	return func(port int, key string) (*sidecar.Process, error) { return startLocal(dir, port, key) }, nil
 }
 
-// launch prepares RSSHub, starts it once to see that it works, and returns
-// the port and access key the instance will run it with.
 func launch(ctx context.Context, s *cat.Setup, cfg map[string]any, prepare func(context.Context, *cat.Setup) (starter, error)) (int, string, error) {
 	start, err := prepare(ctx, s)
 	if err != nil {
 		return 0, "", err
 	}
-	// Keep the port across re-runs; RSSHub's usual one when it is free.
 	port, _ := strconv.Atoi(str(cfg, "port"))
 	if port <= 0 || portFree(port) != nil {
 		if port = containerPort; portFree(port) != nil {
@@ -173,9 +164,6 @@ func launch(ctx context.Context, s *cat.Setup, cfg map[string]any, prepare func(
 	return port, key, nil
 }
 
-// askHub is the last step for an instance that runs elsewhere: where it is.
-// Which routes to subscribe to is not asked here; rules say that in their
-// trigger nodes.
 func askHub(ctx context.Context, s *cat.Setup, cfg map[string]any) (map[string]any, error) {
 	key := map[string]any{"type": "string", "title": "访问密钥（可选）", "format": "password", "description": "自建实例设置了 ACCESS_KEY 时填写。"}
 	if str(cfg, "access_key") != "" {

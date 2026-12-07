@@ -9,12 +9,9 @@ import (
 	"strings"
 )
 
-// decode parses a response body. A body that is not JSON is compared as one
-// string, so plain-text endpoints can be watched too.
 func decode(body []byte) (v any, isJSON bool) {
 	body = bytes.TrimSpace(bytes.TrimPrefix(body, []byte("\xef\xbb\xbf")))
 	if json.Valid(body) {
-		// Numbers keep their literal form: large ids must not lose digits.
 		dec := json.NewDecoder(bytes.NewReader(body))
 		dec.UseNumber()
 		if dec.Decode(&v) == nil {
@@ -24,8 +21,6 @@ func decode(body []byte) (v any, isJSON bool) {
 	return strings.ToValidUTF8(string(body), "�"), false
 }
 
-// canonical renders a value as compact JSON with sorted object keys, so equal
-// values always give the same text.
 func canonical(v any) string {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
@@ -36,9 +31,6 @@ func canonical(v any) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// parsePath splits a field path such as "data.items[0].name" into segments.
-// An array index may also be written as its own segment ("items.0.name").
-// wildcard allows "*" for "every key or element".
 func parsePath(s string, wildcard bool) ([]string, error) {
 	orig := s
 	s = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(s), "$"), ".")
@@ -76,7 +68,6 @@ func parsePath(s string, wildcard bool) ([]string, error) {
 	return segs, nil
 }
 
-// lookup follows a path into a value.
 func lookup(v any, path []string) (any, bool) {
 	for _, seg := range path {
 		switch t := v.(type) {
@@ -99,8 +90,6 @@ func lookup(v any, path []string) (any, bool) {
 	return v, true
 }
 
-// drop removes what path points at from v and returns the result. A path that
-// leads nowhere is not an error: one ignore list serves several APIs.
 func drop(v any, path []string) any {
 	seg, rest := path[0], path[1:]
 	switch t := v.(type) {
@@ -145,10 +134,9 @@ func drop(v any, path []string) any {
 	return v
 }
 
-// change is one difference between two responses.
 type change struct {
-	Path string `json:"path"` // "" when the watched value itself was replaced
-	Type string `json:"type"` // "added", "removed" or "changed"
+	Path string `json:"path"`
+	Type string `json:"type"`
 	Old  any    `json:"old"`
 	New  any    `json:"new"`
 }
@@ -162,7 +150,6 @@ func joinKey(path, key string) string {
 
 func joinIndex(path string, i int) string { return path + "[" + strconv.Itoa(i) + "]" }
 
-// diff appends the differences between old and cur, both found at path.
 func diff(path string, old, cur any, out *[]change) {
 	switch a := old.(type) {
 	case map[string]any:
@@ -206,10 +193,6 @@ func diff(path string, old, cur any, out *[]change) {
 	}
 }
 
-// diffArrays compares two arrays. Elements are matched by position only where
-// that is safe (the lengths agree after setting aside what is equal at both
-// ends); otherwise by value, so an element inserted at the front of a list is
-// reported as one addition rather than as a change to every element after it.
 func diffArrays(path string, a, b []any, out *[]change) {
 	ka, kb := make([]string, len(a)), make([]string, len(b))
 	for i, v := range a {
@@ -240,7 +223,7 @@ func diffArrays(path string, a, b []any, out *[]change) {
 	for i := lo; i < ea; i++ {
 		if inB[ka[i]] > 0 {
 			inB[ka[i]]--
-			inA[ka[i]]++ // matched: not an addition either
+			inA[ka[i]]++
 		} else {
 			*out = append(*out, change{Path: joinIndex(path, i), Type: "removed", Old: a[i]})
 		}

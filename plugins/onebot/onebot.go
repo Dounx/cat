@@ -18,8 +18,6 @@ import (
 
 const maxText = 3000
 
-// client speaks OneBot 11 over a forward WebSocket: events arrive on the
-// socket, and API calls are sent on it and matched to replies by "echo".
 type client struct {
 	url, token string
 
@@ -43,8 +41,6 @@ func newClient(url, token string) *client {
 	return &client{url: url, token: token, pending: map[string]chan apiReply{}}
 }
 
-// connect dials the server. onEvent receives each event; the returned channel
-// closes when the connection ends.
 func (c *client) connect(ctx context.Context, onEvent func(raw json.RawMessage)) (<-chan struct{}, error) {
 	header := http.Header{}
 	if c.token != "" {
@@ -117,7 +113,6 @@ func (c *client) close() {
 	}
 }
 
-// call invokes a OneBot API and decodes its data into out.
 func (c *client) call(ctx context.Context, action string, params, out any) error {
 	c.mu.Lock()
 	conn := c.conn
@@ -176,8 +171,6 @@ func (c *client) login(ctx context.Context) (loginInfo, error) {
 	return info, err
 }
 
-// ---- events ----
-
 type segment struct {
 	Type string         `json:"type"`
 	Data map[string]any `json:"data"`
@@ -208,8 +201,6 @@ func convID(ev obEvent) (id, kind string) {
 	return "private:" + ev.UserID.String(), "private"
 }
 
-// convert maps a OneBot event to Cat's envelope. ok is false for events that
-// are not worth surfacing (heartbeats, the bot's own messages).
 func convert(raw json.RawMessage) (cat.Event, bool) {
 	var ev obEvent
 	if json.Unmarshal(raw, &ev) != nil {
@@ -257,8 +248,6 @@ func convert(raw json.RawMessage) (cat.Event, bool) {
 	return cat.Event{}, false
 }
 
-// flatten turns message segments into plain text, noting whether the bot was
-// mentioned and collecting media.
 func flatten(ev obEvent) (text string, mentioned bool, attachments []map[string]any) {
 	var segs []segment
 	if json.Unmarshal(ev.Message, &segs) != nil {
@@ -284,8 +273,6 @@ func flatten(ev obEvent) (text string, mentioned bool, attachments []map[string]
 	}
 	return strings.TrimSpace(b.String()), mentioned, attachments
 }
-
-// ---- sending ----
 
 func parseConv(id string) (map[string]any, error) {
 	kind, num, ok := strings.Cut(id, ":")

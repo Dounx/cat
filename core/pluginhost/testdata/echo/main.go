@@ -1,4 +1,3 @@
-// A minimal plugin used by the host's tests: it echoes actions back as events.
 package main
 
 import (

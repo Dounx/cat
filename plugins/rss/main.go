@@ -1,5 +1,3 @@
-// Command cat-plugin-rss watches RSS / Atom feeds and emits an event for
-// every new item.
 package main
 
 import (

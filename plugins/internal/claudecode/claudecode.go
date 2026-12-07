@@ -1,6 +1,3 @@
-// Package claudecode runs Claude Code in headless mode. It is shared by the
-// Claude plugin and by any plugin that points Claude Code at a compatible
-// endpoint.
 package claudecode
 
 import (
@@ -14,14 +11,14 @@ import (
 )
 
 type Options struct {
-	Bin            string // path to the claude executable
+	Bin            string
 	Cwd            string
-	ExtraDirs      []string // extra readable directories (--add-dir)
-	PermissionMode string   // dontAsk | acceptEdits | auto | bypassPermissions
-	AllowedTools   []string // tools usable without asking
+	ExtraDirs      []string
+	PermissionMode string
+	AllowedTools   []string
 	Model          string
-	SystemPrompt   string   // appended to Claude Code's own
-	Env            []string // extra KEY=VALUE entries
+	SystemPrompt   string
+	Env            []string
 }
 
 type Result struct {
@@ -32,8 +29,6 @@ type Result struct {
 	DurationMS int64   `json:"duration_ms"`
 }
 
-// Args builds the command line. The prompt is passed on stdin, never as an
-// argument, so message text can not be mistaken for a flag.
 func Args(o Options, resume string) []string {
 	args := []string{"-p", "--output-format", "json"}
 	if len(o.AllowedTools) > 0 {
@@ -61,8 +56,6 @@ func Args(o Options, resume string) []string {
 	return args
 }
 
-// Run sends one prompt. With resume set it continues that session; if the
-// session can no longer be found it starts a fresh one instead.
 func Run(ctx context.Context, o Options, prompt, resume string) (Result, error) {
 	res, err := run(ctx, o, prompt, resume)
 	if err != nil && resume != "" && strings.Contains(strings.ToLower(err.Error()), "no conversation found") {
@@ -104,7 +97,6 @@ func run(ctx context.Context, o Options, prompt, resume string) (Result, error) 
 	return res, nil
 }
 
-// lastJSONLine tolerates warnings printed before the result object.
 func lastJSONLine(b []byte) []byte {
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -115,7 +107,6 @@ func lastJSONLine(b []byte) []byte {
 	return b
 }
 
-// Version returns `claude --version`, used to check the CLI works.
 func Version(ctx context.Context, bin string) (string, error) {
 	out, _, err := harness.RunCLI(ctx, bin, []string{"--version"}, "", harness.PathEnv(), "")
 	return strings.TrimSpace(string(out)), err

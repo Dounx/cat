@@ -32,7 +32,6 @@ func TestPruneEventsCleansOrphanedRuns(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		// Attach a run only to old events (1..5) and one new event (10)
 		if i <= 5 || i == 10 {
 			if err := st.SaveRun(&store.Run{
 				ID: fmt.Sprintf("run-%02d", i), RuleID: "r1", RuleName: "R", EventID: evID, Status: "ok", StartedAt: time.Now(),
@@ -226,7 +225,6 @@ func TestEnginePerConversationSerialization(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Emit 4 events to convA and 2 events to convB interleaved.
 	for i := 1; i <= 4; i++ {
 		if _, err := e.Emit(&event.Event{
 			Source: "chat1", Plugin: "chat", Type: "message",
@@ -316,7 +314,6 @@ func TestEnginePerConversationSerializationDisabled(t *testing.T) {
 }
 
 func TestWorkspaceBackupExportAndImport(t *testing.T) {
-	// Source workspace with secrets, settings, and rules.
 	st1, _ := store.Open(":memory:")
 	e1 := engine.New(st1, t.TempDir(), nil)
 	e1.Secrets = memSecrets{}
@@ -378,14 +375,12 @@ func TestWorkspaceBackupExportAndImport(t *testing.T) {
 		t.Fatalf("expected masked_secrets=[secret], got %v", backup.Instances[0].MaskedSecrets)
 	}
 
-	// Add a fake uninstalled plugin instance to verify warning handling.
 	backup.Instances = append(backup.Instances, engine.BackupInstance{
 		Instance: store.Instance{
 			ID: "ghost-1", Plugin: "uninstalled-plugin", Name: "幽灵插件", Enabled: true, Config: map[string]any{},
 		},
 	})
 
-	// Destination fresh workspace (new machine).
 	st2, _ := store.Open(":memory:")
 	e2 := engine.New(st2, t.TempDir(), nil)
 	secrets2 := memSecrets{}
@@ -411,7 +406,6 @@ func TestWorkspaceBackupExportAndImport(t *testing.T) {
 	if len(res.NeedsSecrets) != 1 || res.NeedsSecrets[0] != "生产 Webhook" {
 		t.Fatalf("expected needs_secrets=[生产 Webhook], got %+v", res.NeedsSecrets)
 	}
-	// SecretMask placeholder must NOT be stored as an actual secret.
 	if _, ok := secrets2["webhook-prod/secret"]; ok {
 		t.Fatalf("mask placeholder should not be stored as a secret")
 	}
@@ -422,7 +416,6 @@ func TestWorkspaceBackupExportAndImport(t *testing.T) {
 		t.Fatalf("rule ID not preserved: %+v", rules2)
 	}
 
-	// Fill secret on destination machine, then re-import in merge mode -> skipped & secret preserved!
 	if _, err := e2.SaveInstance(store.Instance{
 		ID: "webhook-prod", Plugin: "webhook", Name: "生产 Webhook", Enabled: true,
 		Config: map[string]any{"secret": "new-machine-secret", "event_type": "deploy.hook"},
@@ -440,7 +433,6 @@ func TestWorkspaceBackupExportAndImport(t *testing.T) {
 		t.Fatalf("merge import wiped existing secret: %v", secrets2)
 	}
 
-	// Add an extra instance and rule, then import in replace mode.
 	extraInst, _ := e2.SaveInstance(store.Instance{Plugin: "webhook", Name: "临时 Hook", Enabled: true})
 	_, _ = e2.SaveRule(rules.Rule{Name: "临时规则", Enabled: true, Steps: []rules.Step{{ID: "s1", Instance: "shell", Action: "run", Params: map[string]any{"command": "echo hi"}}}})
 
@@ -451,7 +443,6 @@ func TestWorkspaceBackupExportAndImport(t *testing.T) {
 	if resReplace.InstancesImported != 1 || resReplace.RulesImported != 1 {
 		t.Fatalf("unexpected replace result: %+v", resReplace)
 	}
-	// Extra instance & rule removed, built-in singleton ("shell") preserved, existing secret on same ID preserved!
 	if _, ok := e2.Instance(extraInst.ID); ok {
 		t.Fatal("extra instance should have been deleted in replace mode")
 	}

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// The list a node is picked from, by name: what it offers comes in groups,
-// and each entry is used as it is or stands for something to connect first.
 import { computed, ref } from 'vue'
 import { Search, X } from 'lucide-vue-next'
 import type { Choice, ChoiceGroup } from '../../editor/picking'
@@ -16,7 +14,6 @@ const choices = computed(() => {
 })
 const choose = (c: Choice) => emit('pick', c)
 
-// Put the cursor in the search field as soon as it shows.
 const vFocus = { mounted: (el: HTMLElement) => el.focus() }
 </script>
 

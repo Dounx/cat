@@ -16,23 +16,19 @@ import (
 )
 
 const (
-	// ApprovalID is the built-in human-in-the-loop approval plugin and singleton instance ID.
 	ApprovalID         = "approval"
 	approvalState      = "requests"
 	approvalHistoryMax = 100
 )
 
-// ApprovalTick is how often pending approvals are checked for expiration. Tests shorten it.
 var ApprovalTick = 5 * time.Second
 
-// Sentinel errors returned by ApprovalManager.DecideApproval.
 var (
 	ErrApprovalNotFound       = errors.New("确认事项不存在")
 	ErrApprovalAlreadyDecided = errors.New("该确认事项已处理")
 	ErrInvalidDecision        = errors.New("decision 必须是 approve 或 reject")
 )
 
-// ApprovalStatus is the lifecycle state of a human approval request.
 type ApprovalStatus string
 
 const (
@@ -42,7 +38,6 @@ const (
 	ApprovalExpired  ApprovalStatus = "expired"
 )
 
-// ApprovalRequest represents one human-in-the-loop approval gate created by a rule step.
 type ApprovalRequest struct {
 	ID             string         `json:"id"`
 	RuleID         string         `json:"rule_id"`
@@ -54,15 +49,13 @@ type ApprovalRequest struct {
 	Detail         string         `json:"detail,omitempty"`
 	Status         ApprovalStatus `json:"status"`
 	Comment        string         `json:"comment,omitempty"`
-	OnTimeout      string         `json:"on_timeout,omitempty"` // "reject" | "approve"
+	OnTimeout      string         `json:"on_timeout,omitempty"`
 	ResumeOnReject bool           `json:"resume_on_reject,omitempty"`
 	CreatedAt      time.Time      `json:"created_at"`
 	ExpiresAt      *time.Time     `json:"expires_at,omitempty"`
 	DecidedAt      *time.Time     `json:"decided_at,omitempty"`
 }
 
-// ApprovalManager is implemented by the built-in approval instance so the
-// engine and HTTP API can inspect and decide pending approvals.
 type ApprovalManager interface {
 	ListApprovals() []ApprovalRequest
 	GetApproval(id string) (ApprovalRequest, bool)
@@ -220,8 +213,6 @@ func (a *approval) saveLocked() {
 	}
 }
 
-// pruneHistoryLocked keeps all pending requests and at most approvalHistoryMax
-// decided/expired requests (newest first).
 func (a *approval) pruneHistoryLocked() {
 	var finished []*ApprovalRequest
 	for _, r := range a.requests {
@@ -390,7 +381,6 @@ func (a *approval) DecideApproval(reqID, decision, comment string) (ApprovalRequ
 				if decision == "approve" {
 					return ApprovalRequest{}, fmt.Errorf("对应的规则或节点已不存在，无法继续执行：%w", err)
 				}
-				// Rejecting a request whose rule was deleted can still close the approval cleanly.
 			} else {
 				return ApprovalRequest{}, err
 			}
@@ -468,7 +458,6 @@ func (a *approval) expireDue() {
 					status = ApprovalExpired
 					comment = "超时且对应规则已删除"
 				} else {
-					// Rule is disabled: keep pending so it can resolve once re-enabled.
 					continue
 				}
 			}

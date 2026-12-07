@@ -1,6 +1,3 @@
-// Package harness holds what the conversation plugins (harnesses and LLMs) share:
-// the chat contract, session bookkeeping and a helper for running harness
-// CLIs.
 package harness
 
 import (
@@ -18,7 +15,6 @@ import (
 	cat "github.com/dounx/cat/sdk/go"
 )
 
-// Str returns a trimmed string from a config or params map.
 func Str(m map[string]any, key string) string {
 	if s, ok := m[key].(string); ok {
 		return strings.TrimSpace(s)
@@ -29,9 +25,6 @@ func Str(m map[string]any, key string) string {
 	return strings.TrimSpace(fmt.Sprint(m[key]))
 }
 
-// Choices reads what a "judge" action may pick from: the list a rule's
-// condition node sends, or, when the action is used as an ordinary step, a
-// comma or newline separated string. Empty means the question is yes or no.
 func Choices(p map[string]any) []string {
 	var out []string
 	add := func(s string) {
@@ -51,13 +44,10 @@ func Choices(p map[string]any) []string {
 	return out
 }
 
-// List splits a comma/space/newline separated config value.
 func List(m map[string]any, key string) []string {
 	return strings.FieldsFunc(Str(m, key), func(r rune) bool { return r == ',' || r == '，' || r == ' ' || r == '\n' || r == '\t' })
 }
 
-// CommaList splits on commas only, keeping spaces inside items — tool rules
-// such as "Bash(git status)" contain them.
 func CommaList(m map[string]any, key string) []string {
 	var out []string
 	for _, item := range strings.FieldsFunc(Str(m, key), func(r rune) bool { return r == ',' || r == '，' || r == '\n' }) {
@@ -68,9 +58,6 @@ func CommaList(m map[string]any, key string) []string {
 	return out
 }
 
-// SessionKey decides which conversation a chat call belongs to: an explicit
-// session_key param, else the conversation the triggering event came from.
-// Empty means "no continuity".
 func SessionKey(p map[string]any, actx cat.ActionContext) string {
 	if k := Str(p, "session_key"); k != "" {
 		return k
@@ -81,8 +68,6 @@ func SessionKey(p map[string]any, actx cat.ActionContext) string {
 	return ""
 }
 
-// Locks serialises work per key, so two messages in one conversation do not
-// race on the same session.
 type Locks struct {
 	mu sync.Mutex
 	m  map[string]*sync.Mutex
@@ -105,8 +90,6 @@ func (l *Locks) Lock(key string) (unlock func()) {
 	return k.Unlock
 }
 
-// FindBin locates a CLI. Desktop apps start with a minimal PATH, so the usual
-// install locations are searched as well. explicit, when set, wins.
 func FindBin(name, explicit string) (string, error) {
 	if explicit != "" {
 		if _, err := os.Stat(explicit); err != nil {
@@ -136,8 +119,6 @@ func FindBin(name, explicit string) (string, error) {
 	return "", fmt.Errorf("没有找到 %s 命令", strings.TrimSuffix(name, ".cmd"))
 }
 
-// PathEnv returns the environment with the usual install locations appended
-// to PATH, so a CLI found by FindBin can in turn find node, git and friends.
 func PathEnv(extra ...string) []string {
 	home, _ := os.UserHomeDir()
 	more := []string{"/opt/homebrew/bin", "/usr/local/bin", filepath.Join(home, ".local", "bin"), filepath.Join(home, ".bun", "bin")}
@@ -150,8 +131,6 @@ func PathEnv(extra ...string) []string {
 	return append(env, extra...)
 }
 
-// RunCLI runs a command with stdin and returns its output. The command is
-// killed when ctx ends.
 func RunCLI(ctx context.Context, bin string, args []string, dir string, env []string, stdin string) (stdout, stderr []byte, err error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
@@ -166,7 +145,6 @@ func RunCLI(ctx context.Context, bin string, args []string, dir string, env []st
 	return out.Bytes(), errb.Bytes(), err
 }
 
-// Tail returns the last n bytes of s, for error messages.
 func Tail(s string, n int) string {
 	s = strings.TrimSpace(s)
 	if len(s) > n {
@@ -175,8 +153,6 @@ func Tail(s string, n int) string {
 	return s
 }
 
-// EnsureDir resolves the working directory for a harness, creating the default
-// (a "workspace" folder in the instance's data dir) when none is configured.
 func EnsureDir(configured, dataDir string) (string, error) {
 	dir := configured
 	if strings.HasPrefix(dir, "~") {

@@ -1,8 +1,3 @@
-// Package mailtest is a mail server for one mailbox, kept in memory: an IMAP
-// server to read it, and an SMTP server that puts whatever it is given into
-// its INBOX, whoever it is addressed to. It stands in for a mail provider
-// when the email plugin is tested, in tests and by hand (cmd/mailtest).
-// Neither side is encrypted.
 package mailtest
 
 import (
@@ -20,7 +15,6 @@ import (
 )
 
 type Server struct {
-	// IMAP and SMTP are the addresses the two servers listen on.
 	IMAP, SMTP string
 
 	user     *imapmemserver.User
@@ -32,15 +26,12 @@ type Server struct {
 	sent []Mail
 }
 
-// Mail is one message the SMTP server took.
 type Mail struct {
 	From string
 	To   []string
 	Data string
 }
 
-// Start serves a mailbox for username and password at the given addresses;
-// "127.0.0.1:0" picks free ports.
 func Start(imapAddr, smtpAddr, username, password string) (*Server, error) {
 	s := &Server{user: imapmemserver.NewUser(username, password), password: password}
 	if err := s.user.Create("INBOX", nil); err != nil {
@@ -92,21 +83,18 @@ type literal struct{ *bytes.Reader }
 
 func (l literal) Size() int64 { return l.Reader.Size() }
 
-// Deliver puts a message into the INBOX, as if it had come in from outside.
 func (s *Server) Deliver(raw string) error {
 	raw = strings.ReplaceAll(strings.ReplaceAll(raw, "\r\n", "\n"), "\n", "\r\n")
 	_, err := s.user.Append("INBOX", literal{bytes.NewReader([]byte(raw))}, &imap.AppendOptions{})
 	return err
 }
 
-// Sent lists what the SMTP server took, oldest first.
 func (s *Server) Sent() []Mail {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]Mail(nil), s.sent...)
 }
 
-// serve speaks just enough SMTP for a client that signs in and sends.
 func (s *Server) serve(conn net.Conn) {
 	defer conn.Close()
 	r := bufio.NewReader(conn)
@@ -125,7 +113,7 @@ func (s *Server) serve(conn net.Conn) {
 		case "EHLO", "HELO":
 			say("250-mailtest")
 			say("250 AUTH PLAIN")
-		case "AUTH": // PLAIN, with the credentials on the same line
+		case "AUTH":
 			authed = strings.HasPrefix(strings.ToUpper(arg), "PLAIN ") && plainPassword(arg[6:]) == s.password
 			if !authed {
 				say("535 authentication failed")
@@ -173,14 +161,12 @@ func (s *Server) serve(conn net.Conn) {
 	}
 }
 
-// between gives what stands in angle brackets.
 func between(s string) string {
 	_, s, _ = strings.Cut(s, "<")
 	s, _, _ = strings.Cut(s, ">")
 	return s
 }
 
-// plainPassword reads the password out of an AUTH PLAIN argument.
 func plainPassword(b64 string) string {
 	raw, err := io.ReadAll(newBase64(b64))
 	if err != nil {

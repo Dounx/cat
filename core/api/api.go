@@ -1,5 +1,3 @@
-// Package api exposes the engine over HTTP: a JSON API, a server-sent event
-// stream, the ingress endpoint for inbound webhooks and the embedded web UI.
 package api
 
 import (
@@ -32,25 +30,16 @@ import (
 const maxIngressBody = 4 << 20
 
 type Server struct {
-	Engine *engine.Engine
-	// Token, when set, is required for every /api request (Bearer header or
-	// the cat_token cookie set by POST /api/login). Ingress is never gated by
-	// it; instances authenticate their own callers.
-	Token string
-	// UI is the built web frontend; nil serves the API only.
-	UI fs.FS
-	// UIDev, when set, replaces UI: everything that is not the API or ingress
-	// is proxied to the frontend dev server, so its hot reload works at the
-	// hub's own address.
-	UIDev *url.URL
-	// Desktop is reported by /api/status so the UI can adapt to the desktop shell.
+	Engine  *engine.Engine
+	Token   string
+	UI      fs.FS
+	UIDev   *url.URL
 	Desktop bool
 
 	mux    *http.ServeMux
 	extras []func(mux *http.ServeMux)
 }
 
-// Extend registers additional API routes (used by optional subsystems).
 func (s *Server) Extend(fn func(mux *http.ServeMux)) { s.extras = append(s.extras, fn) }
 
 func (s *Server) Handler() http.Handler {
@@ -316,7 +305,6 @@ func (s *Server) Handler() http.Handler {
 		q := r.URL.Query()
 		limit, _ := strconv.Atoi(q.Get("limit"))
 		list, err := e.Store.ListRuns(q.Get("rule_id"), q.Get("event_id"), limit)
-		// the rule each ran as comes with a single run only
 		for i := range list {
 			list[i].Rule = nil
 		}
@@ -405,25 +393,17 @@ func (s *Server) Handler() http.Handler {
 
 const settingsScope = engine.SettingsScope
 
-// Settings are what the hub is told about itself, as opposed to about a
-// connection.
 type Settings struct {
-	// PublicURL is where the hub is reached from outside, when that is not
-	// where the UI is opened: the address a reverse proxy or a tunnel gives
-	// it. The UI shows ingress addresses under it. Empty means not set.
 	PublicURL string `json:"public_url"`
-	// MarketURL overrides the plugin market index URL ("off" disables it).
 	MarketURL string `json:"market_url"`
 }
 
 func normalizePublicURL(raw string) (string, error) { return engine.NormalizePublicURL(raw) }
 func normalizeMarketURL(raw string) (string, error) { return engine.NormalizeMarketURL(raw) }
 
-// guard enforces the API token and rejects cross-site API calls.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			// A page on another origin must not be able to drive the local API.
 			if site := r.Header.Get("Sec-Fetch-Site"); site == "cross-site" {
 				writeErr(w, 403, "cross-site request refused")
 				return
@@ -443,8 +423,6 @@ func (s *Server) authed(r *http.Request) bool {
 	if c, err := r.Cookie("cat_token"); err == nil && got == "" {
 		got = c.Value
 	}
-	// An MCP client is given one address and nothing else, so for that
-	// endpoint the token may ride in it.
 	if got == "" && r.URL.Path == "/api/mcp" {
 		got = r.URL.Query().Get("token")
 	}
@@ -563,7 +541,6 @@ func (s *Server) serveBlob(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, filepath.Base(path), info.ModTime(), f)
 }
 
-// spa serves static files and falls back to index.html for client routes.
 func spa(ui fs.FS) http.Handler {
 	files := http.FileServerFS(ui)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -583,8 +560,6 @@ func spa(ui fs.FS) http.Handler {
 	})
 }
 
-// devUI proxies to the frontend dev server, WebSocket upgrades included (the
-// hot-reload channel).
 func devUI(target *url.URL) http.Handler {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) },
@@ -601,8 +576,6 @@ func devUI(target *url.URL) http.Handler {
 	})
 }
 
-// ---- helpers ----
-
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -613,11 +586,9 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
-// WriteJSON and WriteErr are exported for subsystems that add routes.
 func WriteJSON(w http.ResponseWriter, status int, v any)     { writeJSON(w, status, v) }
 func WriteErr(w http.ResponseWriter, status int, msg string) { writeErr(w, status, msg) }
 
-// ReadJSON decodes the request body, replying 400 and returning false on failure.
 func ReadJSON(w http.ResponseWriter, r *http.Request, v any) bool { return readJSON(w, r, v) }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -639,7 +610,6 @@ func respond(w http.ResponseWriter, v any, err error) {
 	}
 }
 
-// respondBad reports errors as 400: the caller supplied something invalid.
 func respondBad(w http.ResponseWriter, v any, err error) {
 	if err != nil {
 		writeErr(w, 400, err.Error())

@@ -35,7 +35,6 @@ const declared = new Set(['message.created'])
 const ids = (doc: Doc) => doc.nodes.map((n) => n.id)
 const wires = (edges: GraphEdge[]) => edges.map(edgeKey)
 const node = (nodes: GraphNode[], id: string) => nodes.find((n) => n.id === id)!
-// A document built by hand: nodes by kind, wires as "from>to" or "from>to:branch".
 function sketch(kinds: Record<string, Doc['nodes'][number]['kind']>, ...edges: string[]): Doc {
   return {
     name: '',
@@ -66,12 +65,10 @@ describe('fromRule', () => {
     expect(ids(doc)).toEqual(['t1', 'c1', 'ai', 's2'])
     expect(wires(doc.edges)).toEqual(['t1|c1|', 'c1|ai|', 'ai|s2|'])
     const [t, c, , reply] = doc.nodes
-    // a type the sources declare is ticked; anything else is typed
     expect(t).toMatchObject({ sources: ['qq'], pickedTypes: ['message.created'], otherTypes: 'custom.*' })
     expect(c.builder.mode).toBe('expr')
     expect(conditionOf(c)).toBe('payload.text contains "hi"')
     expect(reply).toMatchObject({ instance: '$source', action: 'reply', continue_on_error: true })
-    // never placed by hand, so it is laid out: one column per step
     expect(doc.nodes.map((n) => n.x)).toEqual([0, 1, 2, 3].map((c) => c * (NODE_W + 88)))
   })
 
@@ -170,7 +167,6 @@ describe('toRule', () => {
     Object.assign(doc.nodes[0], { sources: ['qq'], pickedTypes: ['a'] })
     Object.assign(doc.nodes[1], { sources: ['tg', 'qq'], otherTypes: 'b.*, c' })
     expect(toRule(doc, rule())).toMatchObject({ sources: ['qq', 'tg'], types: ['a', 'b.*', 'c'] })
-    // one trigger that takes anything, and the rule takes anything
     doc.nodes[1].sources = []
     expect(toRule(doc, rule()).sources).toEqual([])
   })
@@ -217,9 +213,6 @@ describe('freshId', () => {
 })
 
 describe('loops', () => {
-  // t1 → a → b → ok? ─ yes → c
-  //      ↑           └ else ┐
-  //      └──────────────────┘
   const doc = sketch(
     { t1: 'trigger', a: 'action', b: 'action', ok: 'condition', c: 'action' },
     't1>a',

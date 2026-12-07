@@ -16,20 +16,11 @@ import (
 	cat "github.com/dounx/cat/sdk/go"
 )
 
-// Signing in from the wizard is left to the GitHub CLI (gh). GitHub counts
-// it among its own apps, so its sign-in also reaches the repositories of an
-// organization that keeps third-party apps out, where one of ours would wait
-// for an owner's approval. gh is only used here, to get a token: the
-// instance then runs on that token like on one typed in.
-
-// ghInstalled finds a gh this machine already has. Replaced in tests.
 var ghInstalled = func() (string, bool) {
 	bin, err := harness.FindBin("gh", "")
 	return bin, err == nil
 }
 
-// ghPath finds gh: the one installed on this machine, or else the one Cat
-// downloads for the plugin, after asking.
 func ghPath(ctx context.Context, s *cat.Setup) (string, error) {
 	if bin, ok := ghInstalled(); ok {
 		return bin, nil
@@ -45,7 +36,6 @@ func ghPath(ctx context.Context, s *cat.Setup) (string, error) {
 	return filepath.Join(dir, "bin", name), nil
 }
 
-// ghHost is the host gh knows an API address by.
 func ghHost(base string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(webBase(base), "https://"), "http://")
 }
@@ -59,8 +49,6 @@ func ghCommand(ctx context.Context, bin, configDir string, args ...string) *exec
 	return cmd
 }
 
-// ghToken is the token of a login gh has: its own on this machine, or with
-// configDir the one made there.
 func ghToken(ctx context.Context, bin, configDir, host string) string {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -76,14 +64,7 @@ var (
 	ghLink = regexp.MustCompile(`https?://\S+`)
 )
 
-// ghSignIn has gh sign in through the browser: gh prints a code to enter on
-// GitHub, the wizard shows it, and gh waits until that has been done. The
-// login is made in a directory of its own and thrown away once the token is
-// out, so the login gh may already have on this machine is left alone, and
-// the bot can be another account than the one that uses gh.
 func ghSignIn(ctx context.Context, s *cat.Setup, bin, host string) (string, error) {
-	// A wizard that is closed half way takes this process with it, and leaves
-	// its directory behind: clear away what earlier ones have left.
 	stale, _ := filepath.Glob(filepath.Join(os.TempDir(), "cat-gh-*"))
 	for _, old := range stale {
 		if st, err := os.Stat(old); err == nil && time.Since(st.ModTime()) > time.Hour {
@@ -113,7 +94,6 @@ func ghSignIn(ctx context.Context, s *cat.Setup, bin, host string) (string, erro
 		if c := ghCode.FindString(line); c != "" {
 			code = c
 			if strings.Contains(line, "copied to clipboard") {
-				// GitHub's page takes no code from the link, but it takes one pasted
 				pasted = "验证码已复制到剪贴板"
 			}
 		}
@@ -148,9 +128,6 @@ const tokenHelp = "1. 在 GitHub 的 Settings → Developer settings → Persona
 	"2. 把它粘贴到下面。\n\n" +
 	"规则里要用「在任何仓库被 @ 都接收」的话，得是经典令牌，细粒度令牌读不了通知。"
 
-// setup signs in to GitHub, in the browser or with a token typed in, and
-// checks the token before the instance is saved. An instance is an account
-// and no more: what to watch with it is said by the rules.
 func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	cfg := map[string]any{}
 	for k, v := range s.Existing {
@@ -163,7 +140,6 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	host := ghHost(base)
 	problem, method := "", ""
 	for {
-		// A login gh already has on this machine can be used as it is.
 		bin, existing := "", ""
 		if found, ok := ghInstalled(); ok {
 			if token := ghToken(ctx, found, "", host); token != "" {
@@ -238,7 +214,6 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	}
 }
 
-// askToken asks for a token typed in by hand.
 func askToken(ctx context.Context, s *cat.Setup) (any, error) {
 	out, err := s.Ask(ctx, cat.Step{
 		Kind: cat.StepForm, Title: "填写访问令牌", Description: tokenHelp, URL: "https://github.com/settings/personal-access-tokens/new",

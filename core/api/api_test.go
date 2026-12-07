@@ -170,7 +170,6 @@ func TestActivityPagingAndFilters(t *testing.T) {
 	srv := httptest.NewServer((&Server{Engine: eng}).Handler())
 	defer srv.Close()
 
-	// Seed 5 events and attach runs to #2 (ok, r1) and #4 (error, r2).
 	var ids []string
 	for i := 1; i <= 5; i++ {
 		id := fmt.Sprintf("00000000000000000000000%d", i)
@@ -306,7 +305,6 @@ func TestDelayAndApprovalAPI(t *testing.T) {
 	srv := httptest.NewServer((&Server{Engine: eng}).Handler())
 	defer srv.Close()
 
-	// Wait for singletons to be running.
 	waitRunning := func(instID string) {
 		t.Helper()
 		deadline := time.Now().Add(3 * time.Second)
@@ -348,14 +346,12 @@ func TestDelayAndApprovalAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Trigger webhook.
 	res, err := http.Post(srv.URL+"/ingress/"+hook.ID, "application/json", strings.NewReader(`{"text":"deploy v2.0"}`))
 	if err != nil || res.StatusCode != http.StatusAccepted {
 		t.Fatalf("ingress failed: res=%v err=%v", res, err)
 	}
 	res.Body.Close()
 
-	// Wait for delay to resume into a pending approval.
 	var pending builtin.ApprovalRequest
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
@@ -376,21 +372,18 @@ func TestDelayAndApprovalAPI(t *testing.T) {
 		t.Fatalf("expected pending approval, got %+v", pending)
 	}
 
-	// Invalid decision -> 400.
 	badRes, _ := http.Post(srv.URL+"/api/approvals/"+pending.ID+"/decide", "application/json", strings.NewReader(`{"decision":"maybe"}`))
 	badRes.Body.Close()
 	if badRes.StatusCode != 400 {
 		t.Fatalf("invalid decision status = %d, want 400", badRes.StatusCode)
 	}
 
-	// Missing id -> 404.
 	missRes, _ := http.Post(srv.URL+"/api/approvals/no-such-id/decide", "application/json", strings.NewReader(`{"decision":"approve"}`))
 	missRes.Body.Close()
 	if missRes.StatusCode != 404 {
 		t.Fatalf("missing approval status = %d, want 404", missRes.StatusCode)
 	}
 
-	// Approve -> 200 and downstream HTTP receives approval details.
 	okRes, err := http.Post(srv.URL+"/api/approvals/"+pending.ID+"/decide", "application/json", strings.NewReader(`{"decision":"approve","comment":"LGTM"}`))
 	if err != nil {
 		t.Fatal(err)
@@ -402,14 +395,12 @@ func TestDelayAndApprovalAPI(t *testing.T) {
 		t.Fatalf("approve failed: status=%d decided=%+v", okRes.StatusCode, decided)
 	}
 
-	// Deciding again -> 409.
 	againRes, _ := http.Post(srv.URL+"/api/approvals/"+pending.ID+"/decide", "application/json", strings.NewReader(`{"decision":"reject"}`))
 	againRes.Body.Close()
 	if againRes.StatusCode != 409 {
 		t.Fatalf("second decide status = %d, want 409", againRes.StatusCode)
 	}
 
-	// Wait for resumed downstream HTTP action.
 	deadline = time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		gotMu.Lock()
@@ -459,7 +450,6 @@ func TestTryRuleAPI(t *testing.T) {
 		return out
 	}
 
-	// Dry-run with mock event and unreachable URL succeeds without side effects or DB writes.
 	out := postTry(`{
 		"rule": {
 			"name": "mock-alert",
@@ -501,7 +491,6 @@ func TestTryRuleAPI(t *testing.T) {
 		t.Fatalf("dry-run should not be persisted, got %d", len(runs))
 	}
 
-	// Backward compatibility: stored event_id with dry_run.
 	_ = st.SaveEvent(&event.Event{ID: "ev-stored", Source: "hook-1", Plugin: "webhook", Type: "webhook.received", Payload: map[string]any{"level": "high", "text": "from db"}})
 	outStored := postTry(`{
 		"rule": {
@@ -521,7 +510,6 @@ func TestTryRuleAPI(t *testing.T) {
 		t.Fatalf("stored event dry-run: %+v", outStored)
 	}
 
-	// Missing both event_id and event returns error.
 	outErr := postTry(`{"rule":{"name":"x","graph":{"nodes":[],"edges":[]}}}`)
 	if outErr["error"] == nil {
 		t.Fatalf("expected error when neither event_id nor event supplied: %+v", outErr)
@@ -576,7 +564,6 @@ func TestRuleStatsAPI(t *testing.T) {
 	srv := httptest.NewServer((&Server{Engine: eng}).Handler())
 	defer srv.Close()
 
-	// GET /api/rules embeds 24h stats on rules that have run, omits on idle rules.
 	res, err := http.Get(srv.URL + "/api/rules")
 	if err != nil {
 		t.Fatal(err)
@@ -601,7 +588,6 @@ func TestRuleStatsAPI(t *testing.T) {
 		t.Fatalf("idle rule should have nil stats, got %+v", byID[r2.ID].Stats)
 	}
 
-	// GET /api/rules/stats?hours=72 includes the 48h-old run.
 	res2, err := http.Get(srv.URL + "/api/rules/stats?hours=72")
 	if err != nil {
 		t.Fatal(err)
@@ -653,7 +639,6 @@ func TestBackupAPI(t *testing.T) {
 	srv := httptest.NewServer((&Server{Engine: eng}).Handler())
 	defer srv.Close()
 
-	// Export backup.
 	res, err := http.Get(srv.URL + "/api/backup")
 	if err != nil {
 		t.Fatal(err)
@@ -674,7 +659,6 @@ func TestBackupAPI(t *testing.T) {
 		t.Fatalf("unexpected exported bundle: %+v", exported)
 	}
 
-	// Import into a fresh server.
 	st2, _ := store.Open(":memory:")
 	t.Cleanup(func() { st2.Close() })
 	eng2 := engine.New(st2, t.TempDir(), nil)
@@ -689,7 +673,6 @@ func TestBackupAPI(t *testing.T) {
 	srv2 := httptest.NewServer((&Server{Engine: eng2}).Handler())
 	defer srv2.Close()
 
-	// Invalid backup format -> 400.
 	badRes, err := http.Post(srv2.URL+"/api/backup/import", "application/json", strings.NewReader(`{"backup":{"format":"other","version":1}}`))
 	if err != nil {
 		t.Fatal(err)
@@ -699,7 +682,6 @@ func TestBackupAPI(t *testing.T) {
 		t.Fatalf("invalid backup status = %d, want 400", badRes.StatusCode)
 	}
 
-	// Valid import -> 200 with needs_secrets.
 	payload, _ := json.Marshal(map[string]any{"backup": exported, "mode": "merge"})
 	impRes, err := http.Post(srv2.URL+"/api/backup/import", "application/json", strings.NewReader(string(payload)))
 	if err != nil {

@@ -56,7 +56,6 @@ describe('sharing a rule', () => {
   it('comes back as it was on the hub it left', () => {
     const shared = exportRule(rule, here)
     const needs = needsOf(shared, here, plugins)
-    // what comes ready with its plugin is not asked about
     expect(needs.map((n) => n.id)).toEqual(['telegram-aa', 'claude-bb'])
     const back = importRule(shared, suggest(needs))
     expect(back.graph).toEqual(rule.graph)
@@ -71,8 +70,6 @@ describe('sharing a rule', () => {
     ]
     const shared = exportRule(rule, here)
     const needs = needsOf(shared, there, plugins)
-    // rss is not there under its own id, so it is asked about; with two that
-    // fit, none is suggested
     expect(needs.map((n) => [n.id, n.fits.length])).toEqual([
       ['telegram-aa', 1],
       ['rss', 0],

@@ -1,5 +1,3 @@
-// Values worth offering for a field, read off the events seen lately: who has
-// been writing, and in which conversations.
 import type { HubEvent } from './types'
 import type { VarGroup } from './components/VarPicker.vue'
 import type { Picks } from './components/SchemaForm.vue'

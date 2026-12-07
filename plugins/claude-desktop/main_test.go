@@ -28,7 +28,6 @@ func TestChatSessions(t *testing.T) {
 	if err != nil || out["text"] != "reply 1" || out["session_id"] != "sess-1" || out["cost_usd"] != 0.01 {
 		t.Fatalf("first: %v %v", out, err)
 	}
-	// Same conversation resumes; another conversation starts fresh.
 	if out, _ := h.Invoke("chat", map[string]any{"prompt": "again"}, msg("43", "c1")); out["session_id"] != "sess-2" {
 		t.Fatalf("second: %v", out)
 	}
@@ -88,12 +87,10 @@ func TestErrorsAndLostSession(t *testing.T) {
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
-	// The stored session no longer exists: the plugin starts a fresh one.
 	out, err := h.Invoke("chat", map[string]any{"prompt": "hi", "session_key": "k"}, nil)
 	if err != nil || out["text"] != "reply 2" {
 		t.Fatalf("lost session: %v %v (%v)", out, err, calls())
 	}
-	// An error result from the CLI is reported with its message.
 	_, err = h.Invoke("chat", map[string]any{"prompt": "explode"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "Failed to authenticate") {
 		t.Fatalf("error result: %v", err)
@@ -122,7 +119,6 @@ func TestSetup(t *testing.T) {
 		t.Fatalf("config: %+v", cfg)
 	}
 
-	// Missing CLI asks to confirm retrying; declining cancels the wizard.
 	h2 := cattest.New(t, New(), cattest.Options{})
 	h2.Answers <- map[string]any{"confirmed": false}
 	if _, err := h2.RunSetup(map[string]any{"bin": "/nonexistent/claude"}); err == nil {

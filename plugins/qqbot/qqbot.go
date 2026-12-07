@@ -23,8 +23,6 @@ const (
 	apiBase     = "https://api.sgroup.qq.com"
 	sandboxBase = "https://sandbox.api.sgroup.qq.com"
 
-	// intents asks for group and one-to-one (C2C) events, the only ones a bot
-	// gets in QQ itself (as opposed to QQ 频道).
 	intents = 1 << 25
 	maxText = 2000
 
@@ -37,12 +35,10 @@ const (
 	opHello          = 10
 )
 
-// loginRetry is how long to wait before logging in again after a refusal.
 var loginRetry = 6 * time.Second
 
 var errRefused = errors.New("QQ 网关拒绝了登录。请确认机器人没有被下架或封禁，还没上线的机器人要打开「沙箱环境」")
 
-// apiError is a refusal from the open platform.
 type apiError struct {
 	Status  int
 	Code    int    `json:"code"`
@@ -53,8 +49,6 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("QQ 开放平台（%d）：%s", e.Code, e.Message)
 }
 
-// bot talks to one QQ official bot: HTTP for sending, a gateway WebSocket for
-// receiving.
 type bot struct {
 	appID, secret   string
 	tokenURL, base  string
@@ -64,9 +58,9 @@ type bot struct {
 	mu        sync.Mutex
 	token     string
 	expires   time.Time
-	sessionID string // gateway session, kept to resume after a dropped connection
-	seq       int64  // last dispatch sequence number seen
-	msgSeq    int    // numbers our replies; QQ drops a reply that repeats one for the same msg_id
+	sessionID string
+	seq       int64
+	msgSeq    int
 	name      string
 }
 
@@ -85,8 +79,6 @@ func newBot(cfg map[string]any) *bot {
 	return b
 }
 
-// accessToken returns the app's access token, fetching a new one shortly
-// before the current one runs out.
 func (b *bot) accessToken(ctx context.Context) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -109,7 +101,7 @@ func (b *bot) accessToken(ctx context.Context) (string, error) {
 	defer resp.Body.Close()
 	var out struct {
 		AccessToken string `json:"access_token"`
-		ExpiresIn   any    `json:"expires_in"` // seconds, sent as a string
+		ExpiresIn   any    `json:"expires_in"`
 		Code        int    `json:"code"`
 		Message     string `json:"message"`
 	}
@@ -120,8 +112,6 @@ func (b *bot) accessToken(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("AppID 或 AppSecret 不正确（%d：%s）", out.Code, out.Message)
 	}
 	seconds, _ := strconv.Atoi(fmt.Sprint(out.ExpiresIn))
-	// QQ only hands out a fresh token in the last minute of the old one, so
-	// keep using this one until then.
 	b.token, b.expires = out.AccessToken, time.Now().Add(time.Duration(seconds-50)*time.Second)
 	return b.token, nil
 }
@@ -132,7 +122,6 @@ func (b *bot) forgetToken() {
 	b.mu.Unlock()
 }
 
-// api calls the open platform and decodes the answer into out.
 func (b *bot) api(ctx context.Context, method, path string, body, out any) error {
 	for attempt := 0; ; attempt++ {
 		token, err := b.accessToken(ctx)
@@ -164,7 +153,7 @@ func (b *bot) api(ctx context.Context, method, path string, body, out any) error
 			if json.Unmarshal(data, apiErr) != nil || apiErr.Message == "" {
 				apiErr.Message = "HTTP " + strconv.Itoa(resp.StatusCode)
 			}
-			if resp.StatusCode == 401 && attempt == 0 { // the token ran out early: get another
+			if resp.StatusCode == 401 && attempt == 0 {
 				b.forgetToken()
 				continue
 			}
@@ -177,8 +166,6 @@ func (b *bot) api(ctx context.Context, method, path string, body, out any) error
 	}
 }
 
-// check makes sure the credentials work without logging in to the gateway,
-// and learns the bot's name when QQ will tell.
 func (b *bot) check(ctx context.Context) error {
 	if err := b.api(ctx, "GET", "/gateway", nil, nil); err != nil {
 		return err
@@ -194,8 +181,6 @@ func (b *bot) check(ctx context.Context) error {
 	return nil
 }
 
-// ---- gateway ----
-
 type frame struct {
 	Op int             `json:"op"`
 	S  int64           `json:"s"`
@@ -209,13 +194,7 @@ func write(ctx context.Context, conn *websocket.Conn, op int, d any) error {
 	return conn.Write(ctx, websocket.MessageText, data)
 }
 
-// dial connects to the gateway and logs in, resuming the previous session
-// when there is one so that events sent while disconnected arrive after all;
-// those are handed to emit. It returns the connection once QQ has accepted
-// it, and how often it wants a heartbeat.
 func (b *bot) dial(ctx context.Context, emit func(cat.Event)) (*websocket.Conn, time.Duration, error) {
-	// QQ turns away a login that follows another too closely (a restart, say),
-	// so a refusal is worth a couple of patient retries before giving up.
 	for attempt := 0; ; attempt++ {
 		conn, interval, err := b.dialOnce(ctx, emit)
 		if !errors.Is(err, errRefused) || attempt == 2 {
@@ -282,7 +261,7 @@ func (b *bot) dialOnce(ctx context.Context, emit func(cat.Event)) (*websocket.Co
 			}
 		case opInvalidSession, opReconnect:
 			conn.CloseNow()
-			if session != "" { // the old session is gone: log in afresh
+			if session != "" {
 				b.mu.Lock()
 				b.sessionID, b.seq = "", 0
 				b.mu.Unlock()
@@ -300,8 +279,6 @@ func (b *bot) dialOnce(ctx context.Context, emit func(cat.Event)) (*websocket.Co
 	}
 }
 
-// dispatch handles one event from the gateway and reports whether it was the
-// one that says the login is complete.
 func (b *bot) dispatch(f frame, emit func(cat.Event)) (ready bool) {
 	b.mu.Lock()
 	if f.S > 0 {
@@ -330,8 +307,6 @@ func (b *bot) dispatch(f frame, emit func(cat.Event)) (ready bool) {
 	return false
 }
 
-// serve keeps a logged-in connection alive and passes on its events until it
-// ends.
 func (b *bot) serve(ctx context.Context, conn *websocket.Conn, interval time.Duration, emit func(cat.Event)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -377,8 +352,6 @@ func (b *bot) serve(ctx context.Context, conn *websocket.Conn, interval time.Dur
 	}
 }
 
-// run holds the gateway connection for as long as the instance runs,
-// reconnecting when it drops.
 func (b *bot) run(ctx context.Context, h *cat.Host, conn *websocket.Conn, interval time.Duration, emit func(cat.Event)) {
 	backoff := time.Second
 	for {
@@ -406,8 +379,6 @@ func (b *bot) run(ctx context.Context, h *cat.Host, conn *websocket.Conn, interv
 	}
 }
 
-// ---- events ----
-
 type attachment struct {
 	ContentType string `json:"content_type"`
 	Filename    string `json:"filename"`
@@ -417,20 +388,17 @@ type attachment struct {
 type qqMessage struct {
 	ID          string       `json:"id"`
 	Content     string       `json:"content"`
-	Timestamp   any          `json:"timestamp"` // RFC 3339 on messages, Unix seconds on notices
+	Timestamp   any          `json:"timestamp"`
 	GroupOpenID string       `json:"group_openid"`
 	Attachments []attachment `json:"attachments"`
 	Author      struct {
 		UserOpenID   string `json:"user_openid"`
 		MemberOpenID string `json:"member_openid"`
 	} `json:"author"`
-	// Notices (the bot was added to a group, befriended, …) carry these.
 	OpenID         string `json:"openid"`
 	OpMemberOpenID string `json:"op_member_openid"`
 }
 
-// convert maps a gateway event to Cat's envelope. ok is false for events not
-// worth surfacing.
 func convert(f frame) (cat.Event, bool) {
 	var m qqMessage
 	if json.Unmarshal(f.D, &m) != nil {
@@ -476,8 +444,6 @@ func convert(f frame) (cat.Event, bool) {
 	out.Type = "message.created"
 	out.Payload = map[string]any{
 		"text": text, "message_id": m.ID,
-		// A bot only sees every group message with a special permission;
-		// otherwise all it gets are the ones that @ it.
 		"mentioned": f.T != "GROUP_MESSAGE_CREATE",
 	}
 	if strings.HasPrefix(text, "/") && len(text) > 1 {
@@ -504,9 +470,6 @@ func convert(f frame) (cat.Event, bool) {
 	return out, true
 }
 
-// ---- sending ----
-
-// messagesPath gives the endpoint that sends to a conversation id.
 func messagesPath(conv string) (string, error) {
 	kind, openid, ok := strings.Cut(conv, ":")
 	if ok && openid != "" && !strings.ContainsAny(openid, "/?# ") {
@@ -537,8 +500,6 @@ func split(s string, n int) []string {
 	return append(out, string(r))
 }
 
-// post sends one message body to a conversation. replyTo is the id of the
-// message it answers; without one QQ counts it as a proactive message.
 func (b *bot) post(ctx context.Context, path string, body map[string]any, replyTo string) (string, error) {
 	if replyTo != "" {
 		b.mu.Lock()
@@ -570,7 +531,7 @@ func (b *bot) send(ctx context.Context, conv, text, replyTo string, markdown boo
 			id, err = b.post(ctx, path, map[string]any{"msg_type": 2, "markdown": map[string]string{"content": part}}, replyTo)
 		}
 		var refused *apiError
-		if !markdown || errors.As(err, &refused) { // no Markdown permission, or markup QQ rejects: send as plain text
+		if !markdown || errors.As(err, &refused) {
 			id, err = b.post(ctx, path, map[string]any{"msg_type": 0, "content": part}, replyTo)
 		}
 		if err != nil {

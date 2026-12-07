@@ -81,9 +81,6 @@ func (h *testMCPHarness) call(t *testing.T, name, args string) (any, bool) {
 	return v, failed
 }
 
-// An MCP client introduces itself, lists the tools and uses them: it makes a
-// rule, sees it listed, changes it without losing where its nodes stand, and
-// deletes it.
 func TestServer(t *testing.T) {
 	h := newTestServer(t)
 
@@ -122,7 +119,6 @@ func TestServer(t *testing.T) {
 		t.Fatalf("save_rule: %v", made)
 	}
 	id := made.(map[string]any)["id"].(string)
-	// the editor places the nodes; an AI that changes the rule leaves them be
 	stored, _ := h.st.ListRules()
 	stored[0].Graph.Nodes[1].Meta = map[string]any{"x": 300.0, "y": 40.0}
 	h.st.SaveRule(&stored[0])
@@ -165,13 +161,11 @@ func TestServer(t *testing.T) {
 	if runObj["status"] != "ok" || !strings.Contains(stdout, "mcp-trial-ok") {
 		t.Fatalf("try_rule run = %+v", runObj)
 	}
-	// Non-matching draft rule returns matched: false
 	unmatched, failed := h.call(t, "try_rule", `{"event_id":"`+evID+`","rule":{"name":"nope","graph":{"nodes":[{"id":"t1","kind":"trigger","sources":["other"]},{"id":"s1","kind":"action","instance":"shell","action":"run","params":{"command":"echo no"}}],"edges":[{"from":"t1","to":"s1"}]}}}`)
 	if failed || unmatched.(map[string]any)["matched"] != false {
 		t.Fatalf("expected unmatched try_rule: %v %v", unmatched, failed)
 	}
 
-	// Save rule disabled and replay_event explicitly targeting rule_id
 	saved, failed := h.call(t, "save_rule", `{"rule":{"name":"replay target","enabled":false,`+echoGraph+`}}`)
 	if failed {
 		t.Fatalf("save_rule: %v", saved)
@@ -182,7 +176,6 @@ func TestServer(t *testing.T) {
 		t.Fatalf("replay_event: %v %v", replayed, failed)
 	}
 
-	// try_rule with synthetic mock event + dry_run + mock_outputs (no side effects, no run persisted)
 	const dryGraph = `"graph":{"nodes":[{"id":"t1","kind":"trigger","sources":["mock-hook"]},{"id":"c1","kind":"condition","condition":"payload.level == \"high\""},{"id":"s1","kind":"action","instance":"http","action":"request","params":{"url":"https://example.invalid/alert","body":"告警: {{ payload.text }}"}},{"id":"s2","kind":"action","instance":"http","action":"request","params":{"url":"https://example.invalid/next","body":"结果: {{ steps.s1.text }}"}}],"edges":[{"from":"t1","to":"c1"},{"from":"c1","to":"s1"},{"from":"s1","to":"s2"}]}`
 	dryOut, failed := h.call(t, "try_rule", `{"dry_run":true,"event":{"source":"mock-hook","type":"webhook.received","payload":{"level":"high","text":"disk 99%"}},"mock_outputs":{"s1":{"text":"ok-mock"}},"rule":{"name":"dry draft",`+dryGraph+`}}`)
 	if failed {
@@ -259,7 +252,6 @@ func TestDiagnosticTools(t *testing.T) {
 	})
 	<-dp.started
 
-	// Emit two events and attach runs for filter testing.
 	ev1, err := h.e.Emit(&event.Event{Source: "webhook", Plugin: "webhook", Type: "order.created", Payload: map[string]any{"text": "alpha needle"}})
 	if err != nil {
 		t.Fatal(err)
@@ -290,7 +282,6 @@ func TestDiagnosticTools(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. list_events with q, rule_id, failed
 	byQ, failed := h.call(t, "list_events", `{"q":"needle"}`)
 	if failed || len(byQ.([]any)) != 1 || byQ.([]any)[0].(map[string]any)["id"] != ev1 {
 		t.Fatalf("list_events q: %v failed=%v", byQ, failed)
@@ -304,7 +295,6 @@ func TestDiagnosticTools(t *testing.T) {
 		t.Fatalf("list_events failed: %v failed=%v", byFailed, failed)
 	}
 
-	// 2. get_run returns trace, steps, duration_ms and omits Rule snapshot
 	gotRun, failed := h.call(t, "get_run", `{"id":"run-ok-1"}`)
 	if failed {
 		t.Fatalf("get_run failed: %v", gotRun)
@@ -320,7 +310,6 @@ func TestDiagnosticTools(t *testing.T) {
 		t.Error("get_run on missing id should fail")
 	}
 
-	// 3. get_instance_logs validates instance and respects limit (returns newest N)
 	logs, failed := h.call(t, "get_instance_logs", `{"instance":"diag","limit":2}`)
 	if failed {
 		t.Fatalf("get_instance_logs failed: %v", logs)
@@ -333,7 +322,6 @@ func TestDiagnosticTools(t *testing.T) {
 		t.Error("get_instance_logs on missing instance should fail")
 	}
 
-	// 4. cancel_run cancels an in-flight run
 	_, err = h.e.SaveRule(rules.Rule{
 		Name:    "slow wait",
 		Enabled: true,
@@ -374,7 +362,6 @@ func TestDiagnosticTools(t *testing.T) {
 	if failed || cancelled.(map[string]any)["cancelled"] != true {
 		t.Fatalf("cancel_run failed: %v %v", cancelled, failed)
 	}
-	// Cancelling a non-existent/already-finished run returns error
 	if _, failed := h.call(t, "cancel_run", `{"id":"run-ok-1"}`); !failed {
 		t.Error("cancel_run on finished run should fail")
 	}

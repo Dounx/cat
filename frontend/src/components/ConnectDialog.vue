@@ -1,7 +1,4 @@
 <script setup lang="ts">
-// Connect one more thing of a given plugin, wherever that is asked for: the
-// plugin's own wizard when it has one, else its config form. Reports which
-// connection was made.
 import { ref } from 'vue'
 import { X } from 'lucide-vue-next'
 import { useHub } from '../hub'
@@ -16,7 +13,6 @@ const hub = useHub()
 
 const name = ref(props.plugin.name)
 const config = ref<Record<string, any>>({})
-// the connections there were, to tell which one a wizard made
 const before = hub.instances.map((i) => i.id)
 
 async function create() {
@@ -29,8 +25,6 @@ async function create() {
   await hub.reloadInstances()
   emit('done', made.id)
 }
-// A wizard does not say what it made: it is the one of this plugin that was
-// not there before.
 async function wizardClosed() {
   await hub.reloadInstances()
   const id = hub.instances.find((i) => i.plugin === props.plugin.id && !before.includes(i.id))?.id

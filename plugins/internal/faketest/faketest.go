@@ -1,5 +1,3 @@
-// Package faketest provides cross-platform stand-ins for harness CLIs so the
-// harness plugins can be tested without the real tools (or their accounts).
 package faketest
 
 import (
@@ -18,9 +16,6 @@ var (
 	buildErr  error
 )
 
-// Bin builds the fake CLI binary once per test run and writes a copy named
-// name (with .exe on Windows) into a fresh temp dir. Supported names:
-// "claude", "codex", "dsh".
 func Bin(t *testing.T, name string) string {
 	t.Helper()
 	buildOnce.Do(func() {
@@ -60,8 +55,6 @@ type execError struct {
 
 func (e *execError) Error() string { return e.err.Error() + "\n" + e.out }
 
-// Log returns a fresh log file path exported to fake CLIs as $FAKE_LOG, and a
-// function that reads its lines.
 func Log(t *testing.T) (read func() []string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "calls.log")

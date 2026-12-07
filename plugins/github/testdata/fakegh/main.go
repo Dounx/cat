@@ -1,6 +1,3 @@
-// Command fakegh is a cross-platform stand-in for the GitHub CLI used by
-// plugins/github tests. Signing in succeeds unless a file named "deny" lies
-// next to this binary; the machine's own login is whatever "own-token" holds.
 package main
 
 import (

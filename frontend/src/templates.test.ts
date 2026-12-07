@@ -3,7 +3,6 @@ import { fromRule, toRule } from './graph'
 import { ruleFromEvent, templates } from './templates'
 import type { HubEvent, Instance, Plugin } from './types'
 
-// One plugin and one instance of it for whatever a template needs.
 const plugin = (id: string, category: Plugin['category'], actions: string[], more: Partial<Plugin> = {}) =>
   ({
     id,
@@ -42,9 +41,7 @@ describe('templates', () => {
       expect(doc.nodes.filter((n) => n.kind === 'trigger')).toHaveLength(1)
       const known = new Set(doc.nodes.map((n) => n.id))
       for (const e of doc.edges) expect(known.has(e.from) && known.has(e.to), `${e.from} → ${e.to}`).toBe(true)
-      // everything but the trigger is reached from it
       expect(new Set(doc.edges.map((e) => e.to)).size).toBe(doc.nodes.length - 1)
-      // nothing is lost on the way back to a stored rule
       expect(toRule(doc, rule).graph!.nodes.map((n) => n.id)).toEqual(doc.nodes.map((n) => n.id))
     })
   }

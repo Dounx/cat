@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Renders a form from a JSON Schema object. With `templated`, every field
-// accepts {{ expression }} placeholders, so numbers are edited as text.
 import { computed, ref, watch } from 'vue'
 import { History, List } from 'lucide-vue-next'
 import { get } from '../api'
@@ -9,12 +7,6 @@ import VarPicker, { type VarGroup } from './VarPicker.vue'
 import TemplateInput from './TemplateInput.vue'
 import MultiPick, { type Choice } from './MultiPick.vue'
 
-// `variables` lists what a templated text field may refer to; when given,
-// those fields show placeholders as named tags and offer a menu that inserts
-// one at the cursor. `picks` gives, for the kinds of value a field may ask
-// for with "x-pick", the ones seen in recent events. `optionsFrom` is where
-// the instance behind the form lists the options of a field marked
-// "x-pick": "option", e.g. "/instances/abc/options?action=chat".
 export interface Picks {
   conversation?: VarGroup[]
   actor?: VarGroup[]
@@ -29,7 +21,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: Record<string, any>] }>()
 
-// JSON objects carry no order, so schemas list theirs in "x-order".
 const fields = computed(() => {
   const entries = Object.entries(props.schema?.properties || {})
   const order = props.schema?.['x-order'] || []
@@ -81,7 +72,6 @@ const bind = (key: string) => (el: unknown) => {
 }
 const pickable = (s: Schema) => !!props.variables && (kind(s) === 'text' || kind(s) === 'textarea')
 
-// The name a placeholder goes by, when the variables on offer include it.
 const names = computed(() => {
   const m = new Map<string, string>()
   for (const g of props.variables || []) for (const v of g.items) if (v.label) m.set(v.expr, v.label)
@@ -91,8 +81,6 @@ const labelOf = (expr: string) => names.value.get(expr.trim())
 
 const enumTitle = (s: Schema, i: number) => s['x-enum-titles']?.[i] || s.enum![i]
 
-// What the instance offers for the fields that ask it. A field has no entry
-// until its answer is in; a failed answer is an empty list and its reason.
 const offered = ref<Record<string, VarGroup[]>>({})
 const refused = ref<Record<string, string>>({})
 const asking = computed(() => fields.value.filter(([, s]) => s['x-pick'] === 'option').map(([key]) => key))
@@ -121,7 +109,6 @@ watch(
   { immediate: true },
 )
 
-// What a field that takes several values can choose from, as the instance lists it.
 function choices(key: string): Choice[] {
   return (offered.value[key] || []).flatMap((g) =>
     g.items.map((o) => ({ value: o.expr, title: o.label, note: o.sample })),
@@ -129,7 +116,6 @@ function choices(key: string): Choice[] {
 }
 const waiting = (key: string, s: Schema) => s['x-pick'] === 'option' && !!props.optionsFrom && !(key in offered.value)
 
-// Values to pick from for a field that asks for them.
 const picksFor = (key: string, s: Schema) =>
   kind(s) === 'multi'
     ? undefined
@@ -137,7 +123,6 @@ const picksFor = (key: string, s: Schema) =>
       ? offered.value[key]
       : (s['x-pick'] && props.picks?.[s['x-pick']]) || undefined
 function pick(key: string, s: Schema, value: string) {
-  // senders add up to a list; a conversation replaces what was there
   const cur = show(key, s)
   const list = cur.split(/[,，\s]+/).filter(Boolean)
   const next = s['x-pick'] === 'actor' ? (list.includes(value) ? list : [...list, value]).join(',') : value

@@ -1,7 +1,3 @@
-// A stand-in for RSSHub used by the plugin's tests. Like the real thing it
-// takes PORT, ACCESS_KEY and LISTEN_INADDR_ANY from the environment, answers
-// /healthz, and refuses requests that do not carry the access key. Every
-// start is appended to the file named by FAKE_RSSHUB_LOG.
 package main
 
 import (

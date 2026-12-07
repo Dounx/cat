@@ -13,9 +13,6 @@ import (
 	cat "github.com/dounx/cat/sdk/go"
 )
 
-// ingress takes a webhook delivery. It is quicker than the lists, which go
-// on being read all the same, for what a delivery that never came has left
-// out; the cursors keep the two from bringing a thing twice.
 func (b *bot) ingress(ctx context.Context, h *cat.Host, req cat.IngressRequest) (cat.IngressResponse, error) {
 	answer := func(status int, text string) (cat.IngressResponse, error) {
 		return cat.IngressResponse{Status: status, Body: []byte(text)}, nil

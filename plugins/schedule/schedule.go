@@ -14,56 +14,41 @@ import (
 	cat "github.com/dounx/cat/sdk/go"
 )
 
-// Replaced in tests.
 var (
-	now = time.Now
-	// tick bounds how long the loop sleeps. Timers stand still while the
-	// machine is asleep, so the wall clock is looked at this often instead of
-	// trusting one long timer.
+	now  = time.Now
 	tick = 20 * time.Second
 )
 
-// grace is how late a schedule may fire and still count as on time. Anything
-// later was missed (the machine was asleep, or Cat was not running).
 const grace = 90 * time.Second
 
 var weekdays = [...]string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}
 
-// entry is one line of the "schedules" setting.
 type entry struct {
-	Line string // the line as written: the conversation id and state key
+	Line string
 	When string
 	Text string
 	spec spec
 
-	// How it is kept, as said beside it: by the rule that asks for it, or by
-	// the instance's settings.
 	loc     *time.Location
 	catchUp bool
-	key     string // Line and the above: the same line in another time zone is another time
+	key     string
 
-	cursor time.Time // the schedule has been dealt with up to here
+	cursor time.Time
 }
 
 type scheduler struct {
-	// the schedules in the settings and those rules ask for in their triggers
 	entries watchlist.List[*entry]
 
-	mu sync.Mutex // guards the cursors
+	mu sync.Mutex
 }
 
-// firing is one occasion on which an entry fires.
 type firing struct {
 	e      *entry
-	at     time.Time // the time it was scheduled for
-	missed bool      // found out too late
-	manual bool      // asked for by the "fire" action
+	at     time.Time
+	missed bool
+	manual bool
 }
 
-// parseSchedules reads the times a rule's trigger (or the instance's
-// settings) lists under "schedules", with what it says beside them: the time
-// zone, and whether a missed time is made up for. Each line is a time,
-// optionally followed by the text to send along.
 func parseSchedules(params map[string]any) ([]*entry, error) {
 	loc, err := location(params)
 	if err != nil {
@@ -86,7 +71,6 @@ func parseSchedules(params map[string]any) ([]*entry, error) {
 		if err != nil {
 			return nil, fmt.Errorf("看不懂的定时「%s」：%v", strings.TrimSpace(line), err)
 		}
-		// Cut the text out of the line itself, so the spaces inside it survive.
 		rest := line
 		for range used {
 			rest = strings.TrimLeft(rest, " \t")
@@ -113,7 +97,6 @@ func entryList() watchlist.List[*entry] {
 	return watchlist.List[*entry]{Field: "schedules", Parse: parseSchedules, Key: func(e *entry) string { return e.key }}
 }
 
-// location reads the "timezone" setting; the machine's own when it is empty.
 func location(cfg map[string]any) (*time.Location, error) {
 	tz, _ := cfg["timezone"].(string)
 	if tz = strings.TrimSpace(tz); tz == "" {
@@ -133,8 +116,6 @@ func newScheduler(cfg map[string]any) (*scheduler, error) {
 
 func stateKey(line string) string { return "last:" + hash(line) }
 
-// state is where an entry's cursor is kept: under its line, and its time
-// zone when it has one of its own.
 func (e *entry) state() string {
 	if e.loc != time.Local {
 		return stateKey(e.Line + "\x00" + e.loc.String())
@@ -147,11 +128,6 @@ func hash(s string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// resume decides where each schedule picks up. Normally that is now; with
-// catch-up it is where the previous run left off, so times that passed while
-// Cat was not running are noticed. A schedule a rule has just asked for
-// (fresh) always counts from now: what passed before it was asked for was
-// not missed.
 func (s *scheduler) resume(h *cat.Host, entries []*entry, fresh bool) {
 	t := now()
 	s.mu.Lock()
@@ -176,21 +152,18 @@ func (s *scheduler) save(h *cat.Host, e *entry) {
 	}
 }
 
-// step returns what is due at t and moves the cursors past it. An entry fires
-// at most once per step, however many of its times have gone by.
 func (s *scheduler) step(t time.Time) []firing {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []firing
 	for _, e := range s.entries.Items() {
 		if e.cursor.IsZero() {
-			continue // just asked for: not counting yet
+			continue
 		}
 		due := e.spec.next(e.cursor, e.loc)
 		if due.IsZero() || due.After(t) {
 			continue
 		}
-		// Several times may have passed: the latest one is the one that counts.
 		for range 100000 {
 			n := e.spec.next(due, e.loc)
 			if n.IsZero() || n.After(t) {
@@ -204,7 +177,6 @@ func (s *scheduler) step(t time.Time) []firing {
 	return out
 }
 
-// soonest is the next time anything is due.
 func (s *scheduler) soonest() time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -232,7 +204,7 @@ func (s *scheduler) event(f firing) cat.Event {
 	return cat.Event{
 		Type:         "schedule.fired",
 		Conversation: &cat.Conversation{ID: f.e.Line, Kind: "channel", Name: name},
-		Triggers:     s.entries.AskedBy(f.e.key), // the rules that asked for this time take it as theirs
+		Triggers:     s.entries.AskedBy(f.e.key),
 		Payload: map[string]any{
 			"message_id": fmt.Sprintf("%s-%d", hash(f.e.Line), at.Unix()),
 			"text":       f.e.Text,
@@ -247,8 +219,6 @@ func (s *scheduler) event(f firing) cat.Event {
 	}
 }
 
-// fire emits the event for f, or drops it when it was missed and catching up
-// is off.
 func (s *scheduler) fire(h *cat.Host, f firing) error {
 	if f.missed && !f.e.catchUp {
 		h.Log("info", "「%s」错过了 %s 的触发，已跳过", f.e.Line, f.at.In(f.e.loc).Format("01-02 15:04"))
@@ -267,8 +237,6 @@ func (s *scheduler) fire(h *cat.Host, f firing) error {
 func (s *scheduler) run(ctx context.Context, h *cat.Host) {
 	for {
 		for _, f := range s.step(now()) {
-			// Saved first: a crash in between loses one event rather than
-			// repeating it on every start.
 			if f.e.catchUp {
 				s.save(h, f.e)
 			}
@@ -286,7 +254,6 @@ func (s *scheduler) run(ctx context.Context, h *cat.Host) {
 	}
 }
 
-// describe says in the log what is scheduled.
 func (s *scheduler) describe(h *cat.Host) {
 	n := len(s.entries.Items())
 	if n == 0 {
@@ -296,13 +263,10 @@ func (s *scheduler) describe(h *cat.Host) {
 	h.Log("info", "%d 个定时，下一次触发：%s", n, s.soonest().Format("2006-01-02 15:04 MST"))
 }
 
-// New builds the plugin. When to fire is said in the trigger nodes of rules;
-// an instance with settings of its own may list times there too, under the
-// same names.
 func New() cat.Plugin {
 	var (
 		mu sync.Mutex
-		s  *scheduler // set once the instance has started
+		s  *scheduler
 	)
 	return cat.Plugin{
 		Start: func(ctx context.Context, h *cat.Host) error {
@@ -312,22 +276,20 @@ func New() cat.Plugin {
 			}
 			mu.Lock()
 			s = ns
-			ns.entries.Ask(h.Triggers()) // under mu: a change of triggers comes after, not in between
+			ns.entries.Ask(h.Triggers())
 			ns.resume(h, ns.entries.Items(), false)
 			mu.Unlock()
 			ns.describe(h)
 			go ns.run(ctx, h)
 			return nil
 		},
-		// The rules changed what they ask for. Before the instance has started
-		// there is only the reading of it to check; Start picks up the rest.
 		Triggers: func(_ context.Context, h *cat.Host, list []cat.Trigger) map[string]string {
 			mu.Lock()
 			defer mu.Unlock()
 			if s == nil {
 				probe := entryList()
 				if probe.Init(h.Config) != nil {
-					return nil // Start says so
+					return nil
 				}
 				return probe.Check(list)
 			}

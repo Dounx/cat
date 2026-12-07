@@ -34,18 +34,9 @@ const editing = ref<null | {
 }>(null)
 
 type Category = Plugin['category']
-// One list: what a thing is for shows in what it is, and a rule may use the
-// same connection to listen, to act, or both. The kinds only order the lists,
-// so that like still sits next to like.
 const order: Category[] = ['channel', 'monitor', 'processor']
 const byKind = <T,>(list: T[], kind: (x: T) => Category | undefined) =>
   [...list].sort((a, b) => order.indexOf(kind(a) ?? 'channel') - order.indexOf(kind(b) ?? 'channel'))
-// The page shows what is set up; what could be added waits behind the 添加
-// button: the plugins there are, and the ones the market has, which are
-// installed on the way to connecting them. Singleton built-ins (HTTP 请求,
-// 运行脚本) are plain actions with nothing to set up, and the monitors that are
-// told what to watch by the rules themselves (定时触发, 网页变动, 接口变动)
-// come ready, so both only appear where they are used: in the rule editor.
 const picking = ref<false | 'add' | 'plugins'>(false)
 
 const addable = computed(() =>
@@ -54,23 +45,18 @@ const addable = computed(() =>
     (p) => p.category,
   ),
 )
-// What is not working comes first: it is what the page is opened for then.
 const configured = computed(() =>
   byKind(
     hub.instances.filter((i) => !hub.given(i)),
     (i) => hub.pluginOf(i.plugin)?.category,
   ).sort((a, b) => Number(b.status === 'error') - Number(a.status === 'error')),
 )
-// What the market has that is not here yet, and what came from it: the
-// latter can be updated and removed.
 const offered = computed(() =>
   byKind(
     market.value.plugins.filter((p) => !p.installed_version),
     (p) => p.category,
   ),
 )
-// The sheet lists a dozen plugins and more with a market: it is searched by
-// name and by what a plugin says it does, and narrowed to one kind.
 const query = ref('')
 const kind = ref<Category | ''>('')
 const kinds: { id: Category | ''; title: string }[] = [
@@ -85,7 +71,6 @@ watch(picking, (now, was) => {
     query.value = kind.value = ''
     loadMarket()
   }
-  // typing searches at once, coming back from the installed plugins as well
   if (now === 'add') nextTick(() => searchEl.value?.focus())
 })
 function sought(p: { id: string; name: string; description?: string; category: Category }) {
@@ -95,8 +80,6 @@ function sought(p: { id: string; name: string; description?: string; category: C
 }
 const foundAddable = computed(() => addable.value.filter(sought))
 const foundOffered = computed(() => offered.value.filter(sought))
-// What needs no connecting is looked for here all the same, so it is listed
-// last, saying so, and leads to where it is used: a new rule.
 const foundReady = computed(() =>
   byKind(
     hub.plugins.filter((p) => p.default_instance),
@@ -117,15 +100,10 @@ const statusDot: Record<string, string> = { running: 'ok', starting: 'warn', sto
 function ingressURL(i: Instance) {
   return `${hub.ingressBase}/ingress/${i.id}`
 }
-// An address is copied to be given to another service, which has to reach it.
-// The page can only tell where it was opened itself: on this machine that is
-// an address nothing outside can call, and behind a proxy or a tunnel the one
-// to hand out is another. So the address to show can be set.
 const takesCalls = computed(() => configured.value.some((i) => hub.pluginOf(i.plugin)?.ingress))
 const localOnly = computed(
   () => !hub.publicURL && /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|.*\.localhost)$/.test(location.hostname),
 )
-// The copy icon turns into a tick for a moment where it was pressed.
 const copied = ref('')
 async function copy(text: string) {
   await navigator.clipboard.writeText(text)
@@ -189,7 +167,6 @@ async function install(p: MarketPlugin) {
   await Promise.all([hub.reloadPlugins(), loadMarket()])
   return !!ok
 }
-// Installing is a step on the way: what was asked for is the connection.
 async function installAndAdd(p: MarketPlugin) {
   if (!p.supported || installing.value || !(await install(p))) return
   const plugin = hub.pluginOf(p.id)
@@ -213,9 +190,6 @@ async function wizardToRule() {
   await hub.reloadInstances()
   router.push({ path: '/rules', query: { new: '' } })
 }
-// What a connection is for: the rules that name it. One that only sends
-// events may be named by none and still be heard, by the rules that listen
-// to everything.
 function heardByAll(i: Instance) {
   return hub.pluginOf(i.plugin)?.capabilities.includes('source') ? hub.rulesHearingAll.length : 0
 }
@@ -385,8 +359,6 @@ const levelClass = (lvl: string) => {
     </div>
 
     <Transition name="drawer">
-      <!-- One sheet for both, so that going from one to the other swaps what
-           is on it and nothing slides. -->
       <Drawer v-if="picking" :title="picking === 'add' ? '添加接入' : '装上的插件'" @close="picking = false">
         <template v-if="picking === 'add'" #top>
           <div class="flex items-center gap-2 border-b border-line px-5 py-3">
@@ -415,7 +387,6 @@ const levelClass = (lvl: string) => {
               </div>
               <ChevronRight :size="16" class="shrink-0 text-faint" />
             </button>
-            <!-- From the market: installed first, then connected. -->
             <button
               v-for="p in foundOffered"
               :key="p.id"

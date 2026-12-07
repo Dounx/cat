@@ -117,7 +117,7 @@ func TestWebhookRuleHTTPAction(t *testing.T) {
 		runs, _ := e.Store.ListRuns(rule.ID, "", 10)
 		return len(runs) == 1 && runs[0].Status == "ok"
 	})
-	time.Sleep(50 * time.Millisecond) // the non-matching event must not start a run
+	time.Sleep(50 * time.Millisecond)
 	runs, _ := e.Store.ListRuns(rule.ID, "", 10)
 	if len(runs) != 1 || len(runs[0].Steps) != 2 {
 		t.Fatalf("want 1 run with 2 steps, got %+v", runs)
@@ -227,12 +227,10 @@ func TestSecretsStayOutOfDatabaseAndAPI(t *testing.T) {
 	if secrets[hook.ID+"/secret"] != "s3cr3t" {
 		t.Fatalf("secret store: %v", secrets)
 	}
-	// The running instance still received the real value.
 	waitRunning(t, e, hook.ID)
 	if r := post(t, e, hook.ID, `{}`, map[string]string{"X-Cat-Secret": "s3cr3t"}); r.Status != 202 {
 		t.Fatalf("instance did not get its secret: %d", r.Status)
 	}
-	// Saving the masked view back keeps the secret; other fields update.
 	view, _ := e.Instance(hook.ID)
 	view.Config["event_type"] = "a.b"
 	if _, err := e.SaveInstance(view.Instance); err != nil {
@@ -242,7 +240,6 @@ func TestSecretsStayOutOfDatabaseAndAPI(t *testing.T) {
 	if r := post(t, e, hook.ID, `{}`, map[string]string{"X-Cat-Secret": "s3cr3t"}); r.Status != 202 {
 		t.Fatalf("secret lost after an edit: %d", r.Status)
 	}
-	// Clearing the field removes it; deleting the instance removes the rest.
 	view.Config["secret"] = ""
 	_, _ = e.SaveInstance(view.Instance)
 	if _, ok := secrets[hook.ID+"/secret"]; ok {
@@ -341,8 +338,6 @@ func TestGraphRuleBranches(t *testing.T) {
 			ID: id, Instance: "shell", Action: "run", Params: map[string]any{"command": "echo " + text},
 		}}
 	}
-	// trigger → urgent? ─ yes → first → (first printed "one"?) → second
-	//                    └ else → other
 	rule, err := e.SaveRule(rules.Rule{Name: "g", Enabled: true, Graph: &rules.Graph{
 		Nodes: []rules.Node{
 			{Kind: rules.KindCondition, Step: rules.Step{ID: "urgent"}, Condition: `payload.level == "urgent"`},
@@ -421,7 +416,6 @@ func TestTryRuleRunsUnsavedRule(t *testing.T) {
 	if saved, _ := e.Rules(); len(saved) != 0 {
 		t.Fatalf("trying a rule must not save it, got %d", len(saved))
 	}
-	// an event no trigger takes starts nothing
 	rule.Graph.Nodes[0].Sources = []string{"someone-else"}
 	if run, err := e.TryRule(rule, eventID); err != nil || run != nil {
 		t.Fatalf("want no run, got %v, err %v", run, err)
@@ -442,10 +436,6 @@ func TestGraphRuleLoops(t *testing.T) {
 		}
 		return eventID != ""
 	})
-	// trigger → say → enough? ─ yes → done
-	//            ↑             └ else ─┐
-	//            └─────────────────────┘
-	// Each time round, "say" is given what it printed the time before.
 	loop := func(enough string) rules.Rule {
 		echo := func(id, text string) rules.Node {
 			return rules.Node{Kind: rules.KindAction, Step: rules.Step{
@@ -480,7 +470,6 @@ func TestGraphRuleLoops(t *testing.T) {
 		t.Fatalf("done printed %q", out)
 	}
 
-	// a loop that never has enough is stopped, and the run says so
 	run, err = e.TryRule(loop(`loop > 1000`), eventID)
 	if err != nil || run == nil {
 		t.Fatalf("run %v, err %v", run, err)
@@ -491,8 +480,6 @@ func TestGraphRuleLoops(t *testing.T) {
 	}
 }
 
-// oracle is a plugin whose "judge" action picks the choice the event's
-// payload names under "say", and counts how often it is asked.
 type oracle struct {
 	plugin.Base
 	asked *int
@@ -532,9 +519,6 @@ func TestGraphJudgedCondition(t *testing.T) {
 			ID: id, Instance: "shell", Action: "run", Params: map[string]any{"command": "echo " + text},
 		}}
 	}
-	// trigger → kind (bug / question) ─ bug → spam? ─ yes → drop
-	//                                  │             └ else → fix (told what kind said)
-	//                                  └ else → other
 	rule, err := e.SaveRule(rules.Rule{Name: "judged", Enabled: true, Graph: &rules.Graph{
 		Nodes: []rules.Node{
 			{Kind: rules.KindCondition, Choices: []string{"bug", "question"}, Step: rules.Step{
@@ -572,8 +556,6 @@ func TestGraphJudgedCondition(t *testing.T) {
 	}
 	json := map[string]string{"Content-Type": "application/json"}
 
-	// The oracle says "bug" to both: that is one of kind's choices, but not
-	// a yes for spam, so the walk goes kind → spam → fix.
 	post(t, e, hook.ID, `{"say":"bug","text":"it broke"}`, json)
 	run := last(1)
 	if got := ids(run); got != "kind,spam,fix" || run.Status != "ok" {
@@ -588,19 +570,15 @@ func TestGraphJudgedCondition(t *testing.T) {
 	if out, _ := run.Steps[2].Output["stdout"].(string); !strings.Contains(out, "bug") {
 		t.Fatalf("fix was given %v", run.Steps[2].Output)
 	}
-	// a choice that is not listed takes the else way out
 	post(t, e, hook.ID, `{"say":"praise"}`, json)
 	if got := ids(last(2)); got != "kind,other" {
 		t.Fatalf("praise ran %q", got)
 	}
-	// no verdict at all is an error, and that branch ends there
 	post(t, e, hook.ID, `{}`, json)
 	run = last(3)
 	if got := ids(run); got != "kind" || run.Status != "error" || !strings.Contains(run.Steps[0].Error, "choice") {
 		t.Fatalf("no verdict: %q %s %+v", got, run.Status, run.Steps)
 	}
-	// each condition was asked once per event that reached it, and never
-	// while only matching
 	mu.Lock()
 	defer mu.Unlock()
 	if asked != 4 {
@@ -608,9 +586,6 @@ func TestGraphJudgedCondition(t *testing.T) {
 	}
 }
 
-// watcher is a source that watches what the rules ask it to: it remembers
-// the triggers it is given, finds fault with those that ask for "bad", and
-// emits an event for a trigger on request.
 type watcher struct {
 	plugin.Base
 	mu   sync.Mutex
@@ -642,8 +617,6 @@ func (w *watcher) SetTriggers(_ context.Context, list []plugin.Trigger) error {
 	return nil
 }
 
-// last gives the feeds asked for at the latest hand-over, and how many
-// hand-overs there were.
 func (w *watcher) last() (feeds string, n int) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -665,9 +638,6 @@ func (w *watcher) emit(t *testing.T, triggers ...string) {
 	}
 }
 
-// What a rule's trigger node asks of its source reaches the source before it
-// starts and whenever the rules change, and the node takes only the events
-// emitted for it.
 func TestTriggerParams(t *testing.T) {
 	e := newEngine(t)
 	w := &watcher{}
@@ -698,19 +668,18 @@ func TestTriggerParams(t *testing.T) {
 		return r
 	}
 	a := watch("a", "one")
-	b := watch("b", " one ") // the same thing, asked once
+	b := watch("b", " one ")
 	c := watch("c", "two")
 	if feeds, _ := w.last(); feeds != "one,two" {
 		t.Fatalf("asked for %q", feeds)
 	}
-	// a rule that takes whatever the source emits
 	all, err := e.SaveRule(rules.Rule{Name: "all", Enabled: true, Sources: []string{src.ID}, Steps: []rules.Step{
 		{Instance: "shell", Action: "run", Params: map[string]any{"command": "echo all"}},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, n := w.last(); n != 3 { // at the start, then for "one" and for "two"
+	if _, n := w.last(); n != 3 {
 		t.Fatalf("a rule that asks nothing should change nothing: %d hand-overs", n)
 	}
 
@@ -721,13 +690,12 @@ func TestTriggerParams(t *testing.T) {
 	one := rules.TriggerID(map[string]any{"feed": "one"})
 	w.emit(t, one)
 	waitFor(t, "the rules that asked", func() bool { return runs(a) == 1 && runs(b) == 1 && runs(all) == 1 })
-	w.emit(t) // an event nobody asked for in particular
+	w.emit(t)
 	waitFor(t, "the rule that takes everything", func() bool { return runs(all) == 2 })
 	if runs(a) != 1 || runs(b) != 1 || runs(c) != 0 {
 		t.Fatalf("runs: a=%d b=%d c=%d", runs(a), runs(b), runs(c))
 	}
 
-	// Switched off or deleted, a rule no longer asks.
 	c.Enabled = false
 	if _, err := e.SaveRule(c); err != nil {
 		t.Fatal(err)
@@ -735,11 +703,10 @@ func TestTriggerParams(t *testing.T) {
 	if err := e.DeleteRule(a.ID); err != nil {
 		t.Fatal(err)
 	}
-	if feeds, _ := w.last(); feeds != "one" { // b still asks
+	if feeds, _ := w.last(); feeds != "one" {
 		t.Fatalf("asked for %q", feeds)
 	}
 
-	// What the source cannot make sense of shows on the rule.
 	bad := watch("bad", "bad")
 	list, _ := e.Rules()
 	for _, r := range list {
@@ -748,7 +715,6 @@ func TestTriggerParams(t *testing.T) {
 		}
 	}
 
-	// A restarted instance is told again.
 	if _, err := e.SaveInstance(src); err != nil {
 		t.Fatal(err)
 	}
@@ -757,7 +723,6 @@ func TestTriggerParams(t *testing.T) {
 		t.Fatalf("after a restart: %q", feeds)
 	}
 
-	// A trigger that asks for something has to say of whom.
 	_, err = e.SaveRule(rules.Rule{Name: "nobody", Enabled: true, Graph: &rules.Graph{Nodes: []rules.Node{
 		{Kind: rules.KindTrigger, Step: rules.Step{ID: "t1", Params: map[string]any{"feed": "x"}}},
 	}}})
@@ -766,7 +731,6 @@ func TestTriggerParams(t *testing.T) {
 	}
 }
 
-// A plugin that works without being set up comes with an instance, once.
 func TestDefaultInstance(t *testing.T) {
 	st, err := store.Open(":memory:")
 	if err != nil {
@@ -798,11 +762,9 @@ func TestDefaultInstance(t *testing.T) {
 	if v, _ := e.Instance("clock"); v.Name != "定时" || !v.Enabled {
 		t.Fatalf("instance: %+v", v)
 	}
-	// One installed while Cat runs gets its instance then.
 	pages := plugin.Manifest{ID: "pages", Name: "网页", Category: "monitor", DefaultInstance: true}
 	e.RegisterPlugin(pages, func(map[string]any) (plugin.Instance, error) { return &watcher{}, nil })
 	waitRunning(t, e, "pages")
-	// More can be added beside it, and it can be deleted for good.
 	if _, err := e.SaveInstance(store.Instance{Plugin: "clock", Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -816,7 +778,6 @@ func TestDefaultInstance(t *testing.T) {
 	if count(e, "clock") != 2 || count(e, "pages") != 0 {
 		t.Fatalf("after a restart: clock=%d pages=%d", count(e, "clock"), count(e, "pages"))
 	}
-	// A plugin that had instances before it came with one keeps just those.
 	feeds := plugin.Manifest{ID: "feeds", Name: "feeds", Category: "monitor"}
 	e.RegisterPlugin(feeds, func(map[string]any) (plugin.Instance, error) { return &watcher{}, nil })
 	if _, err := e.SaveInstance(store.Instance{Plugin: "feeds", Enabled: true}); err != nil {
@@ -829,8 +790,6 @@ func TestDefaultInstance(t *testing.T) {
 	}
 }
 
-// A failed action is tried again as often as its step says, and a run that
-// still ends in an error is told of as an event a rule can act on.
 func TestRetryAndFailureEvent(t *testing.T) {
 	var mu sync.Mutex
 	hits := map[string]int{}
@@ -841,7 +800,7 @@ func TestRetryAndFailureEvent(t *testing.T) {
 		defer mu.Unlock()
 		hits[r.URL.Path]++
 		switch r.URL.Path {
-		case "/flaky": // fails the first time only
+		case "/flaky":
 			if hits[r.URL.Path] == 1 {
 				w.WriteHeader(503)
 			}
@@ -865,7 +824,6 @@ func TestRetryAndFailureEvent(t *testing.T) {
 		Condition: `payload.to == "flaky"`, Steps: []rules.Step{step("s1", "/flaky")}})
 	down, _ := e.SaveRule(rules.Rule{Name: "down", Enabled: true, Sources: []string{hook.ID},
 		Condition: `payload.to == "down"`, Steps: []rules.Step{step("s1", "/down")}})
-	// the rule that tells of failures fails itself the second time round
 	tell, err := e.SaveRule(rules.Rule{Name: "tell", Enabled: true, Sources: []string{builtin.SelfID},
 		Types: []string{builtin.RunFailed}, Steps: []rules.Step{step("s1", "/told"), {ID: "s2", Instance: "http", Action: "request",
 			Params: map[string]any{"url": srv.URL + "/down"}}}})
@@ -892,7 +850,7 @@ func TestRetryAndFailureEvent(t *testing.T) {
 	if s := runs[0].Steps[0]; runs[0].Status != "error" || s.Attempts != 2 {
 		t.Errorf("down run: %+v", runs[0])
 	}
-	time.Sleep(100 * time.Millisecond) // the failure of "tell" itself is not told of
+	time.Sleep(100 * time.Millisecond)
 	mu.Lock()
 	defer mu.Unlock()
 	if hits["/down"] != 3 || len(told) != 1 || !strings.Contains(told[0], "规则「down」运行失败") || !strings.Contains(told[0], "HTTP 500") {
@@ -904,8 +862,6 @@ func TestRetryAndFailureEvent(t *testing.T) {
 	}
 }
 
-// A run the last hub left unfinished is closed as interrupted when the next
-// one starts, and told of as a failure.
 func TestInterruptedRunsAreClosed(t *testing.T) {
 	st, err := store.Open(":memory:")
 	if err != nil {
@@ -945,8 +901,6 @@ func TestInterruptedRunsAreClosed(t *testing.T) {
 	}
 }
 
-// The collect action holds a run at its step and lets what follows run once
-// for the whole batch: when there are enough items, or when its time comes.
 func TestCollectHoldsAndPassesOn(t *testing.T) {
 	builtin.CollectTick = 50 * time.Millisecond
 	var mu sync.Mutex
@@ -980,11 +934,10 @@ func TestCollectHoldsAndPassesOn(t *testing.T) {
 		return r
 	}
 	byCount := rule("by count", "n", map[string]any{"count": 3})
-	byTime := rule("by time", "t", map[string]any{"every": 0.01}) // 0.6 s
+	byTime := rule("by time", "t", map[string]any{"every": 0.01})
 
 	for _, s := range []string{"a", "b", "c", "d"} {
 		post(t, e, hook.ID, `{"kind":"n","text":"`+s+`"}`, nil)
-		// one at a time, so that they are gathered in order
 		waitFor(t, "run "+s, func() bool {
 			runs, _ := e.Store.ListRuns(byCount.ID, "", 10)
 			return len(runs) > 0 && runs[0].Status == "ok" && strings.Contains(runs[0].Steps[0].Params["item"].(string), s)
@@ -1140,7 +1093,6 @@ func TestCancelRun(t *testing.T) {
 	if e.CancelRun(runID) {
 		t.Fatal("CancelRun should return false after completion")
 	}
-	// Cancellation must not emit a run.failed event.
 	failedEvs, _ := e.Store.ListEvents(store.EventFilter{Type: builtin.RunFailed})
 	if len(failedEvs) != 0 {
 		t.Fatalf("cancelled run emitted run.failed: %+v", failedEvs)
@@ -1229,18 +1181,14 @@ func TestStateOnceDedupAndIncrInEngine(t *testing.T) {
 		})
 	}
 
-	// 1. ORD-1001 passes and increments counter to 1.
 	send("ORD-1001", 1)
-	// 2. Duplicate ORD-1001 is held at state.once without error or downstream execution.
 	send("ORD-1001", 2)
-	// 3. ORD-1002 passes and increments counter to 2.
 	send("ORD-1002", 3)
 
 	runs, _ := e.Store.ListRuns(r.ID, "", 10)
 	if len(runs) != 3 {
 		t.Fatalf("expected 3 runs, got %d", len(runs))
 	}
-	// ListRuns returns newest first: [0]=ORD-1002, [1]=duplicate ORD-1001, [2]=first ORD-1001.
 	dup := runs[1]
 	if dup.Status != "ok" || len(dup.Steps) != 1 || !dup.Steps[0].Held {
 		t.Fatalf("duplicate run should be held at step 1 with ok status: %+v", dup)
@@ -1248,7 +1196,6 @@ func TestStateOnceDedupAndIncrInEngine(t *testing.T) {
 	if note, _ := dup.Steps[0].Output["note"].(string); !strings.Contains(note, "ORD-1001") {
 		t.Fatalf("expected dedup note with ORD-1001, got %q", note)
 	}
-	// Held run must not emit run.failed.
 	failedEvs, _ := e.Store.ListEvents(store.EventFilter{Type: builtin.RunFailed})
 	if len(failedEvs) != 0 {
 		t.Fatalf("dedup held run emitted run.failed: %+v", failedEvs)
@@ -1326,7 +1273,6 @@ func TestTryRuleDryRunAndMockEvent(t *testing.T) {
 		},
 	}
 
-	// 1. Dry-run with synthetic event (zero events in DB): no HTTP calls, no DB writes.
 	run, err := e.TryRuleWithOptions(rule, engine.TryOptions{
 		Event: &event.Event{
 			Source:  hook.ID,
@@ -1363,7 +1309,6 @@ func TestTryRuleDryRunAndMockEvent(t *testing.T) {
 		t.Fatalf("dry-run polluted runs table: %d", len(runs))
 	}
 
-	// 2. Dry-run with custom MockOutputs feeds downstream templates.
 	runMock, err := e.TryRuleWithOptions(rule, engine.TryOptions{
 		Event: &event.Event{
 			Source:  hook.ID,
@@ -1377,7 +1322,6 @@ func TestTryRuleDryRunAndMockEvent(t *testing.T) {
 		t.Fatalf("mock_outputs dry-run: run=%+v err=%v", runMock, err)
 	}
 
-	// 3. Unmatched condition in dry-run returns nil.
 	unmatched, err := e.TryRuleWithOptions(rule, engine.TryOptions{
 		Event: &event.Event{
 			Source:  hook.ID,
@@ -1390,7 +1334,6 @@ func TestTryRuleDryRunAndMockEvent(t *testing.T) {
 		t.Fatalf("expected nil run on unmatched condition, got run=%+v err=%v", unmatched, err)
 	}
 
-	// 4. Template syntax error is caught in dry-run without persisting or emitting run.failed.
 	badTpl := rules.Rule{
 		Name: "bad-tpl",
 		Graph: &rules.Graph{
@@ -1414,7 +1357,6 @@ func TestTryRuleDryRunAndMockEvent(t *testing.T) {
 		t.Fatalf("dry-run emitted run.failed: %+v", failedEvs)
 	}
 
-	// 5. Model-judged condition node in dry-run does NOT call the model and picks default/mocked choice.
 	judgeRule := rules.Rule{
 		Name: "judge-rule",
 		Graph: &rules.Graph{
@@ -1453,7 +1395,6 @@ func TestTryRuleDryRunAndMockEvent(t *testing.T) {
 		t.Fatalf("dry-run invoked judge model %d times", judgeCalls)
 	}
 
-	// 6. Missing both event_id and event returns an error.
 	if _, err := e.TryRuleWithOptions(rule, engine.TryOptions{DryRun: true}); err == nil {
 		t.Fatal("expected error when neither EventID nor Event is provided")
 	}

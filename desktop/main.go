@@ -1,6 +1,3 @@
-// Command cat-desktop is the desktop shell: the same engine and web UI as
-// catd, in a native window with a tray icon so it keeps running when the
-// window is closed.
 package main
 
 import (
@@ -51,8 +48,6 @@ func main() {
 		}
 	}
 
-	// A development run is its own instance, so an installed Cat that is
-	// already running does not swallow it.
 	instanceID := "com.dounx.cat"
 	if *uiDev != "" {
 		instanceID += ".dev"
@@ -84,21 +79,15 @@ func main() {
 		},
 	})
 	if err != nil {
-		// Through the logger, so it reaches the log file when the failure
-		// came after that was opened.
 		slog.Error("cat cannot start", "err", err)
 		os.Exit(1)
 	}
 	if hub.LogPath != "" {
 		logDir = filepath.Dir(hub.LogPath)
 	}
-	// Said only now: app.New is what opens the log file.
 	if secrets == nil {
 		slog.Warn("no system credential store; secrets are kept in a private file instead")
 	}
-	// An installed update starts the new version beside this one, which
-	// waits for this one to quit: the window comes back, even when this run
-	// was started hidden.
 	hub.Updater.Restart = func() {
 		var args []string
 		for _, a := range os.Args[1:] {
@@ -125,7 +114,6 @@ func main() {
 		Title: "Cat", Width: 1180, Height: 760, MinWidth: 860, MinHeight: 560,
 		URL: hub.URL(), Hidden: *hidden,
 	})
-	// Closing the window only hides it: the hub keeps receiving events.
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		window.Hide()
 		e.Cancel()

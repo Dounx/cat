@@ -1,6 +1,3 @@
-// What the parts of the rule editor share: the rule being edited, what is
-// picked on the canvas, and how a node reads. The canvas draws each node from
-// it, and the panel that edits a node fills its fields from it.
 import { computed, inject, provide, reactive, ref, type Component, type InjectionKey, type Ref } from 'vue'
 import {
   Bell,
@@ -36,38 +33,26 @@ const dig = (obj: unknown, path: string) => path.split('.').reduce((o: any, k) =
 
 export function createEditor(doc: Doc, sel: Ref<string | null>) {
   const hub = useHub()
-  // The node picked on the canvas; a wire can be picked too, and is not one.
   const node = computed(() => doc.nodes.find((n) => n.id === sel.value))
 
-  // ---- triggers ----
   const sourceInstances = computed(() =>
     hub.instances.filter((i) => hub.pluginOf(i.plugin)?.capabilities.includes('source')),
   )
   const triggers = computed(() => doc.nodes.filter((n) => n.kind === 'trigger'))
-  // The instances whose events a trigger listens to: the chosen ones, or all
-  // but the hub itself, whose events go only to the triggers that name it.
   const listening = (t: ENode) =>
     sourceInstances.value.filter((i) => (t.sources.length ? t.sources.includes(i.id) : i.id !== SELF))
-  // Every instance some trigger of the rule listens to.
   const allListening = computed(() => {
     const ids = new Set(triggers.value.flatMap((t) => listening(t).map((i) => i.id)))
     return sourceInstances.value.filter((i) => ids.has(i.id))
   })
   const eventsOf = (pluginId: string) => hub.pluginOf(pluginId)?.events || []
   const typeTitle = (type: string) => hub.plugins.flatMap((p) => p.events || []).find((e) => e.type === type)?.title
-  // A trigger takes everything until told to take only some. Having switched
-  // to "only some" with nothing ticked yet is a state of the panel alone,
-  // kept here so that it is still so when the node is picked again.
   const narrowed = reactive(new Set<string>())
   const anyType = (t: ENode) => !typesOf(t).length && !narrowed.has(t.id + ':type')
-  // What a trigger can ask of its sources, e.g. the routes to subscribe to: the
-  // form their plugin gives for it, when the chosen sources are all of one
-  // plugin that has one.
   function triggerSchema(t: ENode) {
     const plugins = new Set(t.sources.map((id) => hub.instanceOf(id)?.plugin || ''))
     return plugins.size === 1 ? hub.pluginOf([...plugins][0])?.trigger_params : undefined
   }
-  // What it asks for, line by line, to show on the node.
   const asked = (t: ENode) =>
     triggerSchema(t)
       ? Object.values(t.params)
@@ -85,22 +70,17 @@ export function createEditor(doc: Doc, sel: Ref<string | null>) {
     return what
   }
 
-  // ---- the events to go by ----
-  // The event picked for testing a condition and for trying the rule out;
-  // empty means the latest one.
   const testEventId = ref('')
   const scopedEvents = computed(() => {
     const ids = new Set(allListening.value.map((i) => i.id))
     return hub.events.filter((e) => ids.has(e.source)).slice(0, 30)
   })
-  // The event the editor shows as an example: the one picked for testing, else the latest in scope.
   const sampleEvent = computed(() => hub.events.find((e) => e.id === testEventId.value) || scopedEvents.value[0])
   const fieldHints = computed(() => {
     const extra = Object.keys(sampleEvent.value?.payload || {}).map((k) => `payload.${k}`)
     return [...new Set([...commonFields, ...extra])]
   })
 
-  // ---- conditions ----
   function conditionTitle(n: ENode): string {
     if (n.ask)
       return (
@@ -119,11 +99,7 @@ export function createEditor(doc: Doc, sel: Ref<string | null>) {
       })
       .join(n.builder.join === 'and' ? ' 且 ' : ' 或 ')
   }
-  // The rows of a condition whose field is typed rather than chosen by name:
-  // like `narrowed`, a state of the panel that outlasts it.
   const typedRows = reactive(new Set<object>())
-  // What a condition came to when a run got to it, as the node's ways out
-  // are named.
   function verdict(n: ENode, v?: Visit): string {
     if (!v) return ''
     if (v.error) return '没能判断'
@@ -131,9 +107,6 @@ export function createEditor(doc: Doc, sel: Ref<string | null>) {
     return `判断为：${v.branch === ELSE ? `其他${v.value == null ? '' : `（${brief(v.value)}）`}` : v.branch}`
   }
 
-  // ---- actions ----
-  // Actions offered for a node. "$source" replies through whichever instance
-  // emitted the event, so offer what the rule's possible sources can do.
   function actionsFor(n: ENode): ActionSpec[] {
     if (n.instance !== SOURCE) return hub.pluginOf(hub.instanceOf(n.instance)?.plugin || '')?.actions || []
     const seen = new Map<string, ActionSpec>()
@@ -143,8 +116,6 @@ export function createEditor(doc: Doc, sel: Ref<string | null>) {
   const specOf = (n: ENode) => actionsFor(n).find((a) => a.name === n.action)
   const targetName = (n: ENode) => (n.instance === SOURCE ? '原路回复' : hub.instanceName(n.instance) || '未选择')
   const actionTitle = (n: ENode) => specOf(n)?.title || n.action || '未选择动作'
-  // A line of what the action is given: its first free-text parameter, which
-  // says more than a choice such as the HTTP method.
   function actionSummary(n: ENode): string {
     if (n.instance === 'delay') {
       const secs = n.params?.seconds ?? 60
@@ -173,7 +144,6 @@ export function createEditor(doc: Doc, sel: Ref<string | null>) {
     if (n.stream_reply) return body ? `流式回复 · ${body}` : '流式回复'
     return body
   }
-  // Start an action's parameters from the defaults its schema declares.
   function resetParams(n: ENode) {
     const params: Record<string, unknown> = {}
     for (const [key, s] of Object.entries(specOf(n)?.params?.properties || {})) {
@@ -181,7 +151,6 @@ export function createEditor(doc: Doc, sel: Ref<string | null>) {
     }
     n.params = params
   }
-  // Lucide icons declared by built-in plugins via manifest.icon.
   const pluginIcons: Record<string, Component> = {
     bell: Bell,
     cable: Cable,
@@ -195,7 +164,6 @@ export function createEditor(doc: Doc, sel: Ref<string | null>) {
     timer: Timer,
     webhook: Webhook,
   }
-  // The picture for whatever an action is sent to.
   function targetIcon(instance: string): Component {
     if (instance === SOURCE) return Reply
     const p = hub.pluginOf(hub.instanceOf(instance)?.plugin || '')
@@ -204,18 +172,12 @@ export function createEditor(doc: Doc, sel: Ref<string | null>) {
     return p.singleton ? Wrench : kindIcon[p.category]
   }
 
-  // ---- trying the rule out ----
-  // What became of the rule the last time it was tried, shown on each node.
   const trial = ref<null | { run: Run | null; error?: string }>(null)
-  // A node on a loop may have run several times; the last is the one shown.
   const trialSteps = (id: string) => trial.value?.run?.steps.filter((s) => s.id === id) || []
   const trialStep = (id: string) => trialSteps(id).pop()
-  // The way it went through the graph: the nodes it came to, in order, and
-  // the wires it took.
   const trialPath = computed(() => tracePath(doc, trial.value?.run?.trace))
   const trialVisits = (id: string) => trialPath.value.visits.filter((v) => v.node === id)
 
-  // ---- a node as the canvas draws it ----
   function canvasNode(n: ENode): CanvasNode {
     const at = { id: n.id, kind: n.kind, x: n.x, y: n.y }
     const came = trialVisits(n.id).pop()
@@ -257,26 +219,19 @@ export function createEditor(doc: Doc, sel: Ref<string | null>) {
     }
   }
 
-  // ---- what a parameter may refer to ----
-  // The event, and the outputs of the actions that run before the node.
-  // Output fields are not declared anywhere, so they are read off the latest
-  // run in which the same action produced something.
   function variablesFor(n: ENode): VarGroup[] {
     const groups: VarGroup[] = [
       {
         title: '事件',
-        // with an event to go by, only what such an event actually carries
         items: fieldHints.value
           .filter((f) => !sampleEvent.value || f === 'payload.text' || dig(sampleEvent.value, f) !== undefined)
           .map((f) => ({ expr: f, label: fieldLabel(f), sample: brief(dig(sampleEvent.value, f)) })),
       },
     ]
     for (const prev of upstreamActions(doc, n.id)) {
-      // what it gave in the trial run, else in the latest run of the same action
       const tried = trialStep(prev.id)
       let output = tried?.held ? undefined : tried?.output
       for (const run of output ? [] : hub.runs) {
-        // a step that held its run says how far it has got, not what it gives
         output = run.steps?.find((s) => s.action === prev.action && s.output && !s.held)?.output
         if (output) break
       }
@@ -295,9 +250,6 @@ export function createEditor(doc: Doc, sel: Ref<string | null>) {
     }
     return groups
   }
-  // A template as the canvas shows it: each placeholder by the name the fields
-  // of the panel give it, 「内容」 rather than {{ payload.text }}. One nothing
-  // has a name for stays as typed.
   function named(text: string, n: ENode): string {
     if (!text.includes('{{')) return text
     const names = new Map<string, string>()
@@ -308,7 +260,6 @@ export function createEditor(doc: Doc, sel: Ref<string | null>) {
     })
   }
 
-  // ---- the dialogs over the editor ----
   const picking = usePicking(sourceInstances, targetIcon)
 
   return {
@@ -354,5 +305,4 @@ export type Editor = ReturnType<typeof createEditor>
 
 const KEY: InjectionKey<Editor> = Symbol('rule-editor')
 export const provideEditor = (editor: Editor) => provide(KEY, editor)
-// For the components inside the rule editor.
 export const useEditor = () => inject(KEY)!

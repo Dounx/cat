@@ -21,7 +21,6 @@ const hub = useHub()
 
 const tab = ref<'export' | 'import'>('export')
 
-// ---- export ----
 const backup = ref<WorkspaceBackup | null>(null)
 const loadingExport = ref(false)
 const copied = ref(false)
@@ -61,7 +60,6 @@ function downloadBackup() {
   URL.revokeObjectURL(a.href)
 }
 
-// ---- import ----
 const importText = ref('')
 const importMode = ref<'merge' | 'replace'>('merge')
 const importing = ref(false)
@@ -144,7 +142,6 @@ async function runImport() {
       </div>
     </template>
 
-    <!-- Export tab -->
     <div v-if="tab === 'export'" class="flex h-full flex-col gap-4">
       <p class="text-sm text-mute">
         一次性打包当前工作区的全局设置、全部接入配置与规则，用于备份或迁移到新机器。所有密码与令牌字段会自动脱敏，不会包含明文密钥。
@@ -201,7 +198,6 @@ async function runImport() {
       </div>
     </div>
 
-    <!-- Import tab -->
     <div v-else class="space-y-4">
       <p class="text-sm text-mute">
         上传 <code class="chip">.cat-backup.json</code> 文件或粘贴备份 JSON。导入时会保留原接入 ID 与规则
@@ -268,7 +264,6 @@ async function runImport() {
         {{ importError }}
       </div>
 
-      <!-- Structured import summary -->
       <div v-if="importResult" class="card space-y-3 p-4">
         <div class="flex items-center gap-2 text-sm font-semibold text-ok">
           <CheckCircle2 :size="16" />工作区导入完成

@@ -6,14 +6,12 @@ import (
 	"time"
 )
 
-// TokenUsage aggregates LLM token counts recorded in step outputs.
 type TokenUsage struct {
 	Prompt     int64 `json:"prompt"`
 	Completion int64 `json:"completion"`
 	Total      int64 `json:"total"`
 }
 
-// RuleStats summarizes recent run health and token consumption for one rule.
 type RuleStats struct {
 	RuleID      string     `json:"rule_id"`
 	Runs24h     int        `json:"runs_24h"`
@@ -38,9 +36,6 @@ type runMetricRow struct {
 	} `json:"steps"`
 }
 
-// RuleStats aggregates per-rule health metrics and token usage across stored
-// non-replay runs. Windowed counters (Runs24h, OK24h, Failed24h, Tokens24h)
-// count runs started at or after since.
 func (s *Store) RuleStats(since time.Time) (map[string]RuleStats, error) {
 	rows, err := s.db.Query(`SELECT id, rule_id, data FROM runs WHERE rule_id != ''`)
 	if err != nil {
@@ -101,10 +96,6 @@ func (s *Store) RuleStats(since time.Time) (map[string]RuleStats, error) {
 	return out, rows.Err()
 }
 
-// parseTokenUsage extracts prompt/completion/total token counts from a step's
-// usage JSON object. It supports both OpenAI-style (prompt_tokens,
-// completion_tokens, total_tokens) and Anthropic/Codex-style (input_tokens,
-// output_tokens) field names.
 func parseTokenUsage(raw json.RawMessage) TokenUsage {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '{' {

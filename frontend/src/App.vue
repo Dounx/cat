@@ -12,8 +12,6 @@ const loginError = ref('')
 const route = useRoute()
 const router = useRouter()
 
-// The thumb of the view switch sits under the view shown and slides to the
-// next one. It is placed once without motion, then moves with it.
 const navEl = ref<HTMLElement | null>(null)
 const thumb = ref({ x: 0, w: 0, moving: false })
 function placeThumb() {
@@ -29,7 +27,6 @@ watch(
   () => route.path,
   () => nextTick(placeThumb),
 )
-// the dot beside 接入 or badge beside 记录 makes its link wider
 watch(
   () => [hub.troubled.length > 0, hub.pendingApprovals.length],
   () => nextTick(placeThumb),
@@ -47,8 +44,6 @@ const nav = [
   { to: '/settings', label: '设置', icon: Settings },
 ]
 
-// The hub looks for a newer version of itself by its own clock, and downloads
-// it. Here it is asked to look now, switch channels, and install what it downloaded.
 const checking = ref(false)
 const switchingChannel = ref(false)
 const updateMenuOpen = ref(false)
@@ -107,8 +102,6 @@ async function login() {
   }
 }
 
-// Inside the desktop shell a webview cannot open new windows, so external
-// links are handed to the system browser instead.
 onMounted(async () => {
   hub.init()
   window.addEventListener('resize', placeThumb)
@@ -237,13 +230,11 @@ onMounted(async () => {
         />
         <RouterLink v-for="n in nav" :key="n.to" :to="n.to" active-class="on">
           <component :is="n.icon" :size="14" />{{ n.label }}
-          <!-- seen from every page: a connection has stopped working -->
           <span
             v-if="n.to === '/connections' && hub.troubled.length"
             class="dot bad !h-1.5 !w-1.5"
             :title="`${hub.troubled.length} 个接入出错了`"
           />
-          <!-- seen from every page: human-in-the-loop approvals waiting -->
           <span
             v-if="n.to === '/activity' && hub.pendingApprovals.length"
             class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1 text-[10px] leading-none font-semibold text-white tabular-nums"
@@ -253,7 +244,6 @@ onMounted(async () => {
         </RouterLink>
       </nav>
       <div class="flex items-center gap-3 justify-self-end text-xs text-mute">
-        <!-- a newer version: downloaded and one click away, or to be fetched by hand -->
         <button
           v-if="hub.update.state === 'ready'"
           class="btn btn-primary !rounded-full !px-2.5 !py-1 !text-xs"

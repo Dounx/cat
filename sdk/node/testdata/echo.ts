@@ -1,5 +1,3 @@
-// The Node counterpart of the Go echo test plugin: the host's conformance
-// tests run both through the same scenarios.
 import { ActionError, CancelledError, run } from '../src/index.ts'
 
 run({
@@ -12,13 +10,19 @@ run({
   actions: {
     async echo(params, ctx, host) {
       const event_id = await host.emit({
-        type: 'echo.said', payload: { text: params.text },
-        actor: { id: 'echo' }, conversation: { id: 'c1', kind: 'private' },
+        type: 'echo.said',
+        payload: { text: params.text },
+        actor: { id: 'echo' },
+        conversation: { id: 'c1', kind: 'private' },
       })
       return { text: params.text, event_id, trigger: ctx.event?.type ?? '' }
     },
-    fail() { throw new ActionError('boom', { partial: true }) },
-    crash() { process.exit(7) },
+    fail() {
+      throw new ActionError('boom', { partial: true })
+    },
+    crash() {
+      process.exit(7)
+    },
     wait(_p, _c, _h, signal) {
       return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))))
     },
@@ -38,7 +42,11 @@ run({
   },
   async setup(s) {
     await s.progress('preparing', 0.5)
-    const out = await s.ask({ kind: 'form', title: 'Greeting', schema: { type: 'object', properties: { greeting: { type: 'string' } } } })
+    const out = await s.ask({
+      kind: 'form',
+      title: 'Greeting',
+      schema: { type: 'object', properties: { greeting: { type: 'string' } } },
+    })
     if (!(await s.confirm('Save?'))) throw new CancelledError()
     return { greeting: out.greeting }
   },

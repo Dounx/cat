@@ -18,22 +18,16 @@ const (
 	SettingsScope = "settings"
 )
 
-// BackupSettings holds workspace-level hub settings included in a backup.
 type BackupSettings struct {
 	PublicURL string `json:"public_url,omitempty"`
 	MarketURL string `json:"market_url,omitempty"`
 }
 
-// BackupInstance is an exported instance record with secrets redacted.
 type BackupInstance struct {
 	store.Instance
-	// MaskedSecrets lists config fields whose secret values were replaced by
-	// SecretMask during export and must be re-entered on a new machine.
 	MaskedSecrets []string `json:"masked_secrets,omitempty"`
 }
 
-// WorkspaceBackup is a portable, versioned snapshot of workspace settings,
-// redacted instances, and rules.
 type WorkspaceBackup struct {
 	Format     string           `json:"format"`
 	Version    int              `json:"version"`
@@ -43,8 +37,6 @@ type WorkspaceBackup struct {
 	Rules      []rules.Rule     `json:"rules"`
 }
 
-// ImportResult summarizes what a workspace import changed and what still
-// requires user attention.
 type ImportResult struct {
 	InstancesImported int      `json:"instances_imported"`
 	InstancesSkipped  int      `json:"instances_skipped"`
@@ -55,7 +47,6 @@ type ImportResult struct {
 	NeedsSecrets      []string `json:"needs_secrets"`
 }
 
-// NormalizePublicURL validates and normalizes a hub public URL.
 func NormalizePublicURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -71,7 +62,6 @@ func NormalizePublicURL(raw string) (string, error) {
 	return u.Scheme + "://" + u.Host + strings.TrimRight(u.EscapedPath(), "/"), nil
 }
 
-// NormalizeMarketURL validates and normalizes a plugin market URL.
 func NormalizeMarketURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -93,8 +83,6 @@ func NormalizeMarketURL(raw string) (string, error) {
 	return "", errors.New("插件市场地址要以 http://、https:// 或 file:// 开头，或者填 off 关闭")
 }
 
-// ExportBackup builds a redacted workspace bundle suitable for backup and
-// cross-machine migration. Secret values are never exported.
 func (e *Engine) ExportBackup() (WorkspaceBackup, error) {
 	pubURL, _ := e.Store.KVGet(SettingsScope, "public_url")
 	mktURL, _ := e.Store.KVGet(SettingsScope, "market_url")
@@ -155,8 +143,6 @@ func (e *Engine) ExportBackup() (WorkspaceBackup, error) {
 	}, nil
 }
 
-// ImportBackup restores settings, instances, and rules from a WorkspaceBackup.
-// mode must be "merge" (default when empty) or "replace".
 func (e *Engine) ImportBackup(backup WorkspaceBackup, mode string) (ImportResult, error) {
 	res := ImportResult{
 		Warnings:     []string{},
@@ -184,7 +170,6 @@ func (e *Engine) ImportBackup(backup WorkspaceBackup, mode string) (ImportResult
 		return res, err
 	}
 
-	// Restore settings.
 	curPub, _ := e.Store.KVGet(SettingsScope, "public_url")
 	curMkt, _ := e.Store.KVGet(SettingsScope, "market_url")
 	if mode == "replace" {
@@ -249,8 +234,6 @@ func (e *Engine) ImportBackup(backup WorkspaceBackup, mode string) (ImportResult
 			if m, ok := e.Plugin(rec.Plugin); ok && m.Singleton {
 				continue
 			}
-			// Keep instances that will be overwritten in place so existing
-			// stored secrets on the same machine remain intact when masked.
 			if backupInstIDs[rec.ID] {
 				continue
 			}
@@ -296,7 +279,6 @@ func (e *Engine) ImportBackup(backup WorkspaceBackup, mode string) (ImportResult
 			continue
 		}
 
-		// Determine if any masked secret field lacks a local stored secret.
 		maskedFieldSet := map[string]bool{}
 		for _, f := range bi.MaskedSecrets {
 			maskedFieldSet[f] = true

@@ -17,9 +17,6 @@ func condition(id, src string) Node {
 	return Node{Step: Step{ID: id}, Kind: KindCondition, Condition: src}
 }
 
-// ran walks the rule for an event and lists the actions run, in order. Each
-// action's output is {"ok": true} unless it is named in failing, which also
-// ends its branch.
 func ran(t *testing.T, r Rule, ev *event.Event, failing ...string) []string {
 	t.Helper()
 	c, err := Compile(r)
@@ -43,10 +40,6 @@ func ran(t *testing.T, r Rule, ev *event.Event, failing ...string) []string {
 }
 
 func TestGraphBranches(t *testing.T) {
-	// trigger → isDeploy ─┬─ yes → notify → log
-	//                     │        └─ isProd (after isDeploy) → page
-	//                     └─ else → ignore
-	// trigger → always (an action straight off the trigger)
 	r := Rule{Graph: &Graph{
 		Nodes: []Node{
 			condition("isDeploy", `payload.text contains "deploy"`),
@@ -71,7 +64,6 @@ func TestGraphBranches(t *testing.T) {
 		{map[string]any{"text": "deploy ok", "env": "prod"}, nil, []string{"notify", "log", "page", "always"}},
 		{map[string]any{"text": "deploy ok", "env": "dev"}, nil, []string{"notify", "log", "always"}},
 		{map[string]any{"text": "hello"}, nil, []string{"ignore", "always"}},
-		// a failed action ends its own branch only
 		{map[string]any{"text": "deploy ok", "env": "prod"}, []string{"notify"}, []string{"notify", "always"}},
 	}
 	for _, tc := range cases {
@@ -83,7 +75,6 @@ func TestGraphBranches(t *testing.T) {
 }
 
 func TestGraphMatch(t *testing.T) {
-	// conditions chained before the only action: both must hold to match
 	r := Rule{Types: []string{"message.*"}, Graph: &Graph{
 		Nodes: []Node{condition("a", `payload.n > 1`), condition("b", `payload.n < 5`), action("do")},
 		Edges: []Edge{{From: TriggerNode, To: "a"}, {From: "a", To: "b"}, {From: "b", To: "do"}},
@@ -104,7 +95,6 @@ func TestGraphMatch(t *testing.T) {
 }
 
 func TestGraphNodeRunsOnce(t *testing.T) {
-	// two paths meet at "end": it runs once
 	r := Rule{Graph: &Graph{
 		Nodes: []Node{action("a"), action("b"), action("end")},
 		Edges: []Edge{
@@ -118,10 +108,6 @@ func TestGraphNodeRunsOnce(t *testing.T) {
 }
 
 func TestGraphLoop(t *testing.T) {
-	// trigger → draft ─┬─ good? ─ yes → send
-	//             ↑    │         └ else ─┐
-	//             │    └─ note           │
-	//             └──────────────────────┘
 	loop := func(cond string) Rule {
 		return Rule{Graph: &Graph{
 			Nodes: []Node{action("draft"), condition("good", cond), action("note"), action("send")},
@@ -134,14 +120,11 @@ func TestGraphLoop(t *testing.T) {
 			},
 		}}
 	}
-	// Going back starts over from the node the wire leads to, once the rest
-	// of the pass is done: what follows it runs again each time round.
 	got := ran(t, loop(`loop >= 2`), &event.Event{})
 	want := []string{"draft", "note", "draft", "note", "draft", "send", "note"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ran %v, want %v", got, want)
 	}
-	// a rule that loops still matches by its first pass
 	c, err := Compile(loop(`loop >= 2`))
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +133,6 @@ func TestGraphLoop(t *testing.T) {
 		t.Errorf("match = %v, %v", ok, err)
 	}
 
-	// A loop nothing ends is stopped, and the walk says where.
 	c, err = Compile(loop(`false`))
 	if err != nil {
 		t.Fatal(err)
@@ -171,19 +153,12 @@ func TestGraphLoop(t *testing.T) {
 		t.Errorf("drafted %d times and stopped at %q", drafts, stopped)
 	}
 
-	// a failed action ends the loop with its branch
 	if got, want := ran(t, loop(`false`), &event.Event{}, "draft"), []string{"draft"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("ran %v, want %v", got, want)
 	}
 }
 
 func TestGraphLoopsWithin(t *testing.T) {
-	// A loop inside a loop, with two ways through the inner one that meet:
-	// trigger → outer → a ─┬→ left ─┬→ meet → again? ─ yes → a
-	//             ↑        └→ right ┘          └ else → more? ─ yes → outer
-	//             └───────────────────────────────────────────┘  └ else → end
-	// The inner loop goes round once for each pass of the outer one, which
-	// goes round once itself.
 	outputs := map[string]any{}
 	n := map[string]int{}
 	r := Rule{Graph: &Graph{
@@ -220,7 +195,6 @@ func TestGraphLoopsWithin(t *testing.T) {
 		want = append(want, pass...)
 		want = append(want, pass...)
 	}
-	// the last time round, "end" comes as soon as the conditions let it
 	want = append(want[:len(want)-1], "end", "right")
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ran %v\nwant %v", got, want)
@@ -228,9 +202,6 @@ func TestGraphLoopsWithin(t *testing.T) {
 }
 
 func TestGraphLoopEntered(t *testing.T) {
-	// Two triggers come into the same loop at different nodes; whichever way
-	// the event came in, the wire that closes the round is the one that
-	// leads back to a node it has been through.
 	trigger := func(id, typ string) Node {
 		return Node{Step: Step{ID: id}, Kind: KindTrigger, Types: []string{typ}}
 	}
@@ -256,7 +227,6 @@ func TestGraphLoopEntered(t *testing.T) {
 
 func TestGraphRejected(t *testing.T) {
 	cases := map[string]Graph{
-		// a loop of actions alone could never end
 		"循环": {Nodes: []Node{action("a"), action("b")}, Edges: []Edge{{From: "a", To: "b"}, {From: "b", To: "a"}}},
 		"重复": {Nodes: []Node{action("a"), action("a")}},
 		"终点": {Nodes: []Node{action("a")}, Edges: []Edge{{From: TriggerNode, To: "gone"}}},
@@ -273,8 +243,6 @@ func TestGraphRejected(t *testing.T) {
 }
 
 func TestGraphTriggers(t *testing.T) {
-	// Two triggers with their own events and their own way on; "both" is
-	// wired from each and runs once however the event came in.
 	trigger := func(id, source, typ string) Node {
 		return Node{Step: Step{ID: id}, Kind: KindTrigger, Sources: []string{source}, Types: []string{typ}}
 	}
@@ -298,7 +266,7 @@ func TestGraphTriggers(t *testing.T) {
 	}{
 		{"qq", "message.created", []string{"reply", "both"}},
 		{"rss", "feed.item", []string{"post", "both"}},
-		{"rss", "message.created", nil}, // right type, wrong source for it
+		{"rss", "message.created", nil},
 		{"tg", "message.created", nil},
 	}
 	for _, tc := range cases {
@@ -319,13 +287,6 @@ func TestGraphTriggers(t *testing.T) {
 }
 
 func TestGraphChoices(t *testing.T) {
-	// trigger → level (an expression giving one of three) ─ high → page
-	//                                                      ├ low → log
-	//                                                      └ else → ignore
-	// trigger → kind (asked of an instance) ─ bug → fix
-	//                                        └ else → skip
-	// trigger → spam? (asked, yes or no) ─ yes → drop
-	//                                     └ else → keep
 	r := Rule{Graph: &Graph{
 		Nodes: []Node{
 			{Step: Step{ID: "level"}, Kind: KindCondition, Condition: `payload.level`, Choices: []string{"high", "low", "3"}},
@@ -359,9 +320,7 @@ func TestGraphChoices(t *testing.T) {
 		want  []string
 	}{
 		{"high", "bug", true, []string{"page", "fix", "drop"}},
-		// a choice with nothing wired to it leads nowhere, not to else
 		{"low", "question", false, []string{"log", "keep"}},
-		// a number is told apart by how it prints; nothing listed goes to else
 		{3, "other", false, []string{"three", "skip", "keep"}},
 		{nil, "bug", true, []string{"ignore", "fix", "drop"}},
 	}
@@ -383,8 +342,6 @@ func TestGraphChoices(t *testing.T) {
 		}
 	}
 
-	// Matching asks no one: a condition put to an instance may come out any
-	// way, so the event matches as long as one of those ways leads somewhere.
 	asked := Rule{Graph: &Graph{
 		Nodes: []Node{{Step: Step{ID: "kind", Instance: "llm"}, Kind: KindCondition, Choices: []string{"bug", "question"}}, action("fix")},
 		Edges: []Edge{{From: TriggerNode, To: "kind"}, {From: "kind", To: "fix", Branch: "question"}},
@@ -415,8 +372,6 @@ func TestGraphChoices(t *testing.T) {
 	}
 }
 
-// A walk tells of every node it comes to: by which wire, and how each
-// condition came out. A loop comes to its nodes again, by the wire back.
 func TestGraphWalkNotesItsPath(t *testing.T) {
 	outputs := map[string]any{}
 	r := Rule{Graph: &Graph{

@@ -129,7 +129,6 @@ func TestClaudeCodeMode(t *testing.T) {
 	if !strings.Contains(joined, "--model deepseek-v4-pro") {
 		t.Fatalf("model flag missing:\n%s", joined)
 	}
-	// An action may name its own model: both the flag and the endpoint's model follow it.
 	if _, err := h.Invoke("chat", map[string]any{"prompt": "hi", "model": "deepseek-flash", "new_session": true}, member); err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +141,7 @@ func TestClaudeCodeMode(t *testing.T) {
 func TestSetupValidatesKey(t *testing.T) {
 	srv := fakeDeepSeek(t)
 	h := cattest.New(t, New(), cattest.Options{})
-	h.Answers <- map[string]any{"mode": "api"} // no key
+	h.Answers <- map[string]any{"mode": "api"}
 	h.Answers <- map[string]any{"api_key": "sk-bad", "mode": "api"}
 	h.Answers <- map[string]any{"api_key": "sk-good", "mode": "api"}
 	cfg, err := h.RunSetup(map[string]any{"api_base": srv.URL})
@@ -228,20 +227,16 @@ func TestHarnessBorrowsProfileModel(t *testing.T) {
 		}
 	}
 
-	// The node's model menu: what the borrowed profile declares, then DeepSeek's own.
 	opts, err := h.Options("chat", "model")
 	if err != nil || len(opts) != 1 || opts[0].Value != "magpie/auto/glm-5.3" || opts[0].Title != "GLM-5.3" {
 		t.Fatalf("options: %+v %v", opts, err)
 	}
 
-	// A profile that picked no model is refused rather than silently ignored.
 	writeProfile(t, home, "web", "- id: locale\n  config: {}\n")
 	if _, err := overlay("web", "", t.TempDir()); err == nil {
 		t.Fatal("profile without a model should be an error")
 	}
 
-	// An action may name its own model: it replaces the profile's choice and
-	// keeps the provider setup.
 	if _, err := h.Invoke("chat", map[string]any{"prompt": "hi", "model": "magpie/auto/glm-5.3", "new_session": true}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +259,7 @@ func TestSetupTriesTheHarness(t *testing.T) {
 	bin := faketest.Bin(t, "dsh")
 	calls := faketest.Log(t)
 	h := cattest.New(t, New(), cattest.Options{})
-	h.Answers <- map[string]any{"mode": "harness"} // the Harness cannot answer: asked again
+	h.Answers <- map[string]any{"mode": "harness"}
 	h.Answers <- map[string]any{"mode": "harness", "api_key": "sk-good"}
 	cfg, err := h.RunSetup(map[string]any{"api_base": srv.URL, "bin": bin})
 	if err != nil {

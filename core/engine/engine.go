@@ -1,5 +1,3 @@
-// Package engine is the event hub itself: it owns plugin instances, receives
-// their events, matches rules and runs action pipelines.
 package engine
 
 import (
@@ -30,24 +28,16 @@ const (
 	defaultStepTimeout = 10 * time.Minute
 	defaultRetryWait   = 5 * time.Second
 	maxRetryWait       = 5 * time.Minute
-	// startWait is how long a step waits for an instance that is starting.
-	startWait       = 30 * time.Second
-	maxInstanceLogs = 200
+	startWait          = 30 * time.Second
+	maxInstanceLogs    = 200
 
 	DefaultKeepEvents    = 20000
 	DefaultMaxConcurrent = 16
 )
 
-// Options tunes engine retention, concurrency, and per-conversation ordering.
 type Options struct {
-	// KeepEvents is how many recent events (and runs) are kept when pruning.
-	// Non-positive values default to DefaultKeepEvents.
-	KeepEvents int
-	// MaxConcurrent caps how many rule runs execute at the same time.
-	// Non-positive values default to DefaultMaxConcurrent.
-	MaxConcurrent int
-	// SerializeConversations serializes runs for the same
-	// (ruleID, source, conversation.id) in arrival order. Defaults to true.
+	KeepEvents             int
+	MaxConcurrent          int
 	SerializeConversations *bool
 }
 
@@ -56,27 +46,23 @@ type convLock struct {
 	refs int
 }
 
-// Message is pushed to live subscribers (the UI's event stream).
 type Message struct {
-	Kind string `json:"kind"` // event | run | instance | log
+	Kind string `json:"kind"`
 	Data any    `json:"data"`
 }
 
-// InstanceView is an instance plus its live status.
 type InstanceView struct {
 	store.Instance
 	Status string `json:"status"`
 	Error  string `json:"error,omitempty"`
 }
 
-// RuleView is a rule plus the last problem evaluating it and recent run stats.
 type RuleView struct {
 	rules.Rule
 	Error string           `json:"error,omitempty"`
 	Stats *store.RuleStats `json:"stats,omitempty"`
 }
 
-// LogEntry is a line logged by an instance.
 type LogEntry struct {
 	Instance string    `json:"instance"`
 	Level    string    `json:"level"`
@@ -90,18 +76,16 @@ type registered struct {
 }
 
 type running struct {
-	rec    store.Instance
-	inst   plugin.Instance
-	cancel context.CancelFunc
-	status string
-	err    string
-	// what the rules ask this instance to watch, as last handed to it
+	rec      store.Instance
+	inst     plugin.Instance
+	cancel   context.CancelFunc
+	status   string
+	err      string
 	triggers []plugin.Trigger
 }
 
 type Engine struct {
-	Store *store.Store
-	// Secrets, when set, holds credential config values instead of the database.
+	Store   *store.Store
 	Secrets Secrets
 	dataDir string
 	log     *slog.Logger
@@ -111,11 +95,8 @@ type Engine struct {
 	running  map[string]*running
 	rules    []*rules.Compiled
 	ruleErrs map[string]string
-	// trigErrs holds what each instance found wrong with its triggers, by
-	// instance id and then trigger id.
 	trigErrs map[string]map[string]string
-	// trigMu orders the handing over of triggers to instances.
-	trigMu sync.Mutex
+	trigMu   sync.Mutex
 
 	subMu sync.Mutex
 	subs  map[chan Message]struct{}
@@ -133,16 +114,14 @@ type Engine struct {
 	convMu    sync.Mutex
 	convLocks map[string]*convLock
 
-	sem     chan struct{}
-	wg      sync.WaitGroup
-	emitted int
-	// stopping is closed by Stop: a run waiting to try an action again gives
-	// up instead.
+	sem      chan struct{}
+	wg       sync.WaitGroup
+	emitted  int
 	stopping chan struct{}
 	stopOnce sync.Once
 
-	started bool       // Start has run: instances are launched as they come
-	defMu   sync.Mutex // one default instance at a time
+	started bool
+	defMu   sync.Mutex
 }
 
 func New(st *store.Store, dataDir string, log *slog.Logger) *Engine {
@@ -211,9 +190,6 @@ func (e *Engine) SetSerializeConversations(enabled bool) {
 func (e *Engine) DataDir() string  { return e.dataDir }
 func (e *Engine) BlobsDir() string { return filepath.Join(e.dataDir, "blobs") }
 
-// ---- plugins ----
-
-// RegisterPlugin makes a plugin available. Re-registering replaces it.
 func (e *Engine) RegisterPlugin(m plugin.Manifest, f plugin.Factory) {
 	if c, ok := plugin.NormalizeCategory(m.Category); ok {
 		m.Category = c
@@ -224,17 +200,13 @@ func (e *Engine) RegisterPlugin(m plugin.Manifest, f plugin.Factory) {
 	e.plugins[m.ID] = registered{m, f}
 	started := e.started
 	e.mu.Unlock()
-	if started { // a plugin installed while running
+	if started {
 		if rec, ok := e.defaultInstance(m); ok {
 			e.launch(rec)
 		}
 	}
 }
 
-// defaultInstance creates the instance a DefaultInstance plugin comes with,
-// the first time the plugin is seen. It is done once: an instance the user
-// deleted does not come back, and a plugin that already has instances from
-// before gets none.
 func (e *Engine) defaultInstance(m plugin.Manifest) (store.Instance, bool) {
 	if !m.DefaultInstance || m.Singleton {
 		return store.Instance{}, false
@@ -298,9 +270,6 @@ func (e *Engine) Plugin(pluginID string) (plugin.Manifest, bool) {
 	return p.manifest, ok
 }
 
-// ---- lifecycle ----
-
-// Start loads rules and starts every enabled instance.
 func (e *Engine) Start() error {
 	if err := e.reloadRules(); err != nil {
 		return err
@@ -331,7 +300,6 @@ func (e *Engine) Start() error {
 	e.started = true
 	e.mu.Unlock()
 	for _, rec := range stored {
-		// Move any secret still stored in plain form into the secret store.
 		if sealed, err := e.seal(rec); err == nil && e.Secrets != nil {
 			if fmt.Sprint(sealed.Config) != fmt.Sprint(rec.Config) {
 				_ = e.Store.SaveInstance(&sealed)
@@ -344,11 +312,6 @@ func (e *Engine) Start() error {
 	return nil
 }
 
-// interruptRuns closes the runs the last hub left unfinished when it went
-// down (a crash, a kill, the machine switched off): they are marked as
-// interrupted, where they would otherwise read as running for ever, and told
-// of like any run that failed. Nothing is run again: an action that had
-// started may well have been carried out.
 func (e *Engine) interruptRuns() {
 	list, err := e.Store.InterruptRuns(time.Now())
 	if err != nil {
@@ -366,7 +329,6 @@ func (e *Engine) interruptRuns() {
 	}
 }
 
-// Stop stops all instances and waits for in-flight runs.
 func (e *Engine) Stop() {
 	e.stopOnce.Do(func() { close(e.stopping) })
 	e.mu.Lock()
@@ -390,7 +352,6 @@ func (e *Engine) halt(r *running) {
 	}
 }
 
-// launch registers the instance and starts it in the background.
 func (e *Engine) launch(rec store.Instance) {
 	r := &running{rec: rec, status: StatusStopped}
 	e.mu.Lock()
@@ -420,7 +381,6 @@ func (e *Engine) launch(rec store.Instance) {
 	delete(e.trigErrs, rec.ID)
 	e.mu.Unlock()
 	e.setStatus(r, StatusStarting, "")
-	// what the rules ask it to watch is there before it starts
 	e.trigMu.Lock()
 	e.mu.RLock()
 	asked := e.triggersFor(rec.ID)
@@ -458,8 +418,6 @@ func (e *Engine) setStatus(r *running, status, errMsg string) {
 	}
 }
 
-// ReportStatus lets an instance adapter report a status change after start
-// (for example an external plugin process that crashed and is restarting).
 func (e *Engine) ReportStatus(instanceID, status, errMsg string) {
 	e.mu.RLock()
 	r := e.running[instanceID]
@@ -468,8 +426,6 @@ func (e *Engine) ReportStatus(instanceID, status, errMsg string) {
 		e.setStatus(r, status, errMsg)
 	}
 }
-
-// ---- instances ----
 
 func (e *Engine) Instances() []InstanceView {
 	e.mu.RLock()
@@ -500,7 +456,6 @@ func (e *Engine) Instance(instanceID string) (InstanceView, bool) {
 	return view, true
 }
 
-// SaveInstance creates or updates an instance and (re)starts it.
 func (e *Engine) SaveInstance(rec store.Instance) (store.Instance, error) {
 	if _, ok := e.Plugin(rec.Plugin); !ok {
 		return rec, fmt.Errorf("unknown plugin %q", rec.Plugin)
@@ -558,7 +513,6 @@ func (e *Engine) instance(instanceID string) (plugin.Instance, error) {
 	return r.inst, nil
 }
 
-// Ingress forwards an HTTP request to an instance.
 func (e *Engine) Ingress(ctx context.Context, instanceID string, req plugin.IngressRequest) (plugin.IngressResponse, error) {
 	inst, err := e.instance(instanceID)
 	if err != nil {
@@ -567,7 +521,6 @@ func (e *Engine) Ingress(ctx context.Context, instanceID string, req plugin.Ingr
 	return inst.HandleIngress(ctx, req)
 }
 
-// Options asks an instance what may go in one of its fields.
 func (e *Engine) Options(ctx context.Context, instanceID, action, field string) ([]plugin.Option, error) {
 	inst, err := e.instance(instanceID)
 	if err != nil {
@@ -576,7 +529,6 @@ func (e *Engine) Options(ctx context.Context, instanceID, action, field string) 
 	return inst.Options(ctx, action, field)
 }
 
-// Invoke calls an action on an instance directly (used by tests and the UI).
 func (e *Engine) Invoke(ctx context.Context, instanceID, action string, params map[string]any, ictx plugin.InvokeContext) (map[string]any, error) {
 	inst, err := e.instance(instanceID)
 	if err != nil {
@@ -598,7 +550,6 @@ func (e *Engine) approvalManager() (builtin.ApprovalManager, error) {
 	return am, nil
 }
 
-// ListApprovals returns pending and recent human-in-the-loop approval requests.
 func (e *Engine) ListApprovals() []builtin.ApprovalRequest {
 	am, err := e.approvalManager()
 	if err != nil {
@@ -622,8 +573,6 @@ func (e *Engine) ListApprovals() []builtin.ApprovalRequest {
 	return list
 }
 
-// DecideApproval approves or rejects a pending approval request and resumes its
-// rule step when applicable.
 func (e *Engine) DecideApproval(approvalID, decision, comment string) (builtin.ApprovalRequest, error) {
 	am, err := e.approvalManager()
 	if err != nil {
@@ -631,8 +580,6 @@ func (e *Engine) DecideApproval(approvalID, decision, comment string) (builtin.A
 	}
 	return am.DecideApproval(approvalID, decision, comment)
 }
-
-// ---- host ----
 
 type host struct {
 	e   *Engine
@@ -661,7 +608,6 @@ func (e *Engine) appendLog(entry LogEntry) {
 	e.logs[entry.Instance] = list
 }
 
-// InstanceLogs returns the recent log entries (up to 200) recorded for an instance.
 func (e *Engine) InstanceLogs(instanceID string) []LogEntry {
 	e.logsMu.Lock()
 	defer e.logsMu.Unlock()
@@ -671,8 +617,6 @@ func (e *Engine) InstanceLogs(instanceID string) []LogEntry {
 	return out
 }
 
-// logLevel maps a plugin's level name onto the hub's own; anything it does
-// not recognise is logged as info.
 func logLevel(level string) slog.Level {
 	switch strings.ToLower(level) {
 	case "debug":
@@ -704,16 +648,12 @@ func (h *host) DataDir() string {
 	return h.e.InstanceDir(h.rec.ID)
 }
 
-// InstanceDir is the private, persistent directory of an instance.
 func (e *Engine) InstanceDir(instanceID string) string {
 	dir := filepath.Join(e.dataDir, "instances", instanceID)
 	_ = os.MkdirAll(dir, 0o700)
 	return dir
 }
 
-// ---- subscriptions ----
-
-// Subscribe returns a channel of live messages and a function to cancel it.
 func (e *Engine) Subscribe() (<-chan Message, func()) {
 	ch := make(chan Message, 128)
 	e.subMu.Lock()
@@ -732,10 +672,9 @@ func (e *Engine) publish(m Message) {
 	for ch := range e.subs {
 		select {
 		case ch <- m:
-		default: // slow subscriber: drop rather than block the hub
+		default:
 		}
 	}
 }
 
-// Publish pushes a message to live subscribers; used by engine extensions.
 func (e *Engine) Publish(kind string, data any) { e.publish(Message{Kind: kind, Data: data}) }

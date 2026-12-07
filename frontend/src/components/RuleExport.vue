@@ -1,7 +1,4 @@
 <script setup lang="ts">
-// A rule as text to hand to someone else: copied, or saved as a file. What
-// was typed into its nodes goes along as it is, so it is shown before it
-// leaves.
 import { computed, ref } from 'vue'
 import { Check, Copy, Download, X } from 'lucide-vue-next'
 import { useHub } from '../hub'

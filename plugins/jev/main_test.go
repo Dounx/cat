@@ -11,9 +11,6 @@ import (
 	"github.com/dounx/cat/sdk/go/cattest"
 )
 
-// fakeJev answers the one question of each request: a noul with the number
-// found in the state, a choice with the option the state names. It keeps the
-// requests it was sent, and turns the first `busy` of them away with a 529.
 func fakeJev(t *testing.T, busy int) (*httptest.Server, func() []map[string]any) {
 	var mu sync.Mutex
 	var seen []map[string]any
@@ -62,7 +59,6 @@ func TestJevJudge(t *testing.T) {
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
-	// yes or no: a Noul, held against the threshold
 	yesNo := []any{"yes", "no"}
 	for _, tc := range []struct {
 		state     string
@@ -87,7 +83,6 @@ func TestJevJudge(t *testing.T) {
 		t.Fatalf("noul request: %v", first)
 	}
 
-	// one of several: a Choice, each option with what was said about it
 	out, err := h.Invoke("judge", map[string]any{
 		"prompt": "which team", "state": "billing", "choices": []any{"billing", "technical", "sales"},
 		"descriptions": "billing: payments\n技术：not an option\nsales：pricing",
@@ -101,11 +96,9 @@ func TestJevJudge(t *testing.T) {
 	if q["type"] != "choice" || len(crit) != 3 || crit["billing"] != "payments" || crit["technical"] != nil || crit["sales"] != "pricing" {
 		t.Fatalf("choice request: %v", q)
 	}
-	// used as a plain step, the choices come as text
 	if out, err := h.Invoke("judge", map[string]any{"prompt": "which", "state": "乙", "choices": "甲，乙"}, nil); err != nil || out["choice"] != "乙" {
 		t.Fatalf("typed choices: %v %v", out, err)
 	}
-	// a state that is not text goes as it is
 	if _, err := h.Invoke("judge", map[string]any{"prompt": "which", "state": map[string]any{"a": "b"}, "choices": []any{"x", "y"}}, nil); err == nil ||
 		!strings.Contains(err.Error(), "不在选项里") {
 		t.Fatalf("an answer outside the options should fail: %v", err)
@@ -133,7 +126,6 @@ func TestJevBusyAndBadKey(t *testing.T) {
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
-	// turned away twice, answered the third time
 	if out, err := h.Invoke("judge", map[string]any{"prompt": "q", "state": "0.9"}, nil); err != nil || out["choice"] != "yes" || len(seen()) != 1 {
 		t.Fatalf("after backing off: %v %v", out, err)
 	}

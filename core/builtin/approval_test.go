@@ -25,7 +25,6 @@ func TestApprovalApproveAndReject(t *testing.T) {
 	}
 	defer a.Stop()
 
-	// 1. Request approval -> ErrHeld + persisted pending + SSE notified.
 	ictx := plugin.InvokeContext{
 		RuleID:   "rule-deploy",
 		RuleName: "生产部署",
@@ -49,7 +48,6 @@ func TestApprovalApproveAndReject(t *testing.T) {
 		t.Fatalf("unexpected notifications: %+v", notified)
 	}
 
-	// 2. Approve -> resumes downstream and notifies SSE.
 	now = now.Add(2 * time.Minute)
 	decided, err := a.DecideApproval(reqID, "approve", "已核对变更清单")
 	if err != nil {
@@ -72,7 +70,6 @@ func TestApprovalApproveAndReject(t *testing.T) {
 		t.Fatalf("expected ErrApprovalAlreadyDecided, got %v", err)
 	}
 
-	// 3. Reject with default resume_on_reject=false -> does NOT resume downstream.
 	out2, err := a.Invoke(context.Background(), "request", map[string]any{"title": "删除数据库"}, ictx)
 	if !errors.Is(err, plugin.ErrHeld) {
 		t.Fatal(err)
@@ -86,7 +83,6 @@ func TestApprovalApproveAndReject(t *testing.T) {
 		t.Fatalf("expected NO resume on default reject, got %d resumes", host.resumeCount())
 	}
 
-	// 4. Reject with resume_on_reject=true -> resumes downstream with approved=false.
 	out3, err := a.Invoke(context.Background(), "request", map[string]any{
 		"title":            "审批分流测试",
 		"resume_on_reject": true,

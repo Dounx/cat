@@ -1,4 +1,3 @@
-// Command cat-plugin-claude-desktop hands events to Claude Code running on this machine.
 package main
 
 import (

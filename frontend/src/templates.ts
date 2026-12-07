@@ -1,6 +1,3 @@
-// Ready-made rules for the things people most often want. A template says
-// what it needs connected (a chat, an AI, something to watch) and, given
-// those, builds the rule; the editor then opens on it like on any other.
 import type { Component } from 'vue'
 import { Bell, Bot, CalendarClock, Layers, PenLine, TriangleAlert, Webhook } from 'lucide-vue-next'
 import type { HubEvent, Instance, Plugin, Rule } from './types'
@@ -8,8 +5,7 @@ import { SELF } from './editor/picking'
 
 export interface Need {
   key: string
-  title: string // what it is for, as a question: 在哪里聊
-  // the plugins that can fill it
+  title: string
   fits: (p: Plugin) => boolean
 }
 export interface Template {
@@ -48,7 +44,6 @@ const action = (id: string, instance: string, name: string, params: Record<strin
   params,
   ...more,
 })
-// The parameters an action starts from: its declared defaults, then ours.
 function params(plugins: Plugin[], inst: Instance, name: string, own: Record<string, unknown>) {
   const spec = plugins.find((p) => p.id === inst.plugin)?.actions?.find((a) => a.name === name)
   const out: Record<string, unknown> = {}
@@ -129,7 +124,6 @@ export const templates: Template[] = [
       ...blank(`${when.name} → ${ai.name} → ${to.name}`),
       graph: {
         nodes: [
-          // a time to start from, unless the connection has its own
           trigger(
             't1',
             [when.id],
@@ -222,7 +216,6 @@ export const templates: Template[] = [
   },
 ]
 
-// A rule that starts from one event seen: the same source, the same kind.
 export function ruleFromEvent(ev: HubEvent, sourceName: string): Rule {
   return {
     ...blank(`${sourceName} → `),

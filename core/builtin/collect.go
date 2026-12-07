@@ -15,21 +15,12 @@ import (
 	"github.com/dounx/cat/core/plugin"
 )
 
-// The collect action gathers what comes through it instead of passing each
-// thing on: the run stops there, and once there is enough, or the time has
-// come, what follows runs once for the whole batch.
-
 const (
-	collectID = "collect"
-	// collectMax is how many items a batch may grow to before it is passed on
-	// whatever its settings say.
-	collectMax = 500
-	// collectState is the key the batches are kept under between runs.
+	collectID    = "collect"
+	collectMax   = 500
 	collectState = "batches"
 )
 
-// CollectTick is how often the batches are checked for one that is due. Tests
-// shorten it.
 var CollectTick = 15 * time.Second
 
 func collectEntry() Entry {
@@ -63,20 +54,14 @@ func collectEntry() Entry {
 	}
 }
 
-// A batch is what one collect step of one rule has gathered so far.
 type batch struct {
-	RuleID string   `json:"rule_id"`
-	StepID string   `json:"step_id"`
-	Key    string   `json:"key,omitempty"`
-	Items  []string `json:"items"`
-	// EventID is the event the last item came with: the run that passes the
-	// batch on is for that event.
-	EventID string `json:"event_id"`
-	// Due is when the batch is passed on however few it holds; zero when
-	// only its count decides.
-	Due time.Time `json:"due,omitzero"`
-	// Timing is what Due was worked out from: changed settings start it over.
-	Timing string `json:"timing,omitempty"`
+	RuleID  string    `json:"rule_id"`
+	StepID  string    `json:"step_id"`
+	Key     string    `json:"key,omitempty"`
+	Items   []string  `json:"items"`
+	EventID string    `json:"event_id"`
+	Due     time.Time `json:"due,omitzero"`
+	Timing  string    `json:"timing,omitempty"`
 }
 
 type collect struct {
@@ -125,7 +110,6 @@ func (c *collect) Stop() error {
 	return nil
 }
 
-// save writes the batches down. The caller holds c.mu.
 func (c *collect) save() {
 	raw, _ := json.Marshal(c.batches)
 	if err := c.host.StateSet(collectState, string(raw)); err != nil {
@@ -138,7 +122,6 @@ func batchID(ruleID, stepID, key string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// output is what a batch gives the nodes after its step.
 func (b *batch) output() map[string]any {
 	items := make([]any, len(b.Items))
 	for i, s := range b.Items {
@@ -182,7 +165,7 @@ func (c *collect) Invoke(_ context.Context, action string, p map[string]any, ict
 	if ictx.Event != nil {
 		b.EventID = ictx.Event.ID
 	}
-	if len(b.Items) == 1 || b.Timing != timing { // a batch begins, or its settings changed
+	if len(b.Items) == 1 || b.Timing != timing {
 		b.Timing, b.Due = timing, nextDue(c.now(), every, at)
 	}
 	if (count > 0 && len(b.Items) >= count) || len(b.Items) >= collectMax {
@@ -198,7 +181,6 @@ func (c *collect) Invoke(_ context.Context, action string, p map[string]any, ict
 	return out, plugin.ErrHeld
 }
 
-// release passes on the batches whose time has come.
 func (c *collect) release() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -209,7 +191,7 @@ func (c *collect) release() {
 		}
 		err := c.host.Resume(b.RuleID, b.StepID, b.EventID, b.output())
 		if err != nil && !errors.Is(err, plugin.ErrGone) {
-			continue // the rule is switched off: kept for when it is on again
+			continue
 		}
 		delete(c.batches, id)
 		changed = true
@@ -219,10 +201,8 @@ func (c *collect) release() {
 	}
 }
 
-// A clock is a time of day, in minutes past midnight.
 type clock int
 
-// parseTimes reads times of day such as "9:00, 18:30".
 func parseTimes(s string) ([]clock, error) {
 	var out []clock
 	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == '，' || r == ' ' || r == '\n' || r == '、' }) {
@@ -240,8 +220,6 @@ func parseTimes(s string) ([]clock, error) {
 	return out, nil
 }
 
-// nextDue is when a batch begun now is passed on: after `every`, or at the
-// next of the times of day, whichever is first; zero when neither is set.
 func nextDue(now time.Time, every time.Duration, at []clock) time.Time {
 	var due time.Time
 	if every > 0 {
@@ -259,8 +237,6 @@ func nextDue(now time.Time, every time.Duration, at []clock) time.Time {
 	return due
 }
 
-// amount reads a parameter as a number, typed as one or as text; 0 when it is
-// neither.
 func amount(m map[string]any, key string) float64 {
 	if s, ok := m[key].(string); ok {
 		f, _ := strconv.ParseFloat(strings.TrimSpace(s), 64)
@@ -269,7 +245,6 @@ func amount(m map[string]any, key string) float64 {
 	return num(m, key, 0)
 }
 
-// text reads a parameter as trimmed text, whatever its template came to.
 func text(m map[string]any, key string) string {
 	switch v := m[key].(type) {
 	case nil:

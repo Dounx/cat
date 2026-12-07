@@ -1,5 +1,3 @@
-// Command cat-plugin-chatgpt-desktop hands events to ChatGPT Desktop on this machine, through
-// the codex CLI it ships with.
 package main
 
 import (
@@ -21,8 +19,6 @@ func main() { cat.Run(New()) }
 
 const installURL = "https://learn.chatgpt.com/docs/app"
 
-// findCodex locates the codex CLI: one on the PATH, or the copy inside the
-// ChatGPT desktop app.
 func findCodex(explicit string) (string, error) {
 	bin, err := harness.FindBin("codex", explicit)
 	if err == nil || explicit != "" {
@@ -50,7 +46,6 @@ type result struct {
 	Usage     map[string]any `json:"usage,omitempty"`
 }
 
-// args builds the command line. The prompt is read from stdin ("-").
 func args(o options, resume, lastMessageFile string) []string {
 	a := []string{"exec"}
 	if resume != "" {
@@ -66,7 +61,6 @@ func args(o options, resume, lastMessageFile string) []string {
 	return append(a, "-")
 }
 
-// parse reads Codex's JSONL event stream.
 func parse(stdout []byte) (res result, failure string) {
 	sc := bufio.NewScanner(bytes.NewReader(stdout))
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
@@ -91,7 +85,6 @@ func parse(stdout []byte) (res result, failure string) {
 		case "thread.started":
 			res.SessionID = ev.ThreadID
 		case "item.completed":
-			// Items of type "error" are warnings (e.g. config notices), not failures.
 			if ev.Item.Type == "agent_message" {
 				res.Text = ev.Item.Text
 			}
@@ -118,7 +111,6 @@ func run(ctx context.Context, o options, prompt, resume string) (result, error) 
 	if resume != "" && res.SessionID == "" {
 		res.SessionID = resume
 	}
-	// The file holds the final message verbatim; prefer it over the stream.
 	if b, err := os.ReadFile(tmp.Name()); err == nil && len(bytes.TrimSpace(b)) > 0 {
 		res.Text = string(b)
 	}
@@ -190,7 +182,6 @@ func New() cat.Plugin {
 				if key != "" && p["new_session"] != true {
 					resume, _ = h.StateGet("session:" + key)
 				}
-				// Codex has no system prompt flag; instructions open the conversation instead.
 				first := prompt
 				if sys := strings.TrimSpace(opts.systemPrompt + "\n\n" + harness.Str(p, "system_prompt")); sys != "" {
 					first = sys + "\n\n" + prompt

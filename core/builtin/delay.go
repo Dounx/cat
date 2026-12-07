@@ -15,14 +15,11 @@ import (
 )
 
 const (
-	// DelayID is the built-in delay plugin and singleton instance ID.
 	DelayID    = "delay"
 	delayState = "timers"
 	delayMax   = 5000
 )
 
-// DelayTick is the maximum interval between checks for due delay timers and
-// retries for rules that were temporarily disabled. Tests shorten it.
 var DelayTick = 2 * time.Second
 
 func delayEntry() Entry {
@@ -272,7 +269,6 @@ func (d *delay) release() {
 		}
 		err := host.Resume(t.RuleID, t.StepID, t.EventID, out)
 		if err != nil && !errors.Is(err, plugin.ErrGone) {
-			// Rule is disabled or temporarily unavailable: keep timer pending.
 			continue
 		}
 		remove = append(remove, t.ID)

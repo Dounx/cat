@@ -1,5 +1,3 @@
-// Command fakebin stands in for docker, node and pnpm in plugins/rsshub tests.
-// The test copies this binary under whichever tool names it wants on PATH.
 package main
 
 import (

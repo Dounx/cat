@@ -18,8 +18,6 @@ const (
 	testCorp  = "wx5823bf96d3bd56c7"
 )
 
-// The vector published in WeCom's callback documentation: a known ciphertext,
-// its signature and the plaintext it must decrypt to.
 func TestOfficialVector(t *testing.T) {
 	c, err := newCodec(testToken, testKey, testCorp)
 	if err != nil {
@@ -77,7 +75,6 @@ func TestCallbackAndReply(t *testing.T) {
 		return map[string][]string{"msg_signature": {c.signature("1700000000", "n1", enc)}, "timestamp": {"1700000000"}, "nonce": {"n1"}}
 	}
 
-	// URL verification: the decrypted echostr is returned verbatim.
 	echo := c.encrypt([]byte("verify-me"), random)
 	qv := query(echo)
 	qv["echostr"] = []string{echo}
@@ -86,7 +83,6 @@ func TestCallbackAndReply(t *testing.T) {
 		t.Fatalf("verification: %+v %v", resp, err)
 	}
 
-	// An encrypted text message becomes an event.
 	msg := `<xml><ToUserName><![CDATA[` + testCorp + `]]></ToUserName><FromUserName><![CDATA[zhangsan]]></FromUserName><CreateTime>1700000000</CreateTime><MsgType><![CDATA[text]]></MsgType><Content><![CDATA[部署一下]]></Content><MsgId>987</MsgId><AgentID>1000002</AgentID></xml>`
 	enc := c.encrypt([]byte(msg), random)
 	body := []byte(`<xml><ToUserName><![CDATA[` + testCorp + `]]></ToUserName><Encrypt><![CDATA[` + enc + `]]></Encrypt><AgentID><![CDATA[1000002]]></AgentID></xml>`)
@@ -99,12 +95,10 @@ func TestCallbackAndReply(t *testing.T) {
 	if ev.Type != "message.created" || ev.Actor.ID != "zhangsan" || ev.Payload["text"] != "部署一下" || ev.Payload["message_id"] != "987" {
 		t.Fatalf("event: %+v %+v", ev, ev.Payload)
 	}
-	// WeCom's retry of the same message is acknowledged but not emitted again.
 	if resp, _ = h.Ingress(post); resp.Status != 200 || len(h.Events) != 0 {
 		t.Fatalf("retry: status %d, %d extra events", resp.Status, len(h.Events))
 	}
 
-	// A forged signature and a tampered body are both refused.
 	bad := query(enc)
 	bad["msg_signature"] = []string{strings.Repeat("0", 40)}
 	if resp, _ = h.Ingress(cat.IngressRequest{Method: "POST", Query: bad, Body: body}); resp.Status != 403 {
@@ -122,7 +116,6 @@ func TestCallbackAndReply(t *testing.T) {
 	if s["touser"] != "zhangsan" || s["agentid"] != float64(1000002) || s["text"].(map[string]any)["content"] != "好的" || s["_token"] != "tok" {
 		t.Fatalf("send: %+v", s)
 	}
-	// Long text is split on UTF-8 boundaries within the byte limit.
 	if _, err := h.Invoke("send", map[string]any{"to_user": "lisi", "text": strings.Repeat("猫", 1500)}, nil); err != nil {
 		t.Fatal(err)
 	}

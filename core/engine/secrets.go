@@ -17,8 +17,6 @@ import (
 	"github.com/dounx/cat/core/store"
 )
 
-// Secrets keeps credential values out of the database. The desktop app backs
-// it with the OS keychain; headless mode with a private file.
 type Secrets interface {
 	Get(key string) (string, bool)
 	Set(key, value string) error
@@ -26,14 +24,10 @@ type Secrets interface {
 }
 
 const (
-	// secretRef is what the database holds in place of a secret value.
-	secretRef = "$secret"
-	// SecretMask is what the API shows in place of a secret value. Sending it
-	// back unchanged keeps the stored secret.
+	secretRef  = "$secret"
 	SecretMask = "••••••••"
 )
 
-// secretFields lists the config fields a plugin marks as format "password".
 func (e *Engine) secretFields(pluginID string) []string {
 	m, ok := e.Plugin(pluginID)
 	if !ok {
@@ -58,7 +52,6 @@ func cloneConfig(rec store.Instance) store.Instance {
 	return rec
 }
 
-// seal moves secret values into the secret store, leaving references behind.
 func (e *Engine) seal(rec store.Instance) (store.Instance, error) {
 	if e.Secrets == nil {
 		return rec, nil
@@ -67,7 +60,7 @@ func (e *Engine) seal(rec store.Instance) (store.Instance, error) {
 	for _, f := range e.secretFields(rec.Plugin) {
 		v, _ := rec.Config[f].(string)
 		switch v {
-		case SecretMask, secretRef: // unchanged
+		case SecretMask, secretRef:
 			if _, ok := e.Secrets.Get(rec.ID + "/" + f); ok {
 				rec.Config[f] = secretRef
 			} else {
@@ -86,7 +79,6 @@ func (e *Engine) seal(rec store.Instance) (store.Instance, error) {
 	return rec, nil
 }
 
-// unseal returns the record with secret references replaced by their values.
 func (e *Engine) unseal(rec store.Instance) store.Instance {
 	if e.Secrets == nil {
 		return rec
@@ -104,7 +96,6 @@ func (e *Engine) unseal(rec store.Instance) store.Instance {
 	return rec
 }
 
-// masked returns the record as the API may show it.
 func (e *Engine) masked(rec store.Instance) store.Instance {
 	rec = cloneConfig(rec)
 	for _, f := range e.secretFields(rec.Plugin) {
@@ -132,8 +123,6 @@ type encryptedSecretsEnvelope struct {
 	Ciphertext string `json:"ciphertext"`
 }
 
-// FileSecrets stores secrets in a JSON file readable only by the owner.
-// When MasterKey is non-empty, the file payload is encrypted using AES-256-GCM.
 type FileSecrets struct {
 	Path      string
 	MasterKey string
@@ -256,9 +245,6 @@ func (f *FileSecrets) saveLocked(m map[string]string) error {
 	return os.Rename(tmp, f.Path)
 }
 
-// Verify checks that the secrets file (if present) can be read with the
-// configured MasterKey. When MasterKey is set and an existing plaintext file
-// is found, it migrates the file to encrypted format immediately.
 func (f *FileSecrets) Verify() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

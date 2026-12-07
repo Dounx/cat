@@ -16,18 +16,16 @@ import (
 	"github.com/dounx/cat/sdk/go/cattest"
 )
 
-// request is what the fake server remembers about a call.
 type request struct {
 	Method, Path, Body string
 	Header             http.Header
 }
 
-// fakeAPI serves bodies by path and records the requests it gets.
 type fakeAPI struct {
 	*httptest.Server
 	mu       sync.Mutex
-	bodies   map[string]string // path -> body
-	status   map[string]int    // path -> status, default 200
+	bodies   map[string]string
+	status   map[string]int
 	requests []request
 }
 
@@ -73,9 +71,6 @@ func (f *fakeAPI) last() request {
 	return f.requests[len(f.requests)-1]
 }
 
-// start starts the plugin and waits for the round it runs on start to have
-// asked for everything it watches. A test that changes the API only after that
-// knows the change is found by its own check, not by that round.
 func start(t *testing.T, srv *fakeAPI, cfg map[string]any, state map[string]string) *cattest.Harness {
 	t.Helper()
 	watched := 0
@@ -111,7 +106,6 @@ func check(t *testing.T, h *cattest.Harness, changed int) {
 	}
 }
 
-// changes renders an event's changes compactly: "type path old new".
 func changes(t *testing.T, payload map[string]any) []string {
 	t.Helper()
 	list, ok := payload["changes"].([]any)
@@ -130,9 +124,8 @@ func TestChange(t *testing.T) {
 	srv := newAPI(t)
 	srv.set("/app", `{"version": "1.0", "size": 9007199254740993, "tags": ["a"], "beta": true}`)
 	h := start(t, srv, map[string]any{"apis": "# watched\n" + srv.URL + "/app?key=secret\n"}, nil)
-	check(t, h, 0) // the first look only sets the baseline
+	check(t, h, 0)
 
-	// Key order and whitespace are not changes.
 	srv.set("/app", `{"beta":true,"tags":["a"],"size":9007199254740993,"version":"1.0"}`)
 	check(t, h, 0)
 
@@ -146,8 +139,6 @@ func TestChange(t *testing.T) {
 	want := []string{
 		`removed beta true null`,
 		`added notes null "hi"`,
-		// The test host reads numbers as float64 and rounds this one; the
-		// text below, made by the plugin, has the exact digits.
 		`changed size 9007199254740992 9007199254740994`,
 		`changed version "1.0" "1.1"`,
 	}
@@ -162,12 +153,10 @@ func TestChange(t *testing.T) {
 	if v := p["value"].(map[string]any); v["version"] != "1.1" || p["previous"].(map[string]any)["version"] != "1.0" {
 		t.Fatalf("value: %v previous: %v", p["value"], p["previous"])
 	}
-	// The query string may hold a key: it stays out of what people are shown.
 	if ev.Conversation == nil || ev.Conversation.ID != srv.URL+"/app?key=secret" || ev.Conversation.Name != name {
 		t.Fatalf("conversation: %+v", ev.Conversation)
 	}
 
-	// Unchanged: the server answers 304 and nothing is emitted again.
 	check(t, h, 0)
 	if srv.last().Header.Get("If-None-Match") == "" {
 		t.Fatal("expected a conditional request")
@@ -182,7 +171,7 @@ func TestPath(t *testing.T) {
 	srv.set("/list", body(5, "10:00"))
 	h := start(t, srv, map[string]any{"apis": srv.URL + "/list   data.items[0].price"}, nil)
 	check(t, h, 0)
-	srv.set("/list", body(5, "10:01")) // outside the path
+	srv.set("/list", body(5, "10:01"))
 	check(t, h, 0)
 	srv.set("/list", body(6, "10:02"))
 	check(t, h, 1)
@@ -197,7 +186,6 @@ func TestPath(t *testing.T) {
 		t.Fatalf("text: %q", ev.Payload["text"])
 	}
 
-	// A response that lost the field is an error, not a change.
 	srv.set("/list", `{"error": "rate limited"}`)
 	out, err := h.Invoke("check", map[string]any{"api": srv.URL + "/list"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "返回里没有字段 data.items[0].price") || out != nil && out["changed"] == float64(1) {
@@ -224,7 +212,6 @@ func TestIgnore(t *testing.T) {
 		t.Fatalf("changes: %q", got)
 	}
 
-	// Changing the ignored fields starts over instead of reporting a change.
 	key := stateKey(srv.URL + "/s")
 	h2 := start(t, srv, map[string]any{"apis": srv.URL + "/s"}, map[string]string{key: h.State(key)})
 	check(t, h2, 0)
@@ -259,7 +246,6 @@ func TestRequest(t *testing.T) {
 		t.Fatalf("GET request: %+v", plain)
 	}
 
-	// A body that is not JSON is compared as text.
 	srv.set("/q", `{"total": 2}`)
 	srv.set("/plain", "v2\n")
 	check(t, h, 2)
@@ -292,12 +278,10 @@ func TestErrors(t *testing.T) {
 	srv.set("/ok", `{"a": 1}`)
 	srv.set("/down", `{"a": 1}`)
 	h := start(t, srv, map[string]any{"apis": srv.URL + "/ok\n" + srv.URL + "/down\n" + srv.URL + "/missing"}, nil)
-	// Some work, one doesn't: reported, but not a failure of the action.
 	out, err := h.Invoke("check", nil, nil)
 	if err != nil || out["failed"] != float64(1) || !strings.Contains(fmt.Sprint(out["errors"]), "/missing：HTTP 404") {
 		t.Fatalf("out=%v err=%v", out, err)
 	}
-	// An error response is not a change, and neither is the recovery.
 	srv.mu.Lock()
 	srv.bodies["/down"], srv.status["/down"] = `{"error": "oops"}`, 500
 	srv.mu.Unlock()
@@ -314,7 +298,6 @@ func TestErrors(t *testing.T) {
 	if _, err := h.Invoke("check", map[string]any{"api": "https://example.com/nope"}, nil); err == nil {
 		t.Fatal("expected an error for an unknown API")
 	}
-	// A path can't be applied to a body that isn't JSON.
 	srv.set("/plain", "hello")
 	h2 := start(t, srv, map[string]any{"apis": srv.URL + "/plain data"}, nil)
 	if _, err := h2.Invoke("check", nil, nil); err == nil || !strings.Contains(err.Error(), "不是 JSON") {
@@ -322,8 +305,6 @@ func TestErrors(t *testing.T) {
 	}
 }
 
-// Rules say which APIs to watch in their trigger nodes: the instance's own
-// settings may be empty, and each event names the triggers that asked.
 func TestAPIsFromRules(t *testing.T) {
 	srv := newAPI(t)
 	srv.set("/v", `{"version":"1.0"}`)
@@ -333,7 +314,6 @@ func TestAPIsFromRules(t *testing.T) {
 		return len(srv.requests)
 	}
 	h := cattest.New(t, New(), cattest.Options{})
-	// Cat hands the triggers over before the instance starts.
 	errs, err := h.SetTriggers(
 		cat.Trigger{ID: "t1", Params: map[string]any{"apis": srv.URL + "/v version"}},
 		cat.Trigger{ID: "t2", Params: map[string]any{"apis": "GET " + srv.URL + "/v   version"}},
@@ -356,7 +336,6 @@ func TestAPIsFromRules(t *testing.T) {
 	if ev := h.NextEvent(); ev.Type != "api.changed" || strings.Join(ev.Triggers, ",") != "t1,t2" {
 		t.Fatalf("event: %+v", ev)
 	}
-	// With no rule asking there is nothing to watch, which is not a failure.
 	if _, err := h.SetTriggers(); err != nil {
 		t.Fatal(err)
 	}
@@ -391,10 +370,8 @@ func TestDiffArrays(t *testing.T) {
 		return v
 	}
 	for _, c := range []struct{ old, cur, want string }{
-		// A new item at the front is one addition, not a change to every item.
 		{`[{"id":1},{"id":2}]`, `[{"id":3},{"id":1},{"id":2}]`, `added list[0]  {"id":3}`},
 		{`[1,2,3,4]`, `[1,4]`, `removed list[1] 2 ;removed list[2] 3 `},
-		// Same length: items are compared field by field.
 		{`[{"id":1,"n":1},{"id":2}]`, `[{"id":1,"n":2},{"id":2}]`, `changed list[0].n 1 2`},
 		{`[1,2,2,3]`, `[2,9,2,8,7]`, `removed list[0] 1 ;removed list[3] 3 ;added list[1]  9;added list[3]  8;added list[4]  7`},
 		{`[1,2]`, `{"a":1}`, `changed list [1,2] {"a":1}`},
@@ -435,8 +412,6 @@ func TestDescribe(t *testing.T) {
 	}
 }
 
-// A rule says beside its APIs how to ask them; the instance needs no settings
-// for it. The same API asked differently is watched apart.
 func TestSettingsFromRules(t *testing.T) {
 	srv := newAPI(t)
 	srv.set("/q", `{"total": 1, "at": 1}`)
@@ -482,7 +457,6 @@ func TestSettingsFromRules(t *testing.T) {
 	if plain != 2 || auth != 2 {
 		t.Fatalf("plain=%d auth=%d", plain, auth)
 	}
-	// Only the rule that does not ignore "at" hears of it changing.
 	srv.set("/q", `{"total": 1, "at": 2}`)
 	check(t, h, 1)
 	if ev := h.NextEvent(); strings.Join(ev.Triggers, ",") != "t-plain" {

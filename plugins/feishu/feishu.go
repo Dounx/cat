@@ -23,7 +23,6 @@ import (
 	cat "github.com/dounx/cat/sdk/go"
 )
 
-// The open platform's address for each edition.
 var bases = map[string]string{"feishu": lark.FeishuBaseUrl, "lark": lark.LarkBaseUrl}
 
 func str(m map[string]any, key string) string {
@@ -31,8 +30,6 @@ func str(m map[string]any, key string) string {
 	return strings.TrimSpace(s)
 }
 
-// quiet keeps the SDK's own log out of the way: only what went wrong is
-// passed on, to Cat's log.
 type quiet struct{ h *cat.Host }
 
 func (quiet) Debug(context.Context, ...interface{}) {}
@@ -51,16 +48,12 @@ func (q quiet) Error(_ context.Context, args ...interface{}) {
 type bot struct {
 	appID, secret, base string
 	client              *lark.Client
-	// out sends: it splits long text, turns Markdown into a rich-text post
-	// and tries again on a blip.
-	out types.Channel
-	// openID and name are the bot's own, to tell when it is mentioned and to
-	// leave its own messages alone.
-	openID, name string
+	out                 types.Channel
+	openID, name        string
 
 	mu              sync.Mutex
-	chats           map[string]string // chat id → name, "" when it cannot be read
-	typingReactions map[string]string // trigger message_id → reaction_id
+	chats           map[string]string
+	typingReactions map[string]string
 }
 
 func newBot(cfg map[string]any, h *cat.Host) (*bot, error) {
@@ -78,7 +71,7 @@ func newBot(cfg map[string]any, h *cat.Host) (*bot, error) {
 		domain = "feishu"
 	}
 	b.base = bases[domain]
-	if b.base == "" { // an address of one's own: a proxy, or a test
+	if b.base == "" {
 		b.base = strings.TrimRight(domain, "/")
 	}
 	b.client = lark.NewClient(b.appID, b.secret, lark.WithOpenBaseUrl(b.base), lark.WithLogger(quiet{h}),
@@ -87,7 +80,6 @@ func newBot(cfg map[string]any, h *cat.Host) (*bot, error) {
 	return b, nil
 }
 
-// identify asks who the bot is, which also checks the credentials.
 func (b *bot) identify(ctx context.Context) error {
 	resp, err := b.client.Get(ctx, "/open-apis/bot/v3/info", nil, larkcore.AccessTokenTypeTenant)
 	if err != nil {
@@ -111,8 +103,6 @@ func (b *bot) identify(ctx context.Context) error {
 	return nil
 }
 
-// chatName gives what a chat is called, asked once. Without the permission to
-// read it the name stays empty, and the chat goes by its id.
 func (b *bot) chatName(ctx context.Context, chatID string) string {
 	b.mu.Lock()
 	name, known := b.chats[chatID]
@@ -132,15 +122,11 @@ func (b *bot) chatName(ctx context.Context, chatID string) string {
 	return name
 }
 
-// convert turns a received message into an event. ok is false for the bot's
-// own messages.
 func (b *bot) convert(ctx context.Context, h *cat.Host, in *larkim.P2MessageReceiveV1) (cat.Event, bool) {
 	m := normalize.ParseMessage(in)
 	if m == nil || (b.openID != "" && m.UserID == b.openID) {
 		return cat.Event{}, false
 	}
-	// A mention stands in the text as a key (@_user_1): the bot's own is
-	// taken out, the others are put back by name.
 	body, mentioned := m.Content, m.ChatType == "p2p"
 	var names []string
 	for _, at := range m.Mentions {
@@ -214,7 +200,6 @@ func (b *bot) convert(ctx context.Context, h *cat.Host, in *larkim.P2MessageRece
 	return ev, true
 }
 
-// listen keeps the long connection up and emits what comes over it.
 func (b *bot) listen(ctx context.Context, h *cat.Host) {
 	handler := dispatcher.NewEventDispatcher("", "").OnP2MessageReceiveV1(func(ctx context.Context, in *larkim.P2MessageReceiveV1) error {
 		if ev, ok := b.convert(ctx, h, in); ok {
@@ -301,7 +286,6 @@ func (b *bot) sendWithFiles(ctx context.Context, to, body string, files []string
 	return map[string]any{"message_id": lastID, "message_ids": ids, "chat_id": to}, nil
 }
 
-// send posts a message to a chat or a user, as a reply when replyTo is set.
 func (b *bot) send(ctx context.Context, to, body, replyTo string, markdown bool) (any, error) {
 	if strings.TrimSpace(body) == "" {
 		return nil, errors.New("消息内容为空")
@@ -406,13 +390,11 @@ func (b *bot) clearTyping(ctx context.Context, msgID string) {
 	_, _ = b.client.Im.V1.MessageReaction.Delete(ctx, req)
 }
 
-// markdown reads the "markdown" parameter, on unless switched off.
 func markdown(p map[string]any) bool {
 	on, set := p["markdown"].(bool)
 	return !set || on
 }
 
-// New builds the plugin.
 func New() cat.Plugin {
 	var b *bot
 	return cat.Plugin{

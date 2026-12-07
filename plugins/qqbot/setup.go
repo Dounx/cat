@@ -17,11 +17,6 @@ import (
 	cat "github.com/dounx/cat/sdk/go"
 )
 
-// Scan-to-bind, as Tencent's own openclaw-qqbot CLI does it: ask q.qq.com for
-// a bind task, show its page as a QR code, and poll until the user has
-// scanned it with QQ and picked (or created) a bot. The bot's secret comes
-// back encrypted with a key only we hold. These endpoints are not part of
-// the documented bot API.
 var (
 	bindBase      = "https://q.qq.com"
 	bindPollEvery = 2 * time.Second
@@ -61,8 +56,6 @@ func bindCall(ctx context.Context, path string, in map[string]string, out any) e
 	return nil
 }
 
-// openSecret decrypts what poll_bind_result returns: base64 of a 12-byte IV,
-// the AES-256-GCM ciphertext and its tag.
 func openSecret(sealed string, key []byte) (string, error) {
 	data, err := base64.StdEncoding.DecodeString(sealed)
 	if err != nil {
@@ -83,7 +76,6 @@ func openSecret(sealed string, key []byte) (string, error) {
 	return string(plain), err
 }
 
-// scan shows QR codes until one is scanned, and returns the bot's credentials.
 func scan(ctx context.Context, s *cat.Setup) (appID, secret string, err error) {
 	for {
 		key := make([]byte, 32)
@@ -119,7 +111,7 @@ func scan(ctx context.Context, s *cat.Setup) (appID, secret string, err error) {
 				if ctx.Err() != nil {
 					return "", "", ctx.Err()
 				}
-				continue // a blip: keep waiting on the same code
+				continue
 			}
 			switch res.Status {
 			case bindDone:
@@ -135,9 +127,6 @@ func scan(ctx context.Context, s *cat.Setup) (appID, secret string, err error) {
 	}
 }
 
-// setup gets the bot's credentials, by scanning a QR code or typed in by
-// hand, and checks them against the open platform before the instance is
-// saved.
 func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	cfg := map[string]any{}
 	for k, v := range s.Existing {
@@ -185,7 +174,6 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	}
 }
 
-// manual asks for the credentials until a pair works.
 func manual(ctx context.Context, s *cat.Setup, cfg map[string]any) (map[string]any, error) {
 	problem := ""
 	for {
@@ -220,9 +208,6 @@ func manual(ctx context.Context, s *cat.Setup, cfg map[string]any) (map[string]a
 	}
 }
 
-// verify checks cfg's credentials and says who they belong to. It stays off
-// the gateway: the instance logs in there right after the wizard, and QQ
-// refuses two logins in quick succession.
 func verify(ctx context.Context, s *cat.Setup, cfg map[string]any) error {
 	b := newBot(cfg)
 	if err := b.check(ctx); err != nil {

@@ -1,8 +1,4 @@
 <script setup lang="ts">
-// The canvas a rule's graph is drawn and wired on. Nodes can be dragged about,
-// a wire is pulled from a node's output port onto another node, and the view
-// pans and zooms. The canvas owns only the view; every change to the graph is
-// reported to the parent, which holds it.
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, type Component } from 'vue'
 import { Maximize, Minus, Plus } from 'lucide-vue-next'
 import { ELSE, NODE_H as H, NODE_W as W, edgeKey } from '../graph'
@@ -17,14 +13,10 @@ export interface CanvasNode {
   label: string
   title: string
   sub?: string
-  // the ways out of a condition, top to bottom; any other node has just one
   outs?: { branch: string; label?: string }[]
   bad?: boolean
-  // how the node fared in a run
   state?: 'ok' | 'bad' | 'dry'
-  // short pill shown on the node corner, e.g. "仅演练"
   badge?: string
-  // set back, as a node a run did not come to
   dim?: boolean
 }
 export interface Point {
@@ -35,17 +27,15 @@ export interface Point {
 const props = defineProps<{
   nodes: CanvasNode[]
   edges: GraphEdge[]
-  selected: string | null // a node id or an edge key
-  padRight?: number // width covered by a panel, kept clear when fitting
-  lit?: Set<string> // the keys of the wires a run went along
-  readonly?: boolean // only to look at: nodes can be picked, nothing changed
+  selected: string | null
+  padRight?: number
+  lit?: Set<string>
+  readonly?: boolean
 }>()
 const emit = defineEmits<{
   select: [id: string | null]
   move: [id: string, x: number, y: number]
   connect: [from: string, branch: string, to: string]
-  // a wire let go over empty canvas, or an output port clicked: offer what to
-  // add there; `at` is where the new node's top left corner would go
   spawn: [from: string, branch: string, at: Point, e: PointerEvent]
   menu: [target: { node?: string; edge?: string } | null, at: Point, e: MouseEvent]
 }>()
@@ -55,8 +45,6 @@ const view = reactive({ x: 0, y: 0, k: 1 })
 const MIN = 0.3
 const MAX = 2
 
-// Output ports sit on a node's right edge; a condition has one for each
-// outcome, and grows taller to fit more than a few.
 const outsOf = (n: CanvasNode) => (n.outs?.length ? n.outs : [{ branch: '' }])
 const heightOf = (n: CanvasNode) => Math.max(H, outsOf(n).length * 20 + 16)
 function ports(n: CanvasNode): { branch: string; y: number; label?: string }[] {
@@ -70,8 +58,6 @@ function curve(a: Point, b: Point): string {
   const bend = Math.max(36, Math.abs(b.x - a.x) / 2)
   return `M ${a.x} ${a.y} C ${a.x + bend} ${a.y}, ${b.x - bend} ${b.y}, ${b.x} ${b.y}`
 }
-// A wire to a node that is not to the right, as one that loops back is, goes
-// round underneath (at `under`) rather than across what lies between.
 function around(a: Point, b: Point, under: number): string {
   const r = 44
   return (
@@ -92,13 +78,11 @@ const wires = computed(() =>
   }),
 )
 
-// client → graph coordinates
 function point(e: { clientX: number; clientY: number }): Point {
   const r = root.value!.getBoundingClientRect()
   return { x: (e.clientX - r.left - view.x) / view.k, y: (e.clientY - r.top - view.y) / view.k }
 }
 
-// ---- pointer: drag a node, pull a wire, or pan ----
 const pulling = ref<null | { from: string; branch: string; a: Point; b: Point }>(null)
 const dragging = ref('')
 const busy = ref(false)
@@ -163,7 +147,6 @@ function downPort(e: PointerEvent, n: CanvasNode, port: { branch: string; y: num
     },
     up(ev, wasMoved) {
       pulling.value = null
-      // a plain click on the port asks for a next node just to its right
       if (!wasMoved) return emit('spawn', n.id, port.branch, { x: n.x + W + 88, y: n.y + port.y - H / 2 }, ev)
       const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-node]')
       const to = over?.dataset.node
@@ -187,14 +170,12 @@ function downBlank(e: PointerEvent) {
   })
 }
 
-// ---- view ----
 function zoomAt(k: number, cx: number, cy: number) {
   k = Math.min(MAX, Math.max(MIN, k))
   view.x = cx - ((cx - view.x) / view.k) * k
   view.y = cy - ((cy - view.y) / view.k) * k
   view.k = k
 }
-// The wheel pans; with Ctrl or ⌘ (which is also how a pinch arrives) it zooms.
 function onWheel(e: WheelEvent) {
   const r = root.value!.getBoundingClientRect()
   if (e.ctrlKey || e.metaKey) zoomAt(view.k * Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top)
@@ -207,7 +188,6 @@ function zoom(factor: number) {
   const el = root.value!
   zoomAt(view.k * factor, (el.clientWidth - (props.padRight || 0)) / 2, el.clientHeight / 2)
 }
-// Bring the whole graph into view, never enlarged past its natural size.
 function fit() {
   const el = root.value
   if (!el || !props.nodes.length) return
@@ -223,7 +203,6 @@ function fit() {
   view.x = (w - (x1 - x0) * k) / 2 - x0 * k
   view.y = (h - (y1 - y0) * k) / 2 - y0 * k
 }
-// The middle of what is on screen, in graph coordinates.
 function center(): Point {
   const el = root.value!
   return {
@@ -231,7 +210,6 @@ function center(): Point {
     y: (el.clientHeight / 2 - view.y) / view.k,
   }
 }
-// Slide the view so the picked node is not left under the panel or off screen.
 watch(
   () => [props.selected, props.padRight],
   () => {
@@ -399,7 +377,6 @@ defineExpose({ fit, zoom, center })
   stroke: var(--color-accent);
   stroke-width: 2;
 }
-/* the way a run went: its wires stand out, the rest step back */
 .wire.lit .line {
   stroke: var(--color-accent);
   stroke-width: 2;
@@ -544,7 +521,6 @@ defineExpose({ fit, zoom, center })
   transform: translateY(-50%);
   pointer-events: none;
 }
-/* A condition with named choices keeps its right side for their names. */
 .node.named {
   padding-right: 76px;
 }

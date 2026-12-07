@@ -19,24 +19,16 @@ import (
 	"github.com/dounx/cat/plugins/internal/sidecar"
 )
 
-// commit is the RSSHub revision both managed ways run: the Docker image is
-// tagged with it, and the "rsshub" dependency in plugin.json is its source.
 const commit = "bbc351a29d44f58aa66cfaf4eec5a6af61205ffb"
 
-// dockerImage is RSSHub's official image for that revision. It has no browser
-// bundled, so the few routes that need one do not work.
 const dockerImage = "diygod/rsshub:" + commit
 
-// containerPort is where RSSHub listens inside the container.
 const containerPort = 1200
 
-// builtMarker is written into the source directory once it has been built.
 const builtMarker = ".cat-built"
 
 func baseURL(port int) string { return "http://127.0.0.1:" + strconv.Itoa(port) }
 
-// portFree reports whether nothing listens on the loopback port yet. Checking
-// first keeps us from mistaking somebody else's server for our RSSHub.
 func portFree(port int) error {
 	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
 	if err != nil {
@@ -45,8 +37,6 @@ func portFree(port int) error {
 	return l.Close()
 }
 
-// startDocker runs RSSHub in a container. Its port is published on loopback
-// only; the access key is required even there.
 func startDocker(dataDir string, port int, key string) (*sidecar.Process, error) {
 	if err := portFree(port); err != nil {
 		return nil, err
@@ -59,8 +49,6 @@ func startDocker(dataDir string, port int, key string) (*sidecar.Process, error)
 	return p, nil
 }
 
-// startLocal runs the RSSHub built in dir with the machine's Node.js,
-// listening on loopback only.
 func startLocal(dir string, port int, key string) (*sidecar.Process, error) {
 	if _, err := os.Stat(filepath.Join(dir, builtMarker)); err != nil {
 		return nil, errors.New("RSSHub 还没有构建好，请重新运行接入向导")
@@ -77,7 +65,7 @@ func startLocal(dir string, port int, key string) (*sidecar.Process, error) {
 	cmd.Env = append(os.Environ(),
 		"NODE_ENV=production", "NODE_OPTIONS=--max-http-header-size=32768",
 		"PORT="+strconv.Itoa(port), "LISTEN_INADDR_ANY=0", "ACCESS_KEY="+key,
-		"NO_LOGFILES=1", // its console is already in Cat's log
+		"NO_LOGFILES=1",
 	)
 	p, err := sidecar.Start(cmd)
 	if err != nil {
@@ -90,7 +78,6 @@ var reANSI = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
 
 func plain(line string) string { return strings.TrimSpace(reANSI.ReplaceAllString(line, "")) }
 
-// awaitReady watches a starting RSSHub until it answers on its port.
 func awaitReady(ctx context.Context, p *sidecar.Process, port int, key string, onLine func(string)) error {
 	check := baseURL(port) + "/healthz?key=" + url.QueryEscape(key)
 	client := &http.Client{Timeout: 3 * time.Second}
@@ -129,8 +116,6 @@ func awaitReady(ctx context.Context, p *sidecar.Process, port int, key string, o
 	}
 }
 
-// toolchain is what building RSSHub from source needs, as its package.json
-// asks for it.
 type toolchain struct {
 	Engines struct {
 		Node string `json:"node"`
@@ -138,8 +123,6 @@ type toolchain struct {
 	PackageManager string `json:"packageManager"`
 }
 
-// nodeSatisfies checks a Node.js version ("v24.15.0") against the simple
-// ranges RSSHub uses ("^24.15.0 || ^26.13.0"). A range it cannot read passes.
 func nodeSatisfies(version, ranges string) bool {
 	triple := func(s string) (v [3]int, ok bool) {
 		parts := strings.SplitN(strings.TrimLeft(strings.TrimSpace(s), "v^>=~"), ".", 3)
@@ -170,8 +153,6 @@ func nodeSatisfies(version, ranges string) bool {
 	return false
 }
 
-// pnpmCommand finds pnpm, or falls back to fetching the version RSSHub pins
-// through npx.
 func pnpmCommand(tc toolchain) ([]string, error) {
 	if path, err := exec.LookPath("pnpm"); err == nil {
 		return []string{path}, nil
@@ -187,10 +168,6 @@ func pnpmCommand(tc toolchain) ([]string, error) {
 	return []string{npx, "--yes", pkg}, nil
 }
 
-// buildLocal installs RSSHub's packages and builds it inside dir, the source
-// tree Cat downloaded. That takes a few minutes and is done once per release:
-// the directory is shared by every instance of the plugin, and RSSHub keeps
-// nothing in it at run time.
 func buildLocal(ctx context.Context, dir string, progress func(stage, line string)) error {
 	if _, err := os.Stat(filepath.Join(dir, builtMarker)); err == nil {
 		return nil
@@ -222,7 +199,6 @@ func buildLocal(ctx context.Context, dir string, progress func(stage, line strin
 		progress(st.stage, "")
 		cmd := exec.Command(pnpm[0], append(pnpm[1:], st.args...)...)
 		cmd.Dir = dir
-		// No prompts, and no browser downloads: they are large and optional.
 		cmd.Env = append(os.Environ(), "CI=1", "PUPPETEER_SKIP_DOWNLOAD=1", "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1")
 		p, err := sidecar.Start(cmd)
 		if err != nil {

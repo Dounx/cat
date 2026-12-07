@@ -1,5 +1,3 @@
-// Package logfile keeps the hub's log on disk: one file that is appended to,
-// and set aside under a numbered name once it grows past a size limit.
 package logfile
 
 import (
@@ -14,9 +12,6 @@ const (
 	defaultKeep    = 3
 )
 
-// Writer appends to the file at Path. When a write would take the file past
-// MaxSize it is renamed to Path.1 (the previous Path.1 to Path.2, and so on)
-// and a new file is started; Keep is how many of the old files stay.
 type Writer struct {
 	Path    string
 	MaxSize int64
@@ -27,7 +22,6 @@ type Writer struct {
 	size int64
 }
 
-// Open creates the file and its directory as needed and appends to it.
 func Open(path string) (*Writer, error) {
 	w := &Writer{Path: path, MaxSize: defaultMaxSize, Keep: defaultKeep}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -57,8 +51,6 @@ func (w *Writer) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.f == nil {
-		// A rotation failed half way; try again rather than lose the log
-		// for the rest of the run.
 		if err := w.open(); err != nil {
 			return 0, err
 		}
@@ -74,7 +66,6 @@ func (w *Writer) Write(p []byte) (int, error) {
 }
 
 func (w *Writer) rotate() error {
-	// Closed first: Windows does not rename a file that is open.
 	w.f.Close()
 	w.f = nil
 	if w.Keep <= 0 {

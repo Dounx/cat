@@ -1,5 +1,3 @@
-// Command fakecli stands in for harness CLIs (claude, codex, dsh) in plugin
-// tests so they run on every OS without shell scripts or real accounts.
 package main
 
 import (

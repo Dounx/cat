@@ -1,5 +1,3 @@
-// Package builtin holds the capabilities that ship inside the engine. They
-// implement the same plugin interfaces external plugins are adapted to.
 package builtin
 
 import (
@@ -7,28 +5,20 @@ import (
 	"github.com/dounx/cat/core/plugin"
 )
 
-// Entry pairs a manifest with the factory that builds its instances.
 type Entry struct {
 	Manifest plugin.Manifest
 	Factory  plugin.Factory
 }
 
-// All returns every built-in plugin.
 func All() []Entry {
 	return []Entry{webhookEntry(), websocketEntry(), httpEntry(), shellEntry(), collectEntry(), cooldownEntry(), stateEntry(), delayEntry(), approvalEntry(), notifyEntry(), selfEntry()}
 }
 
 const (
-	// SelfID is the plugin, and the one instance, that stands for the hub
-	// itself as a source of events.
-	SelfID = event.SelfSource
-	// RunFailed is the event the hub emits when a run of a rule ends in an
-	// error.
+	SelfID    = event.SelfSource
 	RunFailed = "run.failed"
 )
 
-// selfEntry is the hub as a source: it does nothing of its own, the engine
-// emits its events.
 func selfEntry() Entry {
 	return Entry{
 		Manifest: plugin.Manifest{

@@ -71,7 +71,6 @@ func TestFileSecretsEncryptedRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected envelope: %+v", env)
 	}
 
-	// Re-open with a fresh FileSecrets instance using the same key.
 	fs2 := &engine.FileSecrets{Path: p, MasterKey: "my-master-passphrase"}
 	if err := fs2.Verify(); err != nil {
 		t.Fatalf("verify encrypted file: %v", err)
@@ -104,7 +103,6 @@ func TestFileSecretsWrongAndMissingKeyRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Missing key must error on Verify and Set/Delete without overwriting file.
 	noKey := &engine.FileSecrets{Path: p}
 	if err := noKey.Verify(); err == nil || !strings.Contains(err.Error(), "CAT_MASTER_KEY") {
 		t.Fatalf("expected CAT_MASTER_KEY error on Verify, got %v", err)
@@ -119,7 +117,6 @@ func TestFileSecretsWrongAndMissingKeyRejected(t *testing.T) {
 		t.Fatal("Get with missing key should not succeed")
 	}
 
-	// Wrong key must error on Verify and Set/Delete without overwriting file.
 	wrongKey := &engine.FileSecrets{Path: p, MasterKey: "wrong-key"}
 	if err := wrongKey.Verify(); err == nil {
 		t.Fatal("expected Verify with wrong key to fail")
@@ -131,7 +128,6 @@ func TestFileSecretsWrongAndMissingKeyRejected(t *testing.T) {
 		t.Fatal("Get with wrong key should not succeed")
 	}
 
-	// Original encrypted file must remain intact and decryptable.
 	afterBytes, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
@@ -153,11 +149,9 @@ func TestFileSecretsPlaintextToEncryptedMigration(t *testing.T) {
 		}
 
 		enc := &engine.FileSecrets{Path: p, MasterKey: "new-master-key"}
-		// Reading existing plaintext works seamlessly.
 		if v, ok := enc.Get("old/key"); !ok || v != "legacy-secret" {
 			t.Fatalf("read legacy plaintext = %q, %v", v, ok)
 		}
-		// Writing another key encrypts the whole file, preserving the old key.
 		if err := enc.Set("new/key", "fresh-secret"); err != nil {
 			t.Fatalf("set after migration: %v", err)
 		}

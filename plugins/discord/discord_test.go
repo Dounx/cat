@@ -1,5 +1,3 @@
-// Integration test: runs the real plugin (through bun) under the real plugin
-// host, against a fake Discord REST API and Gateway.
 package discord_test
 
 import (
@@ -29,7 +27,7 @@ type fakeDiscord struct {
 	mu       sync.Mutex
 	posts    []map[string]any
 	typing   int
-	handshak []map[string]any // identify / resume payloads, in order
+	handshak []map[string]any
 	conn     *websocket.Conn
 	ready    chan struct{}
 }
@@ -166,7 +164,6 @@ func start(t *testing.T) (*engine.Engine, *pluginhost.Host) {
 	if _, err := os.Stat("node_modules"); err != nil {
 		t.Skip("run `bun install` in plugins/discord first")
 	}
-	// Install a copy of the manifest that runs the TypeScript source directly.
 	raw, err := os.ReadFile("plugin.json")
 	if err != nil {
 		t.Fatal(err)
@@ -212,7 +209,6 @@ func TestDiscord(t *testing.T) {
 		t.Fatalf("identify: %+v", identify)
 	}
 
-	// Our own messages are ignored; a guild message mentioning the bot is an event.
 	f.push(t, 2, "MESSAGE_CREATE", map[string]any{"id": "own", "channel_id": "C1", "content": "me", "author": map[string]any{"id": "900", "username": "catbot", "bot": true}})
 	f.push(t, 3, "MESSAGE_CREATE", map[string]any{
 		"id": "M7", "channel_id": "C1", "guild_id": "G1", "content": "<@900> ship it", "timestamp": "2026-01-02T03:04:05Z",
@@ -232,7 +228,6 @@ func TestDiscord(t *testing.T) {
 		t.Fatalf("payload: %+v", ev.Payload)
 	}
 
-	// reply goes to the same channel, quoting the message; long text is split.
 	out, err := e.Invoke(context.Background(), inst.ID, "reply", map[string]any{"text": "shipping"}, plugin.InvokeContext{Event: &ev})
 	if err != nil || out["message_id"] != "m1" {
 		t.Fatalf("reply: %v %v", out, err)
@@ -259,7 +254,6 @@ func TestDiscord(t *testing.T) {
 		t.Fatal("reply without a triggering message should fail")
 	}
 
-	// Attachment download to blobs_dir + multipart upload back via files param.
 	f.push(t, 4, "MESSAGE_CREATE", map[string]any{
 		"id": "M8", "channel_id": "C1", "content": "", "timestamp": "2026-01-02T03:05:00Z",
 		"author":      map[string]any{"id": "U1", "username": "ann"},
@@ -289,7 +283,6 @@ func TestDiscord(t *testing.T) {
 		t.Fatalf("multipart upload post = %#v", uploadPost)
 	}
 
-	// Edit existing message in place via edit_message_id.
 	if out, err := e.Invoke(context.Background(), inst.ID, "reply", map[string]any{"text": "final answer", "edit_message_id": "m1"}, plugin.InvokeContext{Event: &ev}); err != nil || out["message_id"] != "m1" {
 		t.Fatalf("edit reply: %v %v", out, err)
 	}
@@ -300,7 +293,6 @@ func TestDiscord(t *testing.T) {
 		t.Fatalf("edit post = %#v", editPost)
 	}
 
-	// Dropping the socket makes the plugin reconnect and resume its session.
 	f.mu.Lock()
 	c := f.conn
 	f.mu.Unlock()
@@ -332,8 +324,6 @@ func TestDiscordBadToken(t *testing.T) {
 func TestDiscordSetup(t *testing.T) {
 	f := newFake(t)
 	e, ph := start(t)
-	// The wizard validates against the API base carried in the existing config,
-	// so seed an instance pointing at the fake.
 	seed, _ := e.SaveInstance(store.Instance{Plugin: "discord", Name: "d", Enabled: false, Config: map[string]any{"api_base": f.URL}})
 	view, err := ph.StartSetup("discord", seed.ID, "")
 	if err != nil {

@@ -1,6 +1,3 @@
-// Command cat-plugin-jev puts questions to Jev, TypeSafe's System One model:
-// state and a typed question in, a decision with probabilities out. It writes
-// no text, so all it offers is "judge", which a rule's condition node asks.
 package main
 
 import (
@@ -23,17 +20,14 @@ func main() { cat.Run(New()) }
 const (
 	defaultBase  = "https://api.typesafe.ai"
 	defaultModel = "jev-latest"
-	// maxChoices is how many options one Choice question takes.
-	maxChoices = 255
-	// the one question each request asks
-	questionID = "q"
+	maxChoices   = 255
+	questionID   = "q"
 )
 
 type client struct {
 	base, key, model string
 	http             *http.Client
-	// how long to wait before asking again when told to back off
-	backoff time.Duration
+	backoff          time.Duration
 }
 
 type answer struct {
@@ -44,7 +38,6 @@ type answer struct {
 	Probabilities map[string]float64 `json:"probabilities"`
 }
 
-// ask sends one question about the state and returns its answer.
 func (c *client) ask(ctx context.Context, state any, question map[string]any) (answer, string, error) {
 	body, err := json.Marshal(map[string]any{
 		"model": c.model, "state": state, "questions": map[string]any{questionID: question},
@@ -54,7 +47,6 @@ func (c *client) ask(ctx context.Context, state any, question map[string]any) (a
 	}
 	var status int
 	var raw []byte
-	// 429 and 529 mean "later": ask again a few times, a little slower each time.
 	for try := 0; ; try++ {
 		req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.base, "/")+"/v1/systemone", bytes.NewReader(body))
 		if err != nil {
@@ -80,7 +72,6 @@ func (c *client) ask(ctx context.Context, state any, question map[string]any) (a
 	}
 	if status != 200 {
 		msg := strings.TrimSpace(string(raw))
-		// Errors come as {"error": {"message": …}}: say the message, not the JSON.
 		var e struct {
 			Error struct {
 				Message string `json:"message"`
@@ -114,8 +105,6 @@ func (c *client) ask(ctx context.Context, state any, question map[string]any) (a
 	return a, out.Model, nil
 }
 
-// descriptions reads what each option means: one "option: what it covers"
-// per line. Options left out go to the model by name alone.
 func descriptions(text string) map[string]string {
 	out := map[string]string{}
 	for _, line := range strings.Split(text, "\n") {
@@ -172,15 +161,11 @@ func New() cat.Plugin {
 			return nil
 		},
 		Actions: map[string]cat.ActionFunc{
-			// With choices, a Choice question: which of them fits. Without,
-			// a Noul: how likely the answer is yes, held against a threshold.
 			"judge": func(ctx context.Context, h *cat.Host, p map[string]any, actx cat.ActionContext) (any, error) {
 				prompt := harness.Str(p, "prompt")
 				if prompt == "" {
 					return nil, errors.New("没有写要判断什么")
 				}
-				// What is judged: text, or an object or list kept as it is.
-				// Left empty, the event that set the rule off.
 				state := p["state"]
 				if s, ok := state.(string); ok && strings.TrimSpace(s) == "" {
 					state = nil

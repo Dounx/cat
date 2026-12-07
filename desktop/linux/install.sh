@@ -1,7 +1,4 @@
 #!/bin/sh
-# Adds Cat to the application menu, pointing at this folder. Run it again
-# after moving the folder; remove ~/.local/share/applications/cat-desktop.desktop
-# to undo.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 APPS=${XDG_DATA_HOME:-$HOME/.local/share}/applications

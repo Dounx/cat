@@ -1,7 +1,3 @@
-// Package mcp lets an AI use the hub: it serves the hub's connections,
-// events and rules as tools over the Model Context Protocol (streamable
-// HTTP, answered in plain JSON), and installs that server into the harnesses
-// found on this machine.
 package mcp
 
 import (
@@ -22,11 +18,8 @@ import (
 	"github.com/dounx/cat/core/store"
 )
 
-// ServerName is what the server is called in a harness's configuration.
 const ServerName = "cat"
 
-// The protocol versions answered as asked for; a client that asks for
-// another is offered the first.
 var versions = []string{"2025-06-18", "2025-11-25", "2025-03-26", "2024-11-05"}
 
 const instructions = `Cat 是一个事件中心：聊天软件、订阅、定时等「接入」发出事件，「规则」按条件判断后触发动作（发消息、交给 AI、发 HTTP 请求……）。
@@ -58,8 +51,6 @@ type response struct {
 	Error   *rpcError       `json:"error,omitempty"`
 }
 
-// ServeHTTP answers one POSTed JSON-RPC message, or a batch of them. The
-// server never speaks first, so there is no stream to GET.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
@@ -95,7 +86,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			out = *resp
 		}
 	}
-	if out == nil { // notifications only: nothing to answer
+	if out == nil {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
@@ -103,7 +94,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(out)
 }
 
-// handle answers one message; nil for a notification.
 func (s *Server) handle(ctx context.Context, req request) *response {
 	if len(req.ID) == 0 {
 		return nil
@@ -152,8 +142,6 @@ func (s *Server) handle(ctx context.Context, req request) *response {
 		}
 		out, err := tools[i].run(ctx, s, p.Arguments)
 		if err != nil {
-			// what the tool was given is wrong, or what it did failed: said
-			// to the model, which can try again
 			resp.Result = map[string]any{"content": []any{map[string]any{"type": "text", "text": err.Error()}}, "isError": true}
 			break
 		}
@@ -432,7 +420,7 @@ var tools = []tool{
 			if err != nil {
 				return nil, err
 			}
-			for i := range list { // the rule as it stood, and the path, are for drawing
+			for i := range list {
 				list[i].Rule, list[i].Trace = nil, nil
 			}
 			return list, nil
@@ -566,10 +554,6 @@ var tools = []tool{
 	},
 }
 
-// keepLayout gives a rule that comes back changed what only the editor reads
-// and list_rules left out: where the nodes it still has stand on the canvas.
-// A node that is new has no place yet, and the editor then lays the graph out
-// afresh.
 func keepLayout(r, old *rules.Rule) {
 	if r.Meta == nil {
 		r.Meta = old.Meta
@@ -586,8 +570,6 @@ func keepLayout(r, old *rules.Rule) {
 	}
 }
 
-// brief is an event without what the platform sent as it was: enough to see
-// what came in, and little enough to list.
 func brief(ev *event.Event) map[string]any {
 	m := ev.Map()
 	delete(m, "raw")
@@ -595,8 +577,6 @@ func brief(ev *event.Event) map[string]any {
 	return m
 }
 
-// bare is a rule without what only the editor reads: where its nodes stand
-// on the canvas, and the rows of its condition builders.
 func bare(r engine.RuleView) map[string]any {
 	raw, _ := json.Marshal(r)
 	var m map[string]any

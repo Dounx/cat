@@ -6,8 +6,6 @@ import (
 	cat "github.com/dounx/cat/sdk/go"
 )
 
-// setup asks where the OneBot service is and checks that it answers before
-// the instance is saved.
 func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	url := str(s.Existing, "ws_url")
 	if url == "" {

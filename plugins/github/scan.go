@@ -14,10 +14,6 @@ import (
 	cat "github.com/dounx/cat/sdk/go"
 )
 
-// cursorFor names the cursor that keeps track of one kind of thing ("issues",
-// "issues/comments", "pulls/comments") in a repository: the repository's own
-// when it is watched, the notifications' when those are read, and none
-// otherwise, where only a webhook brings anything.
 func (b *bot) cursorFor(name, kind string) string {
 	b.wmu.RLock()
 	defer b.wmu.RUnlock()
@@ -30,7 +26,6 @@ func (b *bot) cursorFor(name, kind string) string {
 	return ""
 }
 
-// cur gives the cursor kept under a state key. The caller holds b.mu.
 func (b *bot) cur(h *cat.Host, key string) *cursor {
 	c := b.cursors[key]
 	if c == nil {
@@ -52,7 +47,6 @@ func (b *bot) since(h *cat.Host, key string) time.Time {
 	return b.cur(h, key).Since
 }
 
-// fresh reports whether something is still to be dealt with.
 func (b *bot) fresh(h *cat.Host, ckey, key string, at time.Time) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -61,10 +55,6 @@ func (b *bot) fresh(h *cat.Host, ckey, key string, at time.Time) bool {
 	return !seen && !at.Before(c.Since)
 }
 
-// claim takes something to deal with: true the first time it is asked about
-// a key, and never again. When strict, what is older than the cursor is not
-// to be had either: a list also brings old things that only changed. Without
-// a cursor there is nothing to tell apart, and everything is news.
 func (b *bot) claim(h *cat.Host, ckey, key string, at time.Time, strict bool) bool {
 	if ckey == "" {
 		return true
@@ -79,7 +69,6 @@ func (b *bot) claim(h *cat.Host, ckey, key string, at time.Time, strict bool) bo
 	return true
 }
 
-// advance moves a cursor up to the newest thing a list has shown.
 func (b *bot) advance(h *cat.Host, ckey string, latest time.Time) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -95,7 +84,6 @@ func (b *bot) advance(h *cat.Host, ckey string, latest time.Time) {
 	}
 }
 
-// flush stores the cursors that have changed.
 func (b *bot) flush(h *cat.Host) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -111,8 +99,6 @@ func (b *bot) flush(h *cat.Host) {
 	}
 }
 
-// number is the last segment of an API address: the issue or pull request a
-// comment belongs to.
 func number(url string) int {
 	n, _ := strconv.Atoi(url[strings.LastIndex(url, "/")+1:])
 	return n
@@ -126,8 +112,6 @@ func (b *bot) setThread(name string, n int, t thread) {
 	b.mu.Unlock()
 }
 
-// thread finds what a comment's issue is called, asking GitHub when no
-// earlier message has told.
 func (b *bot) thread(ctx context.Context, name string, n int) thread {
 	b.mu.Lock()
 	t, ok := b.threads[strings.ToLower(conv(name, n))]
@@ -149,17 +133,13 @@ type found struct {
 	ev cat.Event
 }
 
-// scan turns what GitHub lists or delivers into events, each thing once.
 type scan struct {
-	b   *bot
-	ctx context.Context
-	h   *cat.Host
-	// strict is for lists, which also bring old things that have only
-	// changed; a webhook delivers nothing but news.
+	b      *bot
+	ctx    context.Context
+	h      *cat.Host
 	strict bool
-	// only, when set, says which texts are wanted.
-	only func(string) bool
-	news []found
+	only   func(string) bool
+	news   []found
 }
 
 func (s *scan) add(name string, n int, t thread, typ, kind, id, body, url string, a account, at time.Time, raw any) map[string]any {
@@ -185,15 +165,11 @@ func (s *scan) add(name string, n int, t thread, typ, kind, id, body, url string
 	return payload
 }
 
-// digest tells one text from another, in a key.
 func digest(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:6])
 }
 
-// issue takes an issue or pull request: newly opened, or with its text
-// edited, at the time is.UpdatedAt. An edit is known by the text it leaves,
-// so that a webhook and a list telling of the same one make one event.
 func (s *scan) issue(name string, is issue, raw any, edited bool) {
 	t := thread{title: is.Title, pr: is.PullRequest != nil}
 	s.b.setThread(name, is.Number, t)
@@ -210,7 +186,7 @@ func (s *scan) issue(name string, is issue, raw any, edited bool) {
 		if !s.b.claim(s.h, ckey, c, is.CreatedAt, s.strict) {
 			return
 		}
-		s.b.claim(s.h, ckey, edit, is.UpdatedAt, false) // what is read now is the edited text already
+		s.b.claim(s.h, ckey, edit, is.UpdatedAt, false)
 	}
 	if s.b.own(is.User, is.Body) || (s.only != nil && !s.only(text)) {
 		return
@@ -223,9 +199,6 @@ func (s *scan) issue(name string, is issue, raw any, edited bool) {
 	p["labels"], p["state"] = labels, is.State
 }
 
-// comment takes a comment under issue or pull request n: of kind "comment",
-// or "review_comment" for one on a diff. action is "created" or "edited" as
-// a webhook says, and empty for a list, which has to tell by the times.
 func (s *scan) comment(name string, n int, c comment, raw any, kind, action string) {
 	list, key := "issues/comments", "c"
 	if kind == "review_comment" {
@@ -238,13 +211,13 @@ func (s *scan) comment(name string, n int, c comment, raw any, kind, action stri
 	typ, at := "message.created", c.CreatedAt
 	switch {
 	case action == "edited":
-		s.b.claim(s.h, ckey, key, c.CreatedAt, false) // it is no news to a list later
+		s.b.claim(s.h, ckey, key, c.CreatedAt, false)
 		if !s.b.claim(s.h, ckey, edit, c.UpdatedAt, false) {
 			return
 		}
 		typ, at = "message.edited", c.UpdatedAt
 	case s.b.claim(s.h, ckey, key, c.CreatedAt, s.strict):
-		if changed { // what is read now is the edited text already
+		if changed {
 			s.b.claim(s.h, ckey, edit, c.UpdatedAt, false)
 		}
 	case action == "" && changed && s.b.claim(s.h, ckey, edit, c.UpdatedAt, s.strict):
@@ -262,9 +235,6 @@ func (s *scan) comment(name string, n int, c comment, raw any, kind, action stri
 	s.add(name, n, t, typ, kind, strconv.FormatInt(c.ID, 10), c.Body, c.HTMLURL, c.User, at, raw)
 }
 
-// review takes what a reviewer wrote about pull request n as a whole: newly
-// submitted, or edited at the given time. One that says nothing in words (a
-// bare approval) is no message.
 func (s *scan) review(name string, n int, rv review, raw any, edited bool, at time.Time) {
 	if rv.SubmittedAt == nil || strings.EqualFold(rv.State, "pending") {
 		return
@@ -292,8 +262,6 @@ func (s *scan) review(name string, n int, rv review, raw any, edited bool, at ti
 	p["review_state"] = strings.ToLower(rv.State)
 }
 
-// reviews reads the reviews of a pull request: the new ones, and those among
-// edited (by id, with the time of the edit) whose text has changed.
 func (s *scan) reviews(name string, n int, edited map[int64]time.Time) error {
 	var items []json.RawMessage
 	if _, _, err := s.b.call(s.ctx, "GET", "/repos/"+name+"/pulls/"+strconv.Itoa(n)+"/reviews?per_page=100", nil, &items, ""); err != nil {
@@ -312,10 +280,6 @@ func (s *scan) reviews(name string, n int, edited map[int64]time.Time) error {
 	return nil
 }
 
-// edits asks when the texts of the issues and pull requests that have
-// changed since a time were last edited, and those of their reviews: the
-// lists say that something about an issue has changed, not what. Only
-// GitHub's GraphQL API tells.
 func (b *bot) edits(ctx context.Context, name string, since time.Time) (texts map[int]time.Time, reviews map[int]map[int64]time.Time, err error) {
 	type node struct {
 		Number       int        `json:"number"`
@@ -368,7 +332,6 @@ func (b *bot) edits(ctx context.Context, name string, since time.Time) (texts ma
 	return texts, reviews, nil
 }
 
-// emit sends what was found, oldest first, and says how many.
 func (s *scan) emit() int {
 	sort.SliceStable(s.news, func(i, j int) bool { return s.news[i].at.Before(s.news[j].at) })
 	n := 0
@@ -383,8 +346,6 @@ func (s *scan) emit() int {
 	return n
 }
 
-// check looks once at a repository or at the notifications and emits what
-// is new there.
 func (b *bot) check(ctx context.Context, h *cat.Host, t target) (int, error) {
 	s := &scan{b: b, ctx: ctx, h: h, strict: true}
 	var err error
@@ -401,8 +362,6 @@ func (b *bot) check(ctx context.Context, h *cat.Host, t target) (int, error) {
 	return s.emit(), err
 }
 
-// begin sets cursors that have never been used to GitHub's present, and
-// reports whether it did: on first sight only what comes later counts.
 func (s *scan) begin(now func() (time.Time, error), keys ...string) (bool, error) {
 	if !s.b.since(s.h, keys[0]).IsZero() {
 		return false, nil
@@ -420,11 +379,7 @@ func (s *scan) begin(now func() (time.Time, error), keys ...string) (bool, error
 	return true, nil
 }
 
-// list fetches what has changed in one list since its cursor, newest first:
-// nothing when it is all as it was at the last look.
 func (s *scan) list(path, ckey, extra string) (items []json.RawMessage, err error) {
-	// A second early: whether "since" takes in the second itself is not
-	// something to depend on.
 	path += "?per_page=100&since=" + stamp(s.b.since(s.h, ckey).Add(-time.Second)) + extra
 	_, _, err = s.b.call(s.ctx, "GET", path, nil, &items, path[:strings.Index(path, "?")])
 	return items, err
@@ -446,8 +401,6 @@ func (s *scan) repo(name string) error {
 	if err != nil {
 		return err
 	}
-	// Each issue that has changed is looked into once per change: for an
-	// edited text, and for the reviews of a pull request.
 	type change struct {
 		is  issue
 		raw json.RawMessage
@@ -501,9 +454,6 @@ func (s *scan) repo(name string) error {
 	return nil
 }
 
-// comments takes a list of comments: under issue or pull request n, or, when
-// n is 0, each under the one it names. With a cursor of its own (ckey) the
-// list moves it.
 func (s *scan) comments(name string, n int, items []json.RawMessage, kind, ckey string) error {
 	var latest time.Time
 	for _, raw := range items {
@@ -531,8 +481,6 @@ func (s *scan) comments(name string, n int, items []json.RawMessage, kind, ckey 
 	return s.ctx.Err()
 }
 
-// inbox reads the notifications for issues and pull requests of repositories
-// that are not watched, and looks through each that has changed.
 func (s *scan) inbox() error {
 	b := s.b
 	first, err := s.begin(func() (time.Time, error) {
@@ -579,8 +527,6 @@ func (s *scan) inbox() error {
 	return nil
 }
 
-// conversation looks through one issue or pull request for what has come
-// since a time.
 func (s *scan) conversation(name string, n int, pr bool, since time.Time) error {
 	b, base := s.b, "/repos/"+name+"/issues/"+strconv.Itoa(n)
 	var raw json.RawMessage

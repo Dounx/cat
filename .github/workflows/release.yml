@@ -1,14 +1,5 @@
 name: Release
 
-# Two release channels, both gated by CI:
-#   - stable: pushing a tag like v0.2.0 publishes a regular GitHub release
-#     (served at releases/latest/download/update.json).
-#   - latest: every push to main builds and atomically updates the rolling
-#     "main-latest" pre-release (served at releases/download/main-latest/update.json).
-#     Superseded main runs are cancelled automatically via concurrency.
-#
-# Running it by hand (workflow_dispatch) builds everything and keeps it as
-# workflow artifacts, without publishing.
 on:
   push:
     branches: [main]
@@ -74,7 +65,6 @@ jobs:
           if-no-files-found: error
           path: dist/release/*
 
-  # The desktop shell is built natively: it needs each platform's webview.
   desktop-app:
     needs: [prepare]
     strategy:
@@ -129,7 +119,6 @@ jobs:
           name="cat-${ASSET_VERSION//\//-}-$(go env GOOS | sed s/darwin/macos/)-$(go env GOARCH)"
           cd bin
           case "$RUNNER_OS" in
-            # ditto keeps the bundle's signature and symlinks intact.
             macOS)
               ditto -c -k --keepParent Cat.app "../$name.zip"
               mv Cat.dmg "../$name.dmg" ;;
@@ -167,13 +156,10 @@ jobs:
         with:
           path: assets
           merge-multiple: true
-      # Only scripts (plus git history metadata for tagging main-latest) are needed.
       - uses: actions/checkout@v7
         with:
           path: source
           sparse-checkout: scripts
-      # Running copies read this from releases/latest/download/update.json (stable)
-      # or releases/download/main-latest/update.json (latest).
       - name: Write the update manifest
         env:
           BUILD_VERSION: ${{ needs.prepare.outputs.version }}
@@ -195,7 +181,6 @@ jobs:
         run: |
           set -euo pipefail
           find assets -type f | sort
-          # GitHub release asset names collide case-insensitively and fail with 404.
           dupes=$(find assets -type f -exec basename {} \; | tr '[:upper:]' '[:lower:]' | sort | uniq -d)
           if [ -n "$dupes" ]; then
             echo "duplicate release asset names (case-insensitive):" >&2
@@ -224,22 +209,18 @@ jobs:
 
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             old_assets=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-            # Upload new archives first so clients reading the previous update.json keep working.
             mapfile -t new_bins < <(find assets -type f ! -name update.json ! -name SHA256SUMS | sort)
             gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${new_bins[@]}"
-            # Flip update.json and SHA256SUMS once every new archive is in place.
             meta_files=()
             for f in assets/update.json assets/SHA256SUMS; do
               [ -f "$f" ] && meta_files+=("$f")
             done
             gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${meta_files[@]}"
-            # Point the rolling tag at this commit and refresh release metadata.
             (cd source && git tag -f "$RELEASE_TAG" "$GITHUB_SHA" && git push -f origin "refs/tags/$RELEASE_TAG")
             gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
               --prerelease \
               --title "Latest ($BUILD_VERSION)" \
               --notes-file notes.md
-            # Clean up superseded assets from the previous main build.
             new_names=$(find assets -type f -exec basename {} \;)
             while IFS= read -r old; do
               [ -z "$old" ] && continue

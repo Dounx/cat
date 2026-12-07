@@ -17,13 +17,9 @@ import (
 	"time"
 )
 
-// A Harness is an AI application on this machine that the hub's MCP server
-// can be installed into: afterwards the AI there has the hub's tools. Each
-// keeps its MCP servers its own way, and is told through that.
 type Harness struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	// About says where the server ends up, in a few words.
+	ID    string `json:"id"`
+	Name  string `json:"name"`
 	About string `json:"about"`
 
 	find      func() (string, bool)
@@ -32,25 +28,18 @@ type Harness struct {
 	uninstall func(ctx context.Context, at string) error
 }
 
-// Status is a harness as it stands now.
 type Status struct {
 	Harness
-	// Found reports whether the harness is on this machine.
-	Found bool `json:"found"`
-	// Installed reports whether the hub's server is in it, and URL where the
-	// entry points: another address than this hub's when Stale.
+	Found     bool   `json:"found"`
 	Installed bool   `json:"installed"`
 	URL       string `json:"url,omitempty"`
 	Stale     bool   `json:"stale,omitempty"`
 }
 
-// Harnesses lists the harnesses the server can be installed into.
 func Harnesses() []Harness {
 	return []Harness{claude(), claudeApp(), cursor(), windsurf(), codex(), dsh()}
 }
 
-// StatusOf reports how a harness stands, given the address of this hub's
-// MCP endpoint.
 func StatusOf(h Harness, url string) Status {
 	st := Status{Harness: h}
 	_, st.Found = h.find()
@@ -62,21 +51,17 @@ func StatusOf(h Harness, url string) Status {
 	return st
 }
 
-// ActionFailure records one harness that failed during a batch install or uninstall.
 type ActionFailure struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Error string `json:"error"`
 }
 
-// BatchResult summarizes a batch install or uninstall across all harnesses.
 type BatchResult struct {
 	Changed []string        `json:"changed"`
 	Failed  []ActionFailure `json:"failed"`
 }
 
-// Install puts the hub's MCP server, reached at url, into the harness,
-// replacing an entry left there before.
 func Install(ctx context.Context, id, url string) error {
 	h, err := findByID(id)
 	if err != nil {
@@ -106,7 +91,6 @@ func installHarness(ctx context.Context, h Harness, url string) error {
 	return nil
 }
 
-// Uninstall takes the hub's MCP server out of the harness.
 func Uninstall(ctx context.Context, id string) error {
 	h, err := findByID(id)
 	if err != nil {
@@ -131,8 +115,6 @@ func uninstallHarness(ctx context.Context, h Harness) error {
 	return nil
 }
 
-// InstallAll installs or updates the hub's MCP server into every detected
-// harness that is not already pointing to url.
 func InstallAll(ctx context.Context, url string) BatchResult {
 	return installAll(ctx, Harnesses(), url)
 }
@@ -153,8 +135,6 @@ func installAll(ctx context.Context, harnesses []Harness, url string) BatchResul
 	return res
 }
 
-// UninstallAll removes the hub's MCP server from every harness that currently
-// has it installed.
 func UninstallAll(ctx context.Context) BatchResult {
 	return uninstallAll(ctx, Harnesses())
 }
@@ -183,11 +163,6 @@ func findByID(id string) (Harness, error) {
 	return Harness{}, errors.New("unknown harness: " + id)
 }
 
-// ---- Claude ----
-
-// Claude Desktop's Code tab and the claude command share one configuration:
-// the user's MCP servers are under "mcpServers" in ~/.claude.json, and the
-// command is how they are changed.
 func claude() Harness {
 	config := func() string {
 		if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
@@ -222,8 +197,6 @@ func claude() Harness {
 		},
 	}
 }
-
-// ---- Claude Desktop app config ----
 
 func claudeApp() Harness {
 	config := func() string {
@@ -269,8 +242,6 @@ func claudeApp() Harness {
 	}
 }
 
-// ---- Cursor ----
-
 func cursor() Harness {
 	config := func() string {
 		if dir := os.Getenv("CURSOR_CONFIG_DIR"); dir != "" {
@@ -307,8 +278,6 @@ func cursor() Harness {
 		},
 	}
 }
-
-// ---- Windsurf ----
 
 func windsurf() Harness {
 	config := func() string {
@@ -347,8 +316,6 @@ func windsurf() Harness {
 	}
 }
 
-// jsonMCPRead reads the hub's entry URL from a JSON file whose servers live
-// under "mcpServers", checking urlKeys in order.
 func jsonMCPRead(path string, urlKeys ...string) (string, bool) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -373,9 +340,6 @@ func jsonMCPRead(path string, urlKeys ...string) (string, bool) {
 	return "", true
 }
 
-// jsonMCPWrite inserts or removes ServerName under "mcpServers" in path while
-// preserving all other top-level keys and sibling MCP server entries. When url
-// is empty, ServerName is removed.
 func jsonMCPWrite(path, urlKey, url string) error {
 	doc := map[string]any{}
 	if raw, err := os.ReadFile(path); err == nil {
@@ -428,13 +392,6 @@ func dirExists(paths ...string) bool {
 	return false
 }
 
-// ---- ChatGPT (Codex) ----
-
-// The ChatGPT desktop app's Codex and the codex command share
-// ~/.codex/config.toml, where each MCP server is a [mcp_servers.<name>]
-// table. The hub's table is added and taken out as text. `codex mcp add`
-// would do it too, but it writes the whole file anew, and the other entries
-// come out changed.
 func codex() Harness {
 	config := func() string {
 		if dir := os.Getenv("CODEX_HOME"); dir != "" {
@@ -483,13 +440,9 @@ func codex() Harness {
 	}
 }
 
-// tomlCut takes a table, with the tables under it, out of a TOML document,
-// and gives the rest, the table's url key and whether the table was there.
-// It reads what it wrote and what the codex command makes of that: a [table]
-// header on a line of its own, and the keys beneath it up to the next header.
 func tomlCut(doc, table string) (rest, url string, found bool) {
 	lines := strings.Split(doc, "\n")
-	var out, blank []string // blank: empty lines met inside the table, not yet known whose
+	var out, blank []string
 	in := false
 	for _, line := range lines {
 		t := strings.TrimSpace(line)
@@ -498,12 +451,11 @@ func tomlCut(doc, table string) (rest, url string, found bool) {
 			in = name == table || strings.HasPrefix(name, table+".")
 			if in && name == table {
 				found = true
-				// the blank line that set the table apart goes with it
 				if n := len(out); n > 0 && strings.TrimSpace(out[n-1]) == "" {
 					out = out[:n-1]
 				}
 			}
-			if !in { // the empty lines before another table are that table's
+			if !in {
 				out = append(out, blank...)
 			}
 			blank = nil
@@ -530,13 +482,6 @@ func tomlCut(doc, table string) (rest, url string, found bool) {
 	return rest, url, true
 }
 
-// ---- DeepSeek Harness ----
-
-// DeepSeek Harness keeps a patch file per profile (desktop, web, headless…):
-// a YAML list, in which an MCP server is an entry that inserts the MCP client
-// plugin. The hub's entry is known by the id it gives that plugin. The
-// Harness writes these files anew now and then, and comments standing on
-// lines of their own do not survive that, so nothing else marks the entry.
 const dshEntry = "cat-mcp"
 
 var dshID = regexp.MustCompile(`^\s+(-\s+)?id:\s*["']?` + dshEntry + `["']?\s*$`)
@@ -559,7 +504,6 @@ func dsh() Harness {
 			}
 			return filepath.Dir(filepath.Dir(list[0])), true
 		},
-		// in any profile counts: installing again brings it to the others
 		installed: func() (string, bool) {
 			url, found := "", false
 			for _, p := range patches() {
@@ -613,16 +557,12 @@ func dsh() Harness {
 	}
 }
 
-// dshCut takes the hub's entry out of a patch file: the item of the top-level
-// list that holds the plugin with the hub's id. It gives the rest, the url
-// the entry had and whether it was there.
 func dshCut(doc string) (rest, url string, found bool) {
 	lines := strings.Split(doc, "\n")
 	at := slices.IndexFunc(lines, dshID.MatchString)
 	if at < 0 {
 		return doc, "", false
 	}
-	// an item of the top-level list begins in the first column
 	top := func(line string) bool { return line != "" && line[0] != ' ' && line[0] != '\t' }
 	from, to := at, at+1
 	for from > 0 && !top(lines[from]) {
@@ -631,7 +571,6 @@ func dshCut(doc string) (rest, url string, found bool) {
 	for to < len(lines) && !top(lines[to]) {
 		to++
 	}
-	// blank lines after the entry stay where they are
 	for to > at+1 && strings.TrimSpace(lines[to-1]) == "" {
 		to--
 	}
@@ -643,8 +582,6 @@ func dshCut(doc string) (rest, url string, found bool) {
 	return strings.Join(slices.Concat(lines[:from], lines[to:]), "\n"), url, true
 }
 
-// writeKeeping replaces a file's content, keeping its permissions, by way of
-// a file beside it: a crash half way leaves the old one whole.
 func writeKeeping(path, content string) error {
 	mode := os.FileMode(0o600)
 	if st, err := os.Stat(path); err == nil {
@@ -657,15 +594,11 @@ func writeKeeping(path, content string) error {
 	return os.Rename(tmp, path)
 }
 
-// ---- finding and running commands ----
-
 func home() string {
 	h, _ := os.UserHomeDir()
 	return h
 }
 
-// moreDirs is where commands installed by the usual package managers live.
-// A hub started from the desktop has a PATH without them.
 func moreDirs() []string {
 	h := home()
 	return []string{filepath.Join(h, ".local", "bin"), filepath.Join(h, ".claude", "local"), filepath.Join(h, ".bun", "bin"),
@@ -697,13 +630,11 @@ func firstFile(paths ...string) (string, bool) {
 	return "", false
 }
 
-// run carries out a harness's own command, and gives what it said when it
-// fails.
 func run(ctx context.Context, bin string, args ...string) error {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	env := os.Environ()
 	for i, kv := range env {
-		if strings.HasPrefix(kv, "PATH=") { // the command may be a script that needs node
+		if strings.HasPrefix(kv, "PATH=") {
 			env[i] = kv + string(os.PathListSeparator) + strings.Join(moreDirs(), string(os.PathListSeparator))
 		}
 	}

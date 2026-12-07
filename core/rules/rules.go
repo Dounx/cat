@@ -1,5 +1,3 @@
-// Package rules defines rules, evaluates their conditions and renders the
-// templated parameters of pipeline steps.
 package rules
 
 import (
@@ -16,64 +14,43 @@ import (
 	"github.com/dounx/cat/core/event"
 )
 
-// SourceInstance as a step target means "the instance that emitted the event".
 const SourceInstance = "$source"
 
-// Step is one action in a rule's pipeline.
 type Step struct {
-	ID              string         `json:"id"`       // referenced by later steps as steps.<id>
-	Instance        string         `json:"instance"` // instance id or "$source"
-	Action          string         `json:"action"`
-	Params          map[string]any `json:"params,omitempty"`
-	ContinueOnError bool           `json:"continue_on_error,omitempty"`
-	TimeoutSeconds  int            `json:"timeout_seconds,omitempty"`
-	// Retries is how many more times a failed action is tried before the
-	// step counts as failed. RetryWaitSeconds is how long to wait before the
-	// first of them (5 when unset); the wait doubles each time after that.
-	Retries          int `json:"retries,omitempty"`
-	RetryWaitSeconds int `json:"retry_wait_seconds,omitempty"`
-	// StreamReply, when true, streams incremental text output from this step
-	// directly to the triggering source channel by sending an initial reply on
-	// the first chunk and editing it in place as more text arrives.
-	StreamReply bool `json:"stream_reply,omitempty"`
+	ID               string         `json:"id"`
+	Instance         string         `json:"instance"`
+	Action           string         `json:"action"`
+	Params           map[string]any `json:"params,omitempty"`
+	ContinueOnError  bool           `json:"continue_on_error,omitempty"`
+	TimeoutSeconds   int            `json:"timeout_seconds,omitempty"`
+	Retries          int            `json:"retries,omitempty"`
+	RetryWaitSeconds int            `json:"retry_wait_seconds,omitempty"`
+	StreamReply      bool           `json:"stream_reply,omitempty"`
 }
 
-// Rule matches events and runs a pipeline of steps for each match.
 type Rule struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Enabled   bool     `json:"enabled"`
-	Sources   []string `json:"sources,omitempty"` // instance ids; empty = any
-	Types     []string `json:"types,omitempty"`   // globs such as "message.*"; empty = any
-	Condition string   `json:"condition,omitempty"`
-	Steps     []Step   `json:"steps"`
-	// Graph, when set, replaces Condition and Steps: the rule runs as a graph
-	// of condition and action nodes (see graph.go).
-	Graph *Graph `json:"graph,omitempty"`
-	// Meta is opaque UI state (for example the visual condition builder's rows).
-	Meta map[string]any `json:"meta,omitempty"`
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Enabled   bool           `json:"enabled"`
+	Sources   []string       `json:"sources,omitempty"`
+	Types     []string       `json:"types,omitempty"`
+	Condition string         `json:"condition,omitempty"`
+	Steps     []Step         `json:"steps"`
+	Graph     *Graph         `json:"graph,omitempty"`
+	Meta      map[string]any `json:"meta,omitempty"`
 }
 
-// Trigger is what a trigger node asks of a source: the parameters filled in
-// on the node (which feed to watch, say), under an id that depends on nothing
-// but them. The source tags the events it emits for a trigger with that id,
-// and the node takes only those.
 type Trigger struct {
 	ID     string         `json:"id"`
 	Params map[string]any `json:"params"`
 }
 
-// Asked is a Trigger together with the node that carries it and the
-// instances it is asked of.
 type Asked struct {
 	Trigger
 	Node    string
 	Sources []string
 }
 
-// TriggerParams tidies the parameters of a trigger node: strings are trimmed
-// and whatever is left empty is dropped. It gives nil when nothing remains,
-// which is a trigger that asks nothing of its sources.
 func TriggerParams(params map[string]any) map[string]any {
 	var out map[string]any
 	for k, v := range params {
@@ -91,20 +68,16 @@ func TriggerParams(params map[string]any) map[string]any {
 	return out
 }
 
-// TriggerID identifies a set of trigger parameters: the same parameters give
-// the same id in every rule, so a source asked twice for one thing sees it
-// once. It is empty when there are no parameters.
 func TriggerID(params map[string]any) string {
 	params = TriggerParams(params)
 	if params == nil {
 		return ""
 	}
-	b, _ := json.Marshal(params) // keys come out sorted
+	b, _ := json.Marshal(params)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:6])
 }
 
-// Asks lists what the rule's trigger nodes ask of their sources.
 func (r *Rule) Asks() []Asked {
 	if r.Graph == nil {
 		return nil
@@ -119,10 +92,6 @@ func (r *Rule) Asks() []Asked {
 	return out
 }
 
-// Env builds the variables visible to expressions: the event under "event"
-// plus its top-level fields as shortcuts, step outputs under "steps", and
-// under "loop" how many times the walk of a graph has gone back round a loop
-// (the walk counts; it is 0 here).
 func Env(ev *event.Event, steps map[string]any) map[string]any {
 	m := ev.Map()
 	env := map[string]any{"event": m, "steps": steps, "loop": 0}
@@ -137,7 +106,6 @@ func Env(ev *event.Event, steps map[string]any) map[string]any {
 
 var compileOpts = []expr.Option{expr.AllowUndefinedVariables()}
 
-// CompileCondition compiles a boolean expression. An empty condition is valid.
 func CompileCondition(src string) (*vm.Program, error) {
 	if strings.TrimSpace(src) == "" {
 		return nil, nil
@@ -145,7 +113,6 @@ func CompileCondition(src string) (*vm.Program, error) {
 	return expr.Compile(src, append(compileOpts, expr.AsBool())...)
 }
 
-// Eval evaluates an arbitrary expression against env.
 func Eval(src string, env map[string]any) (any, error) {
 	p, err := expr.Compile(src, compileOpts...)
 	if err != nil {
@@ -154,7 +121,6 @@ func Eval(src string, env map[string]any) (any, error) {
 	return expr.Run(p, env)
 }
 
-// Compiled is a rule with its condition ready to run.
 type Compiled struct {
 	Rule
 	cond  *vm.Program
@@ -175,8 +141,6 @@ func Compile(r Rule) (*Compiled, error) {
 	return c, nil
 }
 
-// Scope reports whether the event falls within the rule's sources and types,
-// or, for a graph with trigger nodes, within those of any of them.
 func (c *Compiled) Scope(ev *event.Event) bool {
 	if c.graph != nil && len(c.graph.triggers) > 0 {
 		return len(c.graph.starts(ev)) > 0
@@ -184,9 +148,6 @@ func (c *Compiled) Scope(ev *event.Event) bool {
 	return inScope(c.Sources, c.Types, ev)
 }
 
-// inScope reports whether the event comes from one of the sources and is of
-// one of the types (globs such as "message.*"); an empty list allows any,
-// except that the hub's own events are taken only by those who name it.
 func inScope(sources, types []string, ev *event.Event) bool {
 	if len(sources) == 0 && ev.Source == event.SelfSource {
 		return false
@@ -205,9 +166,6 @@ func inScope(sources, types []string, ev *event.Event) bool {
 	return false
 }
 
-// Match reports whether the rule applies to the event: for a graph rule,
-// whether the event gets past the conditions to some action. A condition
-// that fails to evaluate (e.g. a missing field) is returned as an error.
 func (c *Compiled) Match(ev *event.Event) (bool, error) {
 	if !c.Scope(ev) {
 		return false, nil
@@ -235,10 +193,6 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// Render resolves {{ expression }} placeholders inside v, recursing through
-// maps and slices. A string that is exactly one placeholder keeps the
-// expression's type (so objects and numbers pass through); otherwise results
-// are interpolated as text.
 func Render(v any, env map[string]any) (any, error) {
 	switch t := v.(type) {
 	case string:

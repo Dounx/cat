@@ -18,36 +18,24 @@ import (
 	"sync"
 )
 
-// Dependency is an external program a plugin needs, which the host downloads,
-// verifies and unpacks on the plugin's behalf.
 type Dependency struct {
-	Name    string `json:"name"`
-	Title   string `json:"title,omitempty"`
-	Version string `json:"version"`
-	// Notice is shown to the user when asking for permission to download.
-	Notice string `json:"notice,omitempty"`
-	// Platforms maps "os/arch" (Go names, e.g. "darwin/arm64"), "os" or "any"
-	// to the artifact for that platform.
+	Name      string              `json:"name"`
+	Title     string              `json:"title,omitempty"`
+	Version   string              `json:"version"`
+	Notice    string              `json:"notice,omitempty"`
 	Platforms map[string]Artifact `json:"platforms"`
 }
 
-// Artifact is one downloadable file. SHA256 is mandatory: the host refuses to
-// install anything it cannot verify.
 type Artifact struct {
-	URL    string `json:"url"`
-	SHA256 string `json:"sha256"`
-	// Format: "zip", "tar.gz" or "file" (saved as-is). Guessed from URL if empty.
-	Format string `json:"format,omitempty"`
-	// Strip removes this many leading path components when unpacking.
-	Strip int `json:"strip,omitempty"`
-	// Filename names the saved file when Format is "file".
+	URL      string `json:"url"`
+	SHA256   string `json:"sha256"`
+	Format   string `json:"format,omitempty"`
+	Strip    int    `json:"strip,omitempty"`
 	Filename string `json:"filename,omitempty"`
 }
 
-// ErrNoArtifact means the dependency is not offered for this platform.
 var ErrNoArtifact = errors.New("该依赖不支持当前系统")
 
-// Pick selects the artifact for the running platform.
 func (d Dependency) Pick() (Artifact, error) {
 	for _, key := range []string{runtime.GOOS + "/" + runtime.GOARCH, runtime.GOOS, "any"} {
 		if a, ok := d.Platforms[key]; ok {
@@ -57,7 +45,6 @@ func (d Dependency) Pick() (Artifact, error) {
 	return Artifact{}, fmt.Errorf("%w：%s（%s/%s）", ErrNoArtifact, d.Name, runtime.GOOS, runtime.GOARCH)
 }
 
-// Deps installs dependencies under Dir/<plugin>/<name>/<version>.
 type Deps struct {
 	Dir    string
 	Client *http.Client
@@ -78,19 +65,15 @@ func (d *Deps) lock(key string) *sync.Mutex {
 	return d.locks[key]
 }
 
-// Path is where a dependency lives once installed.
 func (d *Deps) Path(pluginID string, dep Dependency) string {
 	return filepath.Join(d.Dir, pluginID, dep.Name, dep.Version)
 }
 
-// Installed reports whether the dependency has been fully installed.
 func (d *Deps) Installed(pluginID string, dep Dependency) bool {
 	_, err := os.Stat(filepath.Join(d.Path(pluginID, dep), ".installed"))
 	return err == nil
 }
 
-// Install downloads, verifies and unpacks a dependency. progress, if not nil,
-// is called with bytes done and total (total is -1 when unknown).
 func (d *Deps) Install(ctx context.Context, pluginID string, dep Dependency, progress func(done, total int64)) (string, error) {
 	dest := d.Path(pluginID, dep)
 	l := d.lock(dest)
@@ -207,8 +190,6 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// target maps an archive entry to a path under dest, rejecting anything that
-// would escape it. It returns "" for entries removed entirely by strip.
 func target(dest, name string, strip int) (string, error) {
 	parts := strings.Split(filepath.ToSlash(filepath.Clean("/" + name))[1:], "/")
 	if len(parts) <= strip {
@@ -243,7 +224,7 @@ func unzip(src, dest string, strip int) error {
 				return err
 			}
 		case mode&os.ModeSymlink != 0:
-			continue // never materialise links from an archive
+			continue
 		default:
 			rc, err := f.Open()
 			if err != nil {

@@ -14,13 +14,12 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
-// fakeSite serves feeds by path and records the requests it gets.
 type fakeSite struct {
 	*httptest.Server
 	mu       sync.Mutex
-	feeds    map[string]string // path -> body
+	feeds    map[string]string
 	requests []*http.Request
-	key      string // when set, requests must carry ?key=
+	key      string
 }
 
 func newSite(t *testing.T) *fakeSite {
@@ -56,7 +55,6 @@ func (f *fakeSite) set(path, body string) {
 	f.feeds[path] = body
 }
 
-// waitRequests waits until the site has been asked n times.
 func (f *fakeSite) waitRequests(t *testing.T, n int) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
@@ -94,25 +92,22 @@ func TestNewItemsOnly(t *testing.T) {
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
-	// The first look at a feed only sets the baseline.
 	out, err := h.Invoke("check", nil, nil)
 	if err != nil || out["new"] != float64(0) {
 		t.Fatalf("baseline: out=%v err=%v", out, err)
 	}
-	// The round the plugin runs on start must be over too, or it could be the
-	// one that finds the new items below.
 	site.waitRequests(t, 2)
 	site.set("/feed.xml", rss(feedItem(4), feedItem(3), feedItem(2), feedItem(1)))
 	out, err = h.Invoke("check", nil, nil)
 	if err != nil || out["new"] != float64(2) || out["failed"] != float64(0) {
 		t.Fatalf("out=%v err=%v", out, err)
 	}
-	ev := h.NextEvent() // oldest first
+	ev := h.NextEvent()
 	p := ev.Payload
 	if ev.Type != "feed.item" || p["title"] != "Post 3" || p["message_id"] != "id-3" {
 		t.Fatalf("event: %+v", ev)
 	}
-	if p["link"] != site.URL+"/posts/3" { // relative links resolve against the feed's URL
+	if p["link"] != site.URL+"/posts/3" {
 		t.Fatalf("link: %v", p["link"])
 	}
 	if p["content"] != "Hello & world 3" || p["author"] != "Ann" || p["published"] != "2026-11-10T01:03:00Z" {
@@ -137,7 +132,6 @@ func TestNewItemsOnly(t *testing.T) {
 	if ev := h.NextEvent(); ev.Payload["title"] != "Post 4" {
 		t.Fatalf("second event: %v", ev.Payload["title"])
 	}
-	// Nothing new: the server answers 304 and nothing is emitted again.
 	if out, err = h.Invoke("check", nil, nil); err != nil || out["new"] != float64(0) {
 		t.Fatalf("repeat: out=%v err=%v", out, err)
 	}
@@ -208,7 +202,6 @@ func TestRSSHubRoute(t *testing.T) {
 	if q.Get("key") != "s3cret" {
 		t.Fatalf("query: %v", q)
 	}
-	// One route works, one doesn't: reported, but not a failure of the action.
 	out, err := h.Invoke("check", nil, nil)
 	if err != nil || out["failed"] != float64(1) || !strings.Contains(fmt.Sprint(out["errors"]), "/missing/route：HTTP 404") {
 		t.Fatalf("out=%v err=%v", out, err)
@@ -222,7 +215,6 @@ func TestRSSHubRoute(t *testing.T) {
 }
 
 func TestBadConfig(t *testing.T) {
-	// Each plugin takes its own kind of subscription and points at the other.
 	for _, feeds := range []string{"example.com/feed", "/github/issue/DIYgod/RSSHub", "rsshub://a/b"} {
 		h := cattest.New(t, New(RSS), cattest.Options{Config: map[string]any{"feeds": feeds}})
 		if err := h.Start(); err == nil {
@@ -241,15 +233,12 @@ func TestBadConfig(t *testing.T) {
 	}
 }
 
-// Rules say what to watch in their trigger nodes: the instance's own settings
-// may be empty, and each event names the triggers that asked for its feed.
 func TestSubscriptionsFromRules(t *testing.T) {
 	site := newSite(t)
 	site.set("/a.xml", rss(feedItem(1)))
 	site.set("/b.xml", rss(feedItem(1)))
 	a, b := site.URL+"/a.xml", site.URL+"/b.xml"
 	h := cattest.New(t, New(RSS), cattest.Options{Config: map[string]any{"emit_existing": true}})
-	// Cat hands the triggers over before the instance starts.
 	errs, err := h.SetTriggers(
 		cat.Trigger{ID: "t-a", Params: map[string]any{"feeds": a}},
 		cat.Trigger{ID: "t-ab", Params: map[string]any{"feeds": a + "\n" + b}},
@@ -262,7 +251,7 @@ func TestSubscriptionsFromRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := map[string][]string{}
-	for range 2 { // one fetch and one event per feed, however many rules ask for it
+	for range 2 {
 		ev := h.NextEvent()
 		got[ev.Conversation.ID] = ev.Triggers
 	}
@@ -270,8 +259,6 @@ func TestSubscriptionsFromRules(t *testing.T) {
 		t.Fatalf("triggers: %v", got)
 	}
 
-	// A rule is added while the instance runs: its feed is looked at right
-	// away. One is removed: its feed is no longer watched.
 	site.set("/c.xml", rss(feedItem(1)))
 	c := site.URL + "/c.xml"
 	if errs, err := h.SetTriggers(cat.Trigger{ID: "t-c", Params: map[string]any{"feeds": c}}); err != nil || len(errs) != 0 {
@@ -284,8 +271,6 @@ func TestSubscriptionsFromRules(t *testing.T) {
 	if err != nil || out["checked"] != float64(1) {
 		t.Fatalf("out=%v err=%v", out, err)
 	}
-	// With no rule asking and nothing in the settings there is nothing to do,
-	// which is not a failure.
 	if _, err := h.SetTriggers(); err != nil {
 		t.Fatal(err)
 	}
@@ -294,8 +279,6 @@ func TestSubscriptionsFromRules(t *testing.T) {
 	}
 }
 
-// A feed in the settings is watched whether a rule asks for it or not, and
-// fetched once when one does.
 func TestSettingsAndRulesShareAFeed(t *testing.T) {
 	site := newSite(t)
 	site.set("/github/a", rss(feedItem(1)))
@@ -391,8 +374,6 @@ func TestRSSHubErrorPage(t *testing.T) {
 	}
 }
 
-// A rule says beside its feeds how often to look and whether what is already
-// there counts as new; the instance needs no settings for it.
 func TestSettingsFromRules(t *testing.T) {
 	site := newSite(t)
 	site.set("/a.xml", rss(feedItem(1)))
@@ -408,7 +389,6 @@ func TestSettingsFromRules(t *testing.T) {
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
-	// Only the feed someone wants the existing items of announces them.
 	if ev := h.NextEvent(); ev.Conversation.ID != a || fmt.Sprint(ev.Triggers) != "[t-quiet t-all]" {
 		t.Fatalf("event: %+v", ev)
 	}
@@ -416,7 +396,6 @@ func TestSettingsFromRules(t *testing.T) {
 		t.Fatalf("out=%v err=%v", out, err)
 	}
 
-	// The pace is the quickest anyone asks for; unsaid, it is the settings'.
 	ask := func(triggers ...cat.Trigger) map[string]*sub {
 		list := (&watcher{kind: RSS}).list()
 		if err := list.Init(map[string]any{"interval": float64(20)}); err != nil {

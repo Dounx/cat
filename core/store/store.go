@@ -1,4 +1,3 @@
-// Package store persists events, rules, runs, instances and plugin state in SQLite.
 package store
 
 import (
@@ -19,7 +18,6 @@ var ErrNotFound = errors.New("not found")
 
 type Store struct{ db *sql.DB }
 
-// Instance is a configured copy of a plugin.
 type Instance struct {
 	ID      string         `json:"id"`
 	Plugin  string         `json:"plugin"`
@@ -28,7 +26,6 @@ type Instance struct {
 	Config  map[string]any `json:"config"`
 }
 
-// StepResult records one executed pipeline step.
 type StepResult struct {
 	ID         string         `json:"id"`
 	Instance   string         `json:"instance"`
@@ -37,39 +34,26 @@ type StepResult struct {
 	Output     map[string]any `json:"output,omitempty"`
 	Error      string         `json:"error,omitempty"`
 	DurationMS int64          `json:"duration_ms"`
-	// Attempts is how many times the action was tried, when more than once.
-	Attempts int `json:"attempts,omitempty"`
-	// Held marks a step that kept the run from going on past it without
-	// having failed: what follows runs later, as a run of its own.
-	Held bool `json:"held,omitempty"`
-	// DryRun marks a step simulated without invoking the target instance.
-	DryRun bool `json:"dry_run,omitempty"`
-	// Running marks a step currently in flight (for live streaming updates).
-	Running bool `json:"running,omitempty"`
+	Attempts   int            `json:"attempts,omitempty"`
+	Held       bool           `json:"held,omitempty"`
+	DryRun     bool           `json:"dry_run,omitempty"`
+	Running    bool           `json:"running,omitempty"`
 }
 
-// Run records one execution of a rule against an event.
 type Run struct {
-	ID         string       `json:"id"`
-	RuleID     string       `json:"rule_id"`
-	RuleName   string       `json:"rule_name"`
-	EventID    string       `json:"event_id"`
-	Status     string       `json:"status"` // running | ok | error | interrupted | cancelled
-	StartedAt  time.Time    `json:"started_at"`
-	FinishedAt *time.Time   `json:"finished_at,omitempty"`
-	Steps      []StepResult `json:"steps"`
-	Replay     bool         `json:"replay,omitempty"`
-	// DryRun marks a simulated trial run with no side effects and no persistence.
-	DryRun bool `json:"dry_run,omitempty"`
-	// Resumed is the step a run started from, when it goes on from where an
-	// earlier one was held.
-	Resumed string `json:"resumed,omitempty"`
-	// Trace is the path the event took through a graph rule: every node it
-	// came to, in order. Rule is the rule as it stood for this run, so that
-	// the path can still be drawn after the rule has changed; it is left out
-	// of lists of runs and of what is pushed to subscribers.
-	Trace []rules.Visit `json:"trace,omitempty"`
-	Rule  *rules.Rule   `json:"rule,omitempty"`
+	ID         string        `json:"id"`
+	RuleID     string        `json:"rule_id"`
+	RuleName   string        `json:"rule_name"`
+	EventID    string        `json:"event_id"`
+	Status     string        `json:"status"`
+	StartedAt  time.Time     `json:"started_at"`
+	FinishedAt *time.Time    `json:"finished_at,omitempty"`
+	Steps      []StepResult  `json:"steps"`
+	Replay     bool          `json:"replay,omitempty"`
+	DryRun     bool          `json:"dry_run,omitempty"`
+	Resumed    string        `json:"resumed,omitempty"`
+	Trace      []rules.Visit `json:"trace,omitempty"`
+	Rule       *rules.Rule   `json:"rule,omitempty"`
 }
 
 const schema = `
@@ -83,7 +67,6 @@ CREATE TABLE IF NOT EXISTS instances (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS kv (scope TEXT, key TEXT, value TEXT, PRIMARY KEY(scope, key));
 `
 
-// Open opens (creating if needed) the database at path. Use ":memory:" in tests.
 func Open(path string) (*Store, error) {
 	dsn := path
 	if path != ":memory:" {
@@ -137,8 +120,6 @@ func listJSON[T any](s *Store, query string, args ...any) ([]T, error) {
 	return out, rows.Err()
 }
 
-// ---- events ----
-
 func (s *Store) SaveEvent(e *event.Event) error {
 	b, err := json.Marshal(e)
 	if err != nil {
@@ -152,7 +133,6 @@ func (s *Store) GetEvent(id string) (*event.Event, error) {
 	return getJSON[event.Event](s, `SELECT data FROM events WHERE id=?`, id)
 }
 
-// EventFilter narrows ListEvents. Before is an exclusive id cursor.
 type EventFilter struct {
 	Source, Type, Before string
 	RuleID               string
@@ -199,8 +179,6 @@ func (s *Store) ListEvents(f EventFilter) ([]event.Event, error) {
 	return listJSON[event.Event](s, q, args...)
 }
 
-// PruneEvents keeps only the newest keep events, removes orphaned runs whose
-// events were pruned, and caps the total stored runs to keep.
 func (s *Store) PruneEvents(keep int) error {
 	if keep < 0 {
 		keep = 0
@@ -215,7 +193,6 @@ func (s *Store) PruneEvents(keep int) error {
 	return err
 }
 
-// BlobPaths returns all local attachment file paths still referenced by stored events.
 func (s *Store) BlobPaths() (map[string]bool, error) {
 	rows, err := s.db.Query(`SELECT data FROM events WHERE instr(data, 'blobs') > 0`)
 	if err != nil {
@@ -244,8 +221,6 @@ func (s *Store) BlobPaths() (map[string]bool, error) {
 	return keep, rows.Err()
 }
 
-// ---- rules ----
-
 func (s *Store) SaveRule(r *rules.Rule) error {
 	b, err := json.Marshal(r)
 	if err != nil {
@@ -264,8 +239,6 @@ func (s *Store) ListRules() ([]rules.Rule, error) {
 	return listJSON[rules.Rule](s, `SELECT data FROM rules ORDER BY id`)
 }
 
-// ---- runs ----
-
 func (s *Store) SaveRun(r *Run) error {
 	b, err := json.Marshal(r)
 	if err != nil {
@@ -279,7 +252,6 @@ func (s *Store) GetRun(id string) (*Run, error) {
 	return getJSON[Run](s, `SELECT data FROM runs WHERE id=?`, id)
 }
 
-// ListRunsForEvents returns runs associated with the given event IDs, newest first.
 func (s *Store) ListRunsForEvents(eventIDs []string) ([]Run, error) {
 	if len(eventIDs) == 0 {
 		return []Run{}, nil
@@ -317,9 +289,6 @@ func (s *Store) ListRuns(ruleID, eventID string, limit int) ([]Run, error) {
 	return listJSON[Run](s, q, args...)
 }
 
-// InterruptRuns ends the runs still marked as running: the hub that was
-// carrying them out is gone, and they will not go on. It returns them as they
-// now stand, oldest first.
 func (s *Store) InterruptRuns(at time.Time) ([]Run, error) {
 	list, err := listJSON[Run](s, `SELECT data FROM runs WHERE json_extract(data, '$.status')='running' ORDER BY id`)
 	if err != nil {
@@ -333,8 +302,6 @@ func (s *Store) InterruptRuns(at time.Time) ([]Run, error) {
 	}
 	return list, nil
 }
-
-// ---- instances ----
 
 func (s *Store) SaveInstance(i *Instance) error {
 	b, err := json.Marshal(i)
@@ -356,8 +323,6 @@ func (s *Store) DeleteInstance(id string) error {
 func (s *Store) ListInstances() ([]Instance, error) {
 	return listJSON[Instance](s, `SELECT data FROM instances ORDER BY id`)
 }
-
-// ---- key/value state ----
 
 func (s *Store) KVGet(scope, key string) (string, bool) {
 	var v string

@@ -23,7 +23,6 @@ BUN_TARGET = {("darwin", "arm64"): "bun-darwin-arm64", ("darwin", "amd64"): "bun
               ("linux", "amd64"): "bun-linux-x64", ("linux", "arm64"): "bun-linux-arm64",
               ("windows", "amd64"): "bun-windows-x64"}
 
-
 def discover_plugins():
     plugins_root = os.path.join(ROOT, "plugins")
     found = []
@@ -36,7 +35,6 @@ def discover_plugins():
         found.append((pid, plugin_dir, manifest))
     return found
 
-
 def build_plugin(plugin_dir, pid, goos, goarch, out):
     if os.path.exists(os.path.join(plugin_dir, "main.go")):
         env = dict(os.environ, GOOS=goos, GOARCH=goarch, CGO_ENABLED="0")
@@ -47,7 +45,6 @@ def build_plugin(plugin_dir, pid, goos, goarch, out):
                        cwd=plugin_dir, check=True, stdout=subprocess.DEVNULL)
     else:
         raise SystemExit(f"don't know how to build {pid}")
-
 
 def main():
     if len(sys.argv) < 2:
@@ -88,7 +85,6 @@ def main():
             build_plugin(plugin_dir, pid, goos, goarch, out_bin)
             if goos != "windows":
                 os.chmod(out_bin, 0o755)
-            # On Windows the manifest's command needs the .exe suffix.
             m = dict(manifest)
             m["command"] = ["./" + pexe] + manifest["command"][1:]
             with open(os.path.join(dest, "plugin.json"), "w", encoding="utf-8") as mf:
@@ -112,7 +108,6 @@ def main():
             digest = hashlib.sha256(open(os.path.join(OUT, archive), "rb").read()).hexdigest()
             sums.write(f"{digest}  {archive}\n")
     print(f"wrote {len(archives)} archives to {OUT}")
-
 
 if __name__ == "__main__":
     main()

@@ -10,14 +10,6 @@ import (
 	"github.com/dounx/cat/core/plugin"
 )
 
-// A rule's trigger node can ask its sources for something of its own: a feed
-// to watch, say. The engine gathers what the enabled rules ask of each
-// instance and hands it over, before the instance starts and again whenever
-// the rules change. The instance tags the events it emits for a trigger with
-// the trigger's id, which is how the node that asked finds them.
-
-// triggersFor lists what the enabled rules ask of an instance, each thing
-// once, in a stable order. The caller holds e.mu.
 func (e *Engine) triggersFor(instanceID string) []plugin.Trigger {
 	var list []plugin.Trigger
 	seen := map[string]bool{}
@@ -41,8 +33,6 @@ func sameTriggers(a, b []plugin.Trigger) bool {
 	return slices.EqualFunc(a, b, func(x, y plugin.Trigger) bool { return x.ID == y.ID })
 }
 
-// giveTriggers hands an instance its triggers. The caller holds e.trigMu, so
-// that two changes in a row reach the instance in order.
 func (e *Engine) giveTriggers(r *running, inst plugin.Instance, list []plugin.Trigger) {
 	e.mu.Lock()
 	r.triggers = list
@@ -54,7 +44,6 @@ func (e *Engine) giveTriggers(r *running, inst plugin.Instance, list []plugin.Tr
 	}
 }
 
-// syncTriggers tells every instance whose triggers changed what they are now.
 func (e *Engine) syncTriggers() {
 	e.trigMu.Lock()
 	defer e.trigMu.Unlock()
@@ -79,8 +68,6 @@ func (e *Engine) syncTriggers() {
 	}
 }
 
-// triggerErrors records what an instance found wrong with its triggers, and
-// lets the UI know that the rules have something new to show.
 func (e *Engine) triggerErrors(instanceID string, errs map[string]string) {
 	e.mu.Lock()
 	same := maps.Equal(e.trigErrs[instanceID], errs)

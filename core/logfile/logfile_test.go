@@ -41,7 +41,6 @@ func TestRotates(t *testing.T) {
 	}
 	defer w.Close()
 	w.MaxSize, w.Keep = 10, 2
-	// Each line fills the file, so every write after the first rotates.
 	for _, line := range []string{"aaaaaaaa\n", "bbbbbbbb\n", "cccccccc\n", "dddddddd\n"} {
 		if _, err := w.Write([]byte(line)); err != nil {
 			t.Fatal(err)

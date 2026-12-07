@@ -1,14 +1,10 @@
 <script setup lang="ts">
-// A text field in which {{ expression }} placeholders show as named tags:
-// 「内容」 rather than {{ payload.text }}. The value stays the plain template
-// string; a placeholder nothing has a name for is left as typed.
 import { onMounted, ref, watch } from 'vue'
 
 const props = defineProps<{
   modelValue: string
   multiline?: boolean
   placeholder?: string
-  // the name of what an expression refers to, if it has one
   labelOf: (expr: string) => string | undefined
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
@@ -25,7 +21,6 @@ function chip(raw: string, expr: string, label: string): HTMLElement {
   c.textContent = label
   return c
 }
-// Draw a template string: text, line breaks, and a tag for each placeholder.
 function draw(value: string) {
   const root = el.value!
   root.textContent = ''
@@ -44,11 +39,9 @@ function draw(value: string) {
     at = m.index! + m[0].length
   }
   text(value.slice(at))
-  // a line break at the very end shows only with something after it
   if (root.lastChild?.nodeName === 'BR') root.appendChild(document.createElement('br'))
   shown = value
 }
-// Read a template string back off drawn nodes.
 function serialize(node: Node): string {
   let out = ''
   const walk = (node: Node) => {
@@ -57,7 +50,6 @@ function serialize(node: Node): string {
       else if (n.nodeName === 'BR') out += '\n'
       else if ((n as HTMLElement).dataset?.raw) out += (n as HTMLElement).dataset.raw
       else {
-        // a block the browser made for a new line
         if (/^(DIV|P)$/.test(n.nodeName) && out && !out.endsWith('\n')) out += '\n'
         walk(n)
       }
@@ -68,7 +60,6 @@ function serialize(node: Node): string {
 }
 function read(): string {
   const out = serialize(el.value!)
-  // the filler break after a final line break is not content
   return el.value!.lastChild?.nodeName === 'BR' && out.endsWith('\n') ? out.slice(0, -1) : out
 }
 function changed() {
@@ -95,8 +86,6 @@ function onPaste(e: ClipboardEvent) {
   put(props.multiline ? text.replace(/\r\n?/g, '\n') : text.replace(/\s*[\r\n]+\s*/g, ' '))
 }
 
-// Put text where the caret is (at the end when the caret is elsewhere),
-// replacing what is selected, and redraw: a placeholder in it becomes a tag.
 function put(text: string) {
   const root = el.value!
   root.focus()
@@ -117,7 +106,6 @@ function put(text: string) {
   placeCaret(before.length + text.length)
   emit('update:modelValue', shown)
 }
-// Put the caret after the first `offset` characters of the value.
 function placeCaret(offset: number) {
   const root = el.value!
   const range = document.createRange()
@@ -149,7 +137,6 @@ function placeCaret(offset: number) {
 }
 
 const insert = (expr: string) => put(`{{ ${expr} }}`)
-// Replace everything with one value.
 function replace(value: string) {
   draw(value)
   emit('update:modelValue', shown)

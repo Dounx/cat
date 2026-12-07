@@ -1,5 +1,3 @@
-// Package app assembles the engine, storage, plugins and HTTP server. Both
-// shells (headless catd and the desktop app) start from here.
 package app
 
 import (
@@ -25,48 +23,25 @@ import (
 	"github.com/dounx/cat/frontend"
 )
 
-// Version is what this build calls itself. A release build is given its
-// version by the linker; a build without one never updates itself.
 var Version = update.Dev
 
 type Options struct {
-	Addr    string // listen address; ":0" style picks a free port
-	DataDir string // default ~/.cat
-	Token   string
-	// UIDev is the URL of a running frontend dev server. When set the hub
-	// proxies the UI to it instead of serving the embedded build.
-	UIDev string
-	// PluginDirs are extra directories searched for plugins, ahead of
-	// <data>/plugins and the plugins directory beside the executable.
-	PluginDirs []string
-	// MarketURL is the plugin market index (http(s):// or file://).
-	MarketURL string
-	// UpdateURL is the manifest the app updates itself from: empty for the
-	// active release channel, "off" for never.
-	UpdateURL string
-	// UpdateChannel pins the release channel ("latest" or "stable") when
-	// UpdateURL is empty; empty lets the user switch channels in the UI.
-	UpdateChannel string
-	// Secrets overrides where credentials are kept (default: a private file
-	// in the data directory).
-	Secrets engine.Secrets
-	// MasterKey, when set and Secrets is nil, encrypts secrets.json on disk
-	// with AES-256-GCM (populated from CAT_MASTER_KEY in catd).
-	MasterKey string
-	// KeepEvents configures how many recent events (and runs) are retained
-	// when pruning (default engine.DefaultKeepEvents).
-	KeepEvents int
-	// MaxConcurrent configures the global concurrency cap for rule runs
-	// (default engine.DefaultMaxConcurrent).
-	MaxConcurrent int
-	// SerializeConversations controls whether runs for the same
-	// (ruleID, source, conversation.id) execute sequentially (default true).
+	Addr                   string
+	DataDir                string
+	Token                  string
+	UIDev                  string
+	PluginDirs             []string
+	MarketURL              string
+	UpdateURL              string
+	UpdateChannel          string
+	Secrets                engine.Secrets
+	MasterKey              string
+	KeepEvents             int
+	MaxConcurrent          int
 	SerializeConversations *bool
-	// Desktop marks the desktop shell; OpenURL opens a link in the browser and
-	// OpenLogs opens the log directory in the system file manager.
-	Desktop  bool
-	OpenURL  func(url string) error
-	OpenLogs func() error
+	Desktop                bool
+	OpenURL                func(url string) error
+	OpenLogs               func() error
 }
 
 type App struct {
@@ -74,11 +49,8 @@ type App struct {
 	Store   *store.Store
 	Server  *api.Server
 	Plugins *pluginhost.Host
-	// Updater keeps the app current. A shell sets its Restart.
 	Updater *update.Updater
 	DataDir string
-	// LogPath is the file the log is also written to; empty when it could
-	// not be opened.
 	LogPath string
 	opts    Options
 
@@ -100,8 +72,6 @@ func New(opts Options) (*App, error) {
 	if err := os.MkdirAll(opts.DataDir, 0o700); err != nil {
 		return nil, err
 	}
-	// Before anything else logs: the engine and the plugins take the default
-	// logger as it is when they are created.
 	logPath := logToFile(opts.DataDir)
 	ln, err := net.Listen("tcp", opts.Addr)
 	if err != nil {
@@ -157,11 +127,6 @@ func New(opts Options) (*App, error) {
 	return a, nil
 }
 
-// logToFile makes the default logger write to <data>/logs/cat.log as well as
-// stderr, and returns the file's path. The desktop app has no terminal to
-// show stderr, so the file is the only place its log can be read afterwards.
-// The file also takes debug lines, which stderr leaves out. A log file that
-// cannot be opened is reported and otherwise ignored: the hub still runs.
 func logToFile(dataDir string) string {
 	path := filepath.Join(dataDir, "logs", "cat.log")
 	w, err := logfile.Open(path)
@@ -177,11 +142,6 @@ func logToFile(dataDir string) string {
 	return path
 }
 
-// keepCrashes has the Go runtime write the stack of a panic or fatal error to
-// <logs>/crash.log as well as stderr. That report never goes through the
-// logger, so without this a crash of the desktop app leaves nothing behind.
-// A report left by the previous run is set aside under the time it was
-// written and announced in the log, so it is noticed and not overwritten.
 func keepCrashes(dir string) {
 	path := filepath.Join(dir, "crash.log")
 	if st, err := os.Stat(path); err == nil && st.Size() > 0 {
@@ -195,14 +155,12 @@ func keepCrashes(dir string) {
 		slog.Warn("crash file", "err", err)
 		return
 	}
-	// The runtime keeps its own handle on the file.
 	defer f.Close()
 	if err := debug.SetCrashOutput(f, debug.CrashOptions{}); err != nil {
 		slog.Warn("crash file", "err", err)
 	}
 }
 
-// URL is where the UI and API are reachable locally.
 func (a *App) URL() string {
 	addr := a.listener.Addr().(*net.TCPAddr)
 	host := addr.IP.String()
@@ -212,7 +170,6 @@ func (a *App) URL() string {
 	return fmt.Sprintf("http://%s", net.JoinHostPort(host, fmt.Sprint(addr.Port)))
 }
 
-// Run starts the engine and serves until ctx is cancelled.
 func (a *App) Run(ctx context.Context) error {
 	if err := a.Engine.Start(); err != nil {
 		return err

@@ -20,9 +20,6 @@ import (
 	"github.com/dounx/cat/sdk/go/cattest"
 )
 
-// fakeFeishu stands in for the Feishu open platform: REST endpoints for token,
-// bot info, chats, media, reactions and messages, plus the protobuf-over-WebSocket
-// long connection that pushes queued events and collects the client's ACKs.
 type fakeFeishu struct {
 	*httptest.Server
 	mu               sync.Mutex
@@ -205,25 +202,20 @@ func TestReceiveAndReply(t *testing.T) {
 	f := newFake(t)
 	blobs := t.TempDir()
 	f.queued = []string{
-		// group message mentioning both the bot and someone else, quoting om_0
 		msgEvent("e1", `{
 			"sender":{"sender_id":{"open_id":"ou_alice"},"sender_type":"user"},
 			"message":{"message_id":"om_1","parent_id":"om_0","chat_id":"oc_group","chat_type":"group","message_type":"text",
 				"content":"{\"text\":\"@_user_1 帮 @_user_2 看看这个\"}",
 				"mentions":[{"key":"@_user_1","id":{"open_id":"ou_bot"},"name":"Cat"},{"key":"@_user_2","id":{"open_id":"ou_bob"},"name":"Bob"}]}}`),
-		// bot's own message: must be dropped
 		msgEvent("e2", `{
 			"sender":{"sender_id":{"open_id":"ou_bot"},"sender_type":"app"},
 			"message":{"message_id":"om_self","chat_id":"oc_group","chat_type":"group","message_type":"text","content":"{\"text\":\"我说的\"}"}}`),
-		// private chat: counts as mentioned
 		msgEvent("e3", `{
 			"sender":{"sender_id":{"open_id":"ou_alice"},"sender_type":"user"},
 			"message":{"message_id":"om_2","chat_id":"oc_p2p","chat_type":"p2p","message_type":"text","content":"{\"text\":\"你好\"}"}}`),
-		// group message without mention: mentioned=false
 		msgEvent("e4", `{
 			"sender":{"sender_id":{"open_id":"ou_alice"},"sender_type":"user"},
 			"message":{"message_id":"om_3","chat_id":"oc_group","chat_type":"group","message_type":"text","content":"{\"text\":\"路过\"}"}}`),
-		// incoming image resource: downloaded into BlobsDir
 		msgEvent("e5", `{
 			"sender":{"sender_id":{"open_id":"ou_alice"},"sender_type":"user"},
 			"message":{"message_id":"om_img","chat_id":"oc_p2p","chat_type":"p2p","message_type":"image","content":"{\"image_key\":\"img_in_1\"}"}}`),
@@ -263,7 +255,6 @@ func TestReceiveAndReply(t *testing.T) {
 		t.Fatal("the bot heard itself")
 	}
 
-	// Incoming image attachment was downloaded into BlobsDir.
 	imgEv := got["om_img"]
 	atts, _ := imgEv.Payload["attachments"].([]any)
 	if len(atts) != 1 {
@@ -275,7 +266,6 @@ func TestReceiveAndReply(t *testing.T) {
 		t.Fatalf("downloaded image att = %+v", imgAtt)
 	}
 
-	// All 5 pushed event frames were ACKed with HTTP 200 over the WS connection.
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if _, _, acks, _, _, _ := f.snapshot(); len(acks) >= 5 {
 			break
@@ -291,7 +281,6 @@ func TestReceiveAndReply(t *testing.T) {
 		}
 	}
 
-	// typing reaction creates once (deduped), then clears when reply is invoked.
 	if _, err := h.Invoke("typing", nil, &group); err != nil {
 		t.Fatalf("typing 1: %v", err)
 	}
@@ -299,7 +288,6 @@ func TestReceiveAndReply(t *testing.T) {
 		t.Fatalf("typing 2: %v", err)
 	}
 
-	// Reply quotes by default; quote=false posts to the chat; send supports markdown, files and edit.
 	out, err := h.Invoke("reply", map[string]any{"text": "收到", "markdown": false}, &group)
 	if err != nil || out["message_id"] != "om_sent1" {
 		t.Fatalf("reply: %v %v", out, err)
@@ -421,14 +409,10 @@ func TestSetupManual(t *testing.T) {
 func TestSetupByScanning(t *testing.T) {
 	f := newFake(t)
 
-	// Point the built-in feishu/lark edition endpoints at fakeFeishu so the
-	// wizard can verify the credentials returned by registration.
 	oldFeishu, oldLark := bases["feishu"], bases["lark"]
 	bases["feishu"], bases["lark"] = f.URL, f.URL
 	t.Cleanup(func() { bases["feishu"], bases["lark"] = oldFeishu, oldLark })
 
-	// Fake registration servers: attempt 1 denies access (wizard retries);
-	// attempt 2 reports a Lark tenant so the SDK switches to larkReg and finishes.
 	var mu sync.Mutex
 	attempts := 0
 	larkPolled := false
@@ -463,7 +447,6 @@ func TestSetupByScanning(t *testing.T) {
 				json.NewEncoder(w).Encode(map[string]any{"error": "access_denied", "error_description": "user cancelled"})
 				return
 			}
-			// Switch to larkReg on the first poll of dev-2 (no sleep before re-poll).
 			json.NewEncoder(w).Encode(map[string]any{"user_info": map[string]any{"tenant_brand": "lark"}})
 		}
 	}))

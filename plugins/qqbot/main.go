@@ -1,6 +1,3 @@
-// Command cat-plugin-qqbot connects Cat to QQ through an official bot of the
-// QQ open platform (q.qq.com): group chats and one-to-one chats, received over
-// the gateway WebSocket.
 package main
 
 import (
@@ -22,7 +19,6 @@ func str(m map[string]any, k string) string {
 	return strings.TrimSpace(fmt.Sprint(m[k]))
 }
 
-// replyWindow is how long after a message QQ still takes a reply to it.
 func replyWindow(ev *cat.Event) time.Duration {
 	if ev.Conversation.Kind == "group" {
 		return 5 * time.Minute
@@ -61,9 +57,6 @@ func New() cat.Plugin {
 				if conv == "" {
 					return nil, errors.New("缺少会话 ID")
 				}
-				// Proactive messages are rationed, replies are not: when this
-				// goes to the conversation the trigger just came from, send it
-				// as a reply to that message.
 				replyTo := ""
 				if ev := actx.Event; ev != nil && ev.Conversation != nil && ev.Conversation.ID == conv &&
 					ev.Time != nil && time.Since(*ev.Time) < replyWindow(ev)-30*time.Second {

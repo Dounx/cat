@@ -2,9 +2,6 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { X } from 'lucide-vue-next'
 
-// `full` gives the sheet the whole window and leaves the body to its content:
-// no padding and no scrolling of its own. The `header` slot replaces the title
-// bar, and the `top` slot sits above the body.
 defineProps<{ title: string; wide?: boolean; full?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 
@@ -15,8 +12,6 @@ onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 
-<!-- Shown inside <Transition name="drawer"> by its caller, so it slides out as
-     well as in. -->
 <template>
   <div class="scrim fixed inset-0 z-40 flex justify-end p-2" @click.self="emit('close')">
     <section

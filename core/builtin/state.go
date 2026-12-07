@@ -169,8 +169,8 @@ func stateEntry() Entry {
 
 type stateItem struct {
 	Value     any   `json:"v"`
-	ExpiresAt int64 `json:"e,omitempty"` // unix nanos; 0 means never expires
-	UpdatedAt int64 `json:"u,omitempty"` // unix nanos; used for eviction
+	ExpiresAt int64 `json:"e,omitempty"`
+	UpdatedAt int64 `json:"u,omitempty"`
 }
 
 func (it stateItem) expired(now time.Time) bool {
@@ -181,7 +181,7 @@ type stateStore struct {
 	plugin.Base
 	host plugin.Host
 	now  func() time.Time
-	max  int // defaults to stateMax when <= 0
+	max  int
 
 	mu      sync.Mutex
 	entries map[string]stateItem
@@ -393,7 +393,6 @@ func (s *stateStore) compactLocked(now time.Time, keepKey string) {
 	}
 	maxEntries := s.limit()
 	for len(s.entries) > maxEntries {
-		// Evict earliest-expiring entry first; if none have a TTL, evict oldest updated.
 		var victimExpKey string
 		var victimExp int64
 		var victimOldKey string
@@ -454,8 +453,6 @@ func expiryUnixNano(now time.Time, ttlSeconds float64) int64 {
 	return now.Add(time.Duration(ttlSeconds * float64(time.Second))).UnixNano()
 }
 
-// optNum reads an optional numeric parameter. It distinguishes omitted/empty
-// values (returning def, false, nil) from explicit values including 0.
 func optNum(m map[string]any, key string, def float64) (float64, bool, error) {
 	raw, ok := m[key]
 	if !ok || raw == nil {

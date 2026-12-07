@@ -1,15 +1,13 @@
 <script setup lang="ts">
-// A menu opened at the pointer by a right click. It closes on a choice, a
-// click elsewhere, Escape, or when the window scrolls or loses focus.
 import { nextTick, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
 
 export interface MenuItem {
   label: string
   icon?: Component
-  hint?: string // a shortcut, shown at the right
+  hint?: string
   danger?: boolean
   disabled?: boolean
-  divided?: boolean // a hairline above this item
+  divided?: boolean
   run: () => void
 }
 
@@ -22,7 +20,6 @@ const pos = ref({ left: props.x, top: props.y })
 function outside(e: Event) {
   if (!root.value?.contains(e.target as Node)) emit('close')
 }
-// Escape closes the menu alone; caught early so the drawer behind stays open.
 function onKey(e: KeyboardEvent) {
   if (e.key !== 'Escape') return
   e.stopPropagation()
@@ -31,7 +28,6 @@ function onKey(e: KeyboardEvent) {
 const close = () => emit('close')
 
 onMounted(() => {
-  // keep the whole menu on screen
   nextTick(() => {
     const el = root.value
     if (!el) return
@@ -59,7 +55,6 @@ function choose(item: MenuItem) {
   emit('close')
   item.run()
 }
-// Arrow keys walk the items.
 function step(e: KeyboardEvent, d: number) {
   const list = [...(root.value?.querySelectorAll<HTMLElement>('button:not(:disabled)') || [])]
   const i = list.indexOf(e.target as HTMLElement)

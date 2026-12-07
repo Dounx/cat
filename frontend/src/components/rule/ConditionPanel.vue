@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// The panel of a condition node: how it is worked out (rows, an expression,
-// or a model that is asked) and what it can come to.
 import { computed, ref, watch } from 'vue'
 import { BrainCircuit, Filter, Plus, SquareFunction, Trash2 } from 'lucide-vue-next'
 import { useHub, clock, summarize } from '../../hub'
@@ -20,14 +18,10 @@ defineEmits<{ remove: [] }>()
 const hub = useHub()
 const editor = useEditor()
 const { doc, scopedEvents, testEventId, typedRows, specOf, resetParams, variablesFor, trialStep, trialSteps } = editor
-// A condition on a loop can also go by how many times the rule has gone back.
 const fieldHints = computed(() =>
   onLoop(doc, props.node.id) ? [...editor.fieldHints.value, 'loop'] : editor.fieldHints.value,
 )
 
-// ---- rows ----
-// A row's field is chosen by name; one not on the list is typed as it is
-// written in the data.
 const OTHER = '__other__'
 const typedField = (row: { field: string }) => typedRows.has(row) || !fieldHints.value.includes(row.field)
 function chooseField(row: { field: string }, value: string) {
@@ -36,36 +30,28 @@ function chooseField(row: { field: string }, value: string) {
     row.field = ''
   } else row.field = value
 }
-// Switching to the expression editor keeps what the builder had compiled.
 function showExpression(n: ENode) {
   if (n.builder.mode !== 'expr') n.expr = conditionOf(n)
   n.builder.mode = 'expr'
   n.ask = false
 }
-// The rows of the builder only ever come to yes or no.
 function showBuilder(n: ENode) {
   if (n.choices.length) setChoices(n, false)
   n.builder.mode = 'builder'
   n.ask = false
 }
 
-// ---- put to a model ----
-// The question's form, without the choices: those are the node's own.
 function judgeSchema(n: ENode): Schema | undefined {
   const params = specOf(n)?.params
   if (!params) return undefined
   const { choices: _, ...properties } = params.properties || {}
   return { ...params, properties, 'x-order': params['x-order']?.filter((k) => k !== 'choices') }
 }
-// Whatever offers a "judge" action can be asked: it is given the question
-// and the choices, and picks one.
 function showAsk(n: ENode, instance: string) {
   Object.assign(n, { ask: true, action: JUDGE, instance })
   if (!n.params?.prompt) resetParams(n)
 }
 
-// ---- how it is worked out ----
-// Picked from the same list a new condition is, and changed there too.
 const way = computed(() => {
   const n = props.node
   if (n.ask) return { icon: BrainCircuit, name: `模型判断 · ${hub.instanceName(n.instance) || '未选择'}` }
@@ -80,9 +66,6 @@ function rework() {
   })
 }
 
-// ---- what it comes to ----
-// Yes or no, or one of a list of choices. The wires leaving the node follow
-// it: the first choice takes over the "yes" wires and gives them back.
 function setChoices(n: ENode, on: boolean) {
   if (on === !!n.choices.length) return
   const first = on ? '选项1' : n.choices[0]
@@ -93,7 +76,6 @@ function setChoices(n: ENode, on: boolean) {
   }
   if (!on) doc.edges = doc.edges.filter((e) => e.from !== n.id || !e.branch || e.branch === ELSE)
   n.choices = on ? [first, '选项2'] : []
-  // rows cannot give a choice; an expression can
   if (on && !n.ask) showExpression(n)
 }
 function renameChoice(n: ENode, i: number, input: HTMLInputElement) {
@@ -117,8 +99,6 @@ function removeChoice(n: ENode, i: number) {
   doc.edges = doc.edges.filter((e) => e.from !== n.id || e.branch !== old)
 }
 
-// ---- testing against an event ----
-// The answer stands for the condition and the event it was given for.
 const testResult = ref<null | { matched: boolean; error?: string }>(null)
 watch([() => conditionOf(props.node), testEventId], () => {
   testResult.value = null

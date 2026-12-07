@@ -1,7 +1,4 @@
 <script setup lang="ts">
-// The rule editor: a canvas on which the rule is wired up as a graph, a panel
-// that edits the node picked there, and a bar of the things done to the rule
-// as a whole.
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
   ArrowLeft,
@@ -72,8 +69,6 @@ const declared = new Set(hub.plugins.flatMap((p) => p.events?.map((e) => e.type)
 const doc = reactive<Doc>(fromRule(props.rule, declared))
 const canvas = ref<InstanceType<typeof FlowCanvas>>()
 
-// What is picked on the canvas: a node (by its id) or a wire (by its key).
-// The panel shows for a node.
 const sel = ref<string | null>(props.rule.id ? null : (doc.nodes[0]?.id ?? null))
 const PANEL_W = 468
 const panels = { trigger: TriggerPanel, condition: ConditionPanel, action: ActionPanel }
@@ -99,9 +94,6 @@ const { state, settle, undo, redo } = useHistory(doc, () => {
   if (sel.value && !doc.nodes.some((n) => n.id === sel.value)) sel.value = null
 })
 
-// ---- adding a node ----
-// Every kind of node is first picked from a list: where a trigger's events
-// come from, how a condition is worked out, what carries an action out.
 const adding = {
   trigger: { name: '触发…', icon: Zap, pick: editor.pickSource, title: '添加触发：事件从哪里来' },
   condition: { name: '条件…', icon: Filter, pick: editor.pickCondition, title: '添加条件：怎么判断' },
@@ -111,9 +103,6 @@ function add(kind: ENode['kind'], make: (pick: string) => void = (pick) => addNo
   adding[kind].pick(adding[kind].title, make)
 }
 
-// ---- trying the rule out ----
-// Run the rule as it stands, saved or not, against either a historical event or
-// a synthetic mock event, optionally in dry-run mode (no real side effects).
 const trying = ref(false)
 const tryBusy = ref(false)
 const tryMode = ref<'history' | 'mock'>('history')
@@ -270,17 +259,13 @@ const trialText = computed(() => {
     : `试运行成功：执行了 ${t.run.steps.length} 步，亮起的连线是走过的路径，点节点看结果`
 })
 
-// ---- the graph on the canvas ----
 const nodes = computed<CanvasNode[]>(() => doc.nodes.map(editor.canvasNode))
 
-// ---- menus ----
 const menu = ref<null | { x: number; y: number; items: MenuItem[] }>(null)
 const mod = /Mac|iP(hone|ad)/.test(navigator.platform) ? '⌘' : 'Ctrl+'
 function show(e: MouseEvent, items: MenuItem[]) {
   menu.value = { x: e.clientX, y: e.clientY, items }
 }
-// What may follow a node: offered when a wire is dropped on empty canvas, when
-// a port is clicked, and in the node's menu.
 function nextItems(from: string, branch: string, at?: Point): MenuItem[] {
   const src = doc.nodes.find((n) => n.id === from)!
   const nth = Math.max(
@@ -303,7 +288,6 @@ function nextItems(from: string, branch: string, at?: Point): MenuItem[] {
     (kind, pick) => addNode(kind, where, { id: from, branch }, pick),
   )
 }
-// One menu entry for each kind of node that can be put after another.
 function makers(label: (name: string) => string, make: (kind: ENode['kind'], pick: string) => void): MenuItem[] {
   return (['action', 'condition'] as const).map((kind) => maker(kind, label, make))
 }
@@ -365,7 +349,6 @@ function onMenu(target: { node?: string; edge?: string } | null, at: Point, e: M
   ])
 }
 
-// ---- keyboard ----
 function onKey(e: KeyboardEvent) {
   if (connecting.value || picker.value || trying.value) return
   const cmd = e.metaKey || e.ctrlKey
@@ -374,7 +357,6 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault()
     return save()
   }
-  // typing in a field keeps its own keys, undo included
   const t = e.target as HTMLElement
   if (menu.value || t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
   if (e.key === 'Delete' || e.key === 'Backspace') removeSelected()
@@ -386,11 +368,8 @@ function onKey(e: KeyboardEvent) {
   else return
   e.preventDefault()
 }
-// Escape first lets go of what is picked; only with nothing picked does it
-// reach the drawer and close the editor.
 function onEscape(e: KeyboardEvent) {
   if (e.key === 'Escape' && (connecting.value || picker.value || trying.value)) {
-    // the dialog on top takes it; a wizard is left by its own buttons
     e.stopPropagation()
     picker.value = null
     trying.value = false
@@ -411,7 +390,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
 })
 
-// ---- the rule as a whole ----
 function close() {
   settle()
   if (state.dirty && !confirm('有未保存的修改，确定要关闭吗？')) return
@@ -426,7 +404,6 @@ async function save() {
   )
   if (ok) emit('saved')
 }
-// The rule as it stands on the canvas, saved or not, as text to hand on.
 const sharing = ref<Rule | null>(null)
 function share() {
   settle()
@@ -708,7 +685,6 @@ async function remove() {
 </template>
 
 <style scoped>
-/* The rule's name reads as a title until it is being edited. */
 .name {
   width: 100%;
   max-width: 22rem;
@@ -735,7 +711,6 @@ async function remove() {
   background: var(--color-surface);
 }
 
-/* The tools in the middle of the bar: one pill of quiet buttons. */
 .tools {
   display: flex;
   align-items: center;

@@ -1,20 +1,11 @@
-// What a node is picked from when it is added or changed, whatever its kind:
-// a trigger from where events come from, a condition from the ways it can be
-// worked out, an action from what can carry it out. Each list offers what
-// can be used as it is, what is connected, and what could be connected first,
-// which is then set up without leaving the editor.
 import { ref, type Component, type ComputedRef } from 'vue'
 import { Bot, BrainCircuit, Filter, MessageSquare, Radar, Reply, SquareFunction, Zap } from 'lucide-vue-next'
 import { useHub } from '../hub'
 import { JUDGE } from '../graph'
 import type { Instance, Plugin } from '../types'
 
-// An action sent here replies through whichever instance emitted the event.
 export const SOURCE = '$source'
-// The hub itself as a source of events: a run of a rule that failed.
 export const SELF = 'cat'
-// The ways a condition is worked out that need no instance: rows of fields,
-// or an expression. Any other pick is the instance of a model to ask.
 export const ROWS = '$rows'
 export const EXPR = '$expr'
 
@@ -31,8 +22,8 @@ export interface Choice {
   about: string
   icon: Component
   tag?: string
-  value?: string // something usable as it is
-  plugin?: Plugin // something to set up first
+  value?: string
+  plugin?: Plugin
 }
 export interface ChoiceGroup {
   title: string
@@ -48,7 +39,6 @@ export function usePicking(sourceInstances: ComputedRef<Instance[]>, targetIcon:
   const hub = useHub()
   const picker = ref<null | Picker>(null)
   const connecting = ref<null | { plugin: Plugin; then: (instance: string) => void }>(null)
-  // Set up an instance of a plugin, then go on with it.
   function connect(plugin: Plugin, then: (instance: string) => void) {
     connecting.value = { plugin, then }
   }
@@ -56,7 +46,6 @@ export function usePicking(sourceInstances: ComputedRef<Instance[]>, targetIcon:
   const does = (p?: Plugin) => p?.actions?.map((a) => a.title).join('、') || ''
   const emits = (p?: Plugin) => p?.events?.map((e) => e.title).join('、') || ''
   const order = ['processor', 'channel', 'monitor']
-  // The plugins that could be connected: those with something to set up.
   const connectable = (fits: (p: Plugin) => boolean) =>
     hub.plugins
       .filter((p) => !p.singleton && !p.default_instance && fits(p))
@@ -70,8 +59,6 @@ export function usePicking(sourceInstances: ComputedRef<Instance[]>, targetIcon:
     plugin: p,
   })
 
-  // Where a trigger's events come from: everything, or one instance. The
-  // value is the instance, empty for everything.
   function pickSource(title: string, then: (instance: string) => void) {
     const ready: Choice[] = [
       { key: 'any', name: '所有接入', about: '不管事件来自哪个接入，都算', icon: Zap, value: '' },
@@ -101,8 +88,6 @@ export function usePicking(sourceInstances: ComputedRef<Instance[]>, targetIcon:
     }
   }
 
-  // How a condition is worked out: by rows, by an expression, or by asking
-  // whatever offers a "judge" action.
   function pickCondition(title: string, then: (way: string) => void) {
     const judge = (p?: Plugin) => !!p?.actions?.some((a) => a.name === JUDGE)
     picker.value = {
@@ -148,7 +133,6 @@ export function usePicking(sourceInstances: ComputedRef<Instance[]>, targetIcon:
     }
   }
 
-  // What carries an action out: Claude Code, QQ, an HTTP request.
   function pickAction(title: string, then: (instance: string) => void) {
     const ready: Choice[] = [
       {
@@ -178,8 +162,6 @@ export function usePicking(sourceInstances: ComputedRef<Instance[]>, targetIcon:
         {
           title: '接入新的',
           items: connectable((p) => !!p.actions?.length).map((p) =>
-            // a monitor's own description is about what it watches; as an action
-            // it only offers to be told to check now
             fresh(p, p.category === 'monitor' ? `接入后可以让它：${does(p)}` : p.description || does(p)),
           ),
         },
@@ -187,7 +169,6 @@ export function usePicking(sourceInstances: ComputedRef<Instance[]>, targetIcon:
     }
   }
 
-  // What was picked is used as it is, or set up first.
   function choose(c: Choice) {
     const then = picker.value!.then
     picker.value = null

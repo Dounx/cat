@@ -43,9 +43,6 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 const token = "s3cret"
 
-// fakeOneBot is a OneBot 11 forward WebSocket server standing in for the
-// service the user runs. Each connection after the wizard's check is sent one
-// group message; what send_msg is called with is recorded.
 type fakeOneBot struct {
 	*httptest.Server
 	mu    sync.Mutex
@@ -71,7 +68,7 @@ func newFakeOneBot(t *testing.T) *fakeOneBot {
 		n := f.conns
 		f.mu.Unlock()
 		_ = wsjson.Write(ctx, c, map[string]any{"post_type": "meta_event", "meta_event_type": "lifecycle", "self_id": 10001})
-		if n > 1 { // the first connection is the wizard checking the address
+		if n > 1 {
 			go func() {
 				time.Sleep(200 * time.Millisecond)
 				_ = wsjson.Write(ctx, c, map[string]any{
@@ -120,7 +117,6 @@ func (f *fakeOneBot) sentLog() string {
 	return strings.Join(f.sent, "\n")
 }
 
-// host runs the shipped plugin, with its real manifest, under the real plugin host.
 func host(t *testing.T) (*pluginhost.Host, *engine.Engine) {
 	t.Helper()
 	tmp := t.TempDir()
@@ -151,9 +147,6 @@ func host(t *testing.T) (*pluginhost.Host, *engine.Engine) {
 	return ph, e
 }
 
-// TestConnectEndToEnd runs the wizard and the instance it saves against a
-// OneBot service: a wrong address and a wrong token are reported and asked
-// again, then messages flow both ways.
 func TestConnectEndToEnd(t *testing.T) {
 	srv := newFakeOneBot(t)
 	ph, e := host(t)
@@ -183,7 +176,6 @@ func TestConnectEndToEnd(t *testing.T) {
 		}
 	}
 
-	// The wizard goes straight to the address: there is nothing else to choose.
 	waitFor(t, "address form", form(""))
 	if s := state(); s.Step["kind"] != "form" {
 		t.Fatalf("first step: %+v", s.Step)
@@ -210,7 +202,6 @@ func TestConnectEndToEnd(t *testing.T) {
 		return v.Status == engine.StatusRunning
 	})
 
-	// A group message that mentions the bot arrives as an event...
 	waitFor(t, "message event", func() bool {
 		l, _ := e.Store.ListEvents(store.EventFilter{Type: "message.created"})
 		return len(l) >= 1
@@ -223,7 +214,6 @@ func TestConnectEndToEnd(t *testing.T) {
 	if ev.Payload["text"] != "你好" || ev.Payload["mentioned"] != true || ev.Payload["message_id"] != "777" {
 		t.Fatalf("payload: %+v", ev.Payload)
 	}
-	// ...and a reply goes back to the same group, quoting it.
 	out, err := e.Invoke(context.Background(), view.InstanceID, "reply", map[string]any{"text": "喵"}, plugin.InvokeContext{Event: &ev})
 	if err != nil || out["message_id"] != "888" {
 		t.Fatalf("reply: %v %v", out, err)
@@ -236,8 +226,6 @@ func TestConnectEndToEnd(t *testing.T) {
 	}
 }
 
-// An instance saved back when Cat ran NapCat itself has no service to connect
-// to any more: it says so, and what to do, rather than failing obscurely.
 func TestInstanceFromManagedNapCatExplains(t *testing.T) {
 	_, e := host(t)
 	for _, mode := range []string{"managed", "docker"} {

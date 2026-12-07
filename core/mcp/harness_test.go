@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// The hub's table comes out of a config.toml as it went in, and nothing else
-// in the file changes on the way.
 func TestTomlCut(t *testing.T) {
 	const before = "model = \"x\"\n\n[mcp_servers.serena]\ncommand = \"serena\"\ntype = \"stdio\"\n"
 	const table = "[mcp_servers.cat]\nurl = \"http://127.0.0.1:7788/api/mcp\"\n"
@@ -18,9 +16,9 @@ func TestTomlCut(t *testing.T) {
 		t.Fatal("found a table that is not there")
 	}
 	for _, doc := range []string{
-		before + "\n" + table, // as installed
-		"model = \"x\"\n\n" + table + "\n[mcp_servers.serena]\ncommand = \"serena\"\ntype = \"stdio\"\n",                                     // moved up by a rewrite
-		before + "\n[mcp_servers.cat]\nenabled = true\nurl = 'http://127.0.0.1:7788/api/mcp'\n\n[mcp_servers.cat.http_headers]\nA = \"b\"\n", // with more under it
+		before + "\n" + table,
+		"model = \"x\"\n\n" + table + "\n[mcp_servers.serena]\ncommand = \"serena\"\ntype = \"stdio\"\n",
+		before + "\n[mcp_servers.cat]\nenabled = true\nurl = 'http://127.0.0.1:7788/api/mcp'\n\n[mcp_servers.cat.http_headers]\nA = \"b\"\n",
 	} {
 		rest, url, ok := tomlCut(doc, "mcp_servers.cat")
 		if !ok || url != "http://127.0.0.1:7788/api/mcp" || rest != before {
@@ -32,8 +30,6 @@ func TestTomlCut(t *testing.T) {
 	}
 }
 
-// The hub's entry comes out of a DeepSeek Harness patch file, also after the
-// Harness wrote the file anew and its comments went.
 func TestDshCut(t *testing.T) {
 	const before = "# a patch layer\n- id: llm\n  config:\n    url: http://other\n- insert: # magpie\n    - id: magpie-mcp-context7\n      config:\n        url: \"https://mcp.context7.com/mcp\"\n"
 	const entry = "- insert: # cat: added by Cat\n    - id: cat-mcp\n      name: \"@deepseek-ai/dsh-mcp-client\"\n      config:\n        serverName: \"cat\"\n        url: \"http://127.0.0.1:7788/api/mcp\"\n"
@@ -62,7 +58,7 @@ func TestJSONHarnessRoundTrip(t *testing.T) {
 	cases := []struct {
 		id     string
 		envKey string
-		relCfg string // empty when envKey points straight to the file
+		relCfg string
 		urlKey string
 		makeH  func() Harness
 	}{
@@ -87,13 +83,11 @@ func TestJSONHarnessRoundTrip(t *testing.T) {
 				t.Setenv(tc.envKey, missingDir)
 			}
 
-			// Not found when config dir does not exist
 			st := StatusOf(tc.makeH(), url1)
 			if st.Found || st.Installed {
 				t.Fatalf("expected not found, got %+v", st)
 			}
 
-			// Create directory with pre-existing unrelated settings and another MCP server
 			if err := os.MkdirAll(missingDir, 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -117,7 +111,6 @@ func TestJSONHarnessRoundTrip(t *testing.T) {
 				t.Fatalf("expected found & not installed, got %+v", st)
 			}
 
-			// Install url1
 			ctx := context.Background()
 			if err := Install(ctx, tc.id, url1); err != nil {
 				t.Fatalf("Install(%s): %v", tc.id, err)
@@ -127,7 +120,6 @@ func TestJSONHarnessRoundTrip(t *testing.T) {
 				t.Fatalf("after install: %+v", st)
 			}
 
-			// Verify JSON preserves existing keys & sibling server, and writes the right urlKey
 			assertPreserved := func(expectCatURL string) {
 				t.Helper()
 				raw, err := os.ReadFile(cfgPath)
@@ -162,13 +154,11 @@ func TestJSONHarnessRoundTrip(t *testing.T) {
 			}
 			assertPreserved(url1)
 
-			// Stale detection against url2
 			st = StatusOf(tc.makeH(), url2)
 			if !st.Installed || !st.Stale || st.URL != url1 {
 				t.Fatalf("expected stale against url2, got %+v", st)
 			}
 
-			// Reinstall updates to url2 without losing anything
 			if err := Install(ctx, tc.id, url2); err != nil {
 				t.Fatalf("reinstall: %v", err)
 			}
@@ -178,7 +168,6 @@ func TestJSONHarnessRoundTrip(t *testing.T) {
 			}
 			assertPreserved(url2)
 
-			// Uninstall removes cat while preserving sibling server & settings
 			if err := Uninstall(ctx, tc.id); err != nil {
 				t.Fatalf("Uninstall(%s): %v", tc.id, err)
 			}
@@ -219,7 +208,6 @@ func TestBatchInstallAndUninstall(t *testing.T) {
 	t.Setenv("WINDSURF_CONFIG_DIR", windsurfDir)
 	t.Setenv("CLAUDE_DESKTOP_CONFIG", filepath.Join(missingDir, "claude_desktop_config.json"))
 
-	// Seed windsurf with a stale address so InstallAll should update it alongside fresh Cursor install.
 	if err := os.WriteFile(
 		filepath.Join(windsurfDir, "mcp_config.json"),
 		[]byte(`{"mcpServers":{"cat":{"serverUrl":"http://127.0.0.1:9999/api/mcp"}}}`),
@@ -257,13 +245,11 @@ func TestBatchInstallAndUninstall(t *testing.T) {
 		t.Fatalf("missing claude-app should have been skipped: %+v", st)
 	}
 
-	// Running InstallAll again skips already up-to-date harnesses.
 	res2 := installAll(context.Background(), []Harness{cursor(), windsurf(), claudeApp()}, url)
 	if len(res2.Changed) != 0 || len(res2.Failed) != 0 {
 		t.Fatalf("expected no-op second installAll, got %+v", res2)
 	}
 
-	// UninstallAll removes all installed harnesses, even if a harness reports not found.
 	orphanedClaudeDir := filepath.Join(base, "claude-orphan")
 	if err := os.MkdirAll(orphanedClaudeDir, 0o700); err != nil {
 		t.Fatal(err)

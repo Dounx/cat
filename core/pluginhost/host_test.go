@@ -16,8 +16,6 @@ import (
 	"github.com/dounx/cat/core/store"
 )
 
-// The same scenarios run against the echo plugin written with each SDK, so
-// the two SDKs cannot drift apart.
 var flavors = []string{"go", "node"}
 
 func eachSDK(t *testing.T, fn func(t *testing.T, e *engine.Engine, ph *pluginhost.Host)) {
@@ -29,7 +27,6 @@ func eachSDK(t *testing.T, fn func(t *testing.T, e *engine.Engine, ph *pluginhos
 	}
 }
 
-// buildEcho installs the test plugin into root/echo with a plugin.json.
 func buildEcho(t *testing.T, root, flavor string) {
 	t.Helper()
 	dir := filepath.Join(root, "echo")
@@ -119,13 +116,11 @@ func TestPluginLifecycle(t *testing.T) {
 		}
 		waitFor(t, "running", 10*time.Second, func() bool { return status(e, inst.ID) == engine.StatusRunning })
 
-		// The plugin emitted an event on start, carrying its config.
 		started, _ := e.Store.ListEvents(store.EventFilter{Type: "echo.started"})
 		if len(started) != 1 || started[0].Source != inst.ID || started[0].Plugin != "echo" || started[0].Payload["greeting"] != "hi" {
 			t.Fatalf("start event: %+v", started)
 		}
 
-		// Action round trip, including an event emitted from inside the action.
 		out, err := e.Invoke(context.Background(), inst.ID, "echo", map[string]any{"text": "meow"}, plugin.InvokeContext{Event: &started[0]})
 		if err != nil || out["text"] != "meow" || out["trigger"] != "echo.started" {
 			t.Fatalf("echo: %v %v", out, err)
@@ -134,7 +129,6 @@ func TestPluginLifecycle(t *testing.T) {
 			t.Fatal("event emitted by action not stored")
 		}
 
-		// Incremental progress via action.progress notification.
 		var chunks []string
 		var deltas []string
 		out, err = e.Invoke(context.Background(), inst.ID, "stream", map[string]any{"parts": []any{"hel", "lo ", "cat"}}, plugin.InvokeContext{
@@ -158,7 +152,6 @@ func TestPluginLifecycle(t *testing.T) {
 			t.Fatalf("stream deltas = %v", deltas)
 		}
 
-		// A failing action reports its error and partial output.
 		out, err = e.Invoke(context.Background(), inst.ID, "fail", nil, plugin.InvokeContext{})
 		if err == nil || err.Error() != "boom" || out["partial"] != true {
 			t.Fatalf("fail: %v %v", out, err)
@@ -167,7 +160,6 @@ func TestPluginLifecycle(t *testing.T) {
 			t.Fatal("unknown action should fail")
 		}
 
-		// Cancelling the caller's context cancels the handler in the plugin.
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		_, err = e.Invoke(ctx, inst.ID, "wait", nil, plugin.InvokeContext{})
 		cancel()
@@ -175,13 +167,11 @@ func TestPluginLifecycle(t *testing.T) {
 			t.Fatal("wait should time out")
 		}
 
-		// Ingress round trip.
 		resp, err := e.Ingress(context.Background(), inst.ID, plugin.IngressRequest{Method: "POST", Path: "/", Body: []byte("ping")})
 		if err != nil || resp.Status != 200 || string(resp.Body) != "got:ping" {
 			t.Fatalf("ingress: %+v %v", resp, err)
 		}
 
-		// Crash: the host notices, restarts the process, and state persisted.
 		_, _ = e.Invoke(context.Background(), inst.ID, "crash", nil, plugin.InvokeContext{})
 		waitFor(t, "error status after crash", 5*time.Second, func() bool { return status(e, inst.ID) == engine.StatusError })
 		waitFor(t, "restart", 10*time.Second, func() bool { return status(e, inst.ID) == engine.StatusRunning })

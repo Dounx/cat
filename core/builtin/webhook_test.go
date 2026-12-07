@@ -175,7 +175,6 @@ func TestWebhookSyncCustomStatusHeadersAndBody(t *testing.T) {
 	}
 	waitInstanceRunning(t, eng, hook.ID)
 
-	// 1. JSON body + custom status + custom headers (targeting explicit webhook instance)
 	rule, err := eng.SaveRule(rules.Rule{
 		Name:    "sync-json",
 		Enabled: true,
@@ -213,7 +212,6 @@ func TestWebhookSyncCustomStatusHeadersAndBody(t *testing.T) {
 		t.Fatalf("unexpected run step output: %+v", runs[0])
 	}
 
-	// 2. Plain text body + explicit content_type override
 	if err := eng.DeleteRule(rule.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +238,6 @@ func TestWebhookSyncCustomStatusHeadersAndBody(t *testing.T) {
 		t.Fatalf("text response mismatch: status=%d ct=%q body=%q", status, hdr.Get("Content-Type"), body)
 	}
 
-	// 3. Auto text/plain when body is plain text and content_type is omitted
 	list, _ := eng.Rules()
 	for _, r := range list {
 		_ = eng.DeleteRule(r.ID)
@@ -270,7 +267,6 @@ func TestWebhookSyncCustomStatusHeadersAndBody(t *testing.T) {
 func TestWebhookSyncSourceAndMultiStepGraphPipeline(t *testing.T) {
 	eng, srv := setupWebhookTestServer(t)
 
-	// Downstream HTTP API called mid-pipeline
 	downstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var in map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&in)
@@ -293,9 +289,6 @@ func TestWebhookSyncSourceAndMultiStepGraphPipeline(t *testing.T) {
 	waitInstanceRunning(t, eng, hook.ID)
 	waitInstanceRunning(t, eng, "http")
 
-	// Graph: trigger -> condition (payload.action == "ping")
-	//   then -> http.request -> $source.respond (200 JSON)
-	//   else -> $source.respond (400 JSON object)
 	_, err = eng.SaveRule(rules.Rule{
 		Name:    "webhook-api",
 		Enabled: true,
@@ -356,7 +349,6 @@ func TestWebhookSyncSourceAndMultiStepGraphPipeline(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Branch 1: action == "ping"
 	status, hdr, body := postIngress(t, srv.URL+"/ingress/"+hook.ID, `{"action":"ping","msg":"hello world"}`, nil)
 	if status != 200 || hdr.Get("Content-Type") != "application/json" {
 		t.Fatalf("ping branch: status=%d ct=%q body=%q", status, hdr.Get("Content-Type"), body)
@@ -369,7 +361,6 @@ func TestWebhookSyncSourceAndMultiStepGraphPipeline(t *testing.T) {
 		t.Fatalf("unexpected ping response: %+v", res1)
 	}
 
-	// Branch 2: action == "unknown" -> 400 with map body marshaled to JSON
 	status, hdr, body = postIngress(t, srv.URL+"/ingress/"+hook.ID, `{"action":"unknown"}`, nil)
 	if status != 400 || hdr.Get("Content-Type") != "application/json" {
 		t.Fatalf("else branch: status=%d ct=%q body=%q", status, hdr.Get("Content-Type"), body)
@@ -418,7 +409,6 @@ func TestWebhookSyncTimeoutAndCleanup(t *testing.T) {
 		t.Fatal("expected pre-generated event ID before Emit")
 	}
 
-	// After timeout, pending entry must be cleaned up: late respond returns error cleanly.
 	_, err = inst.Invoke(context.Background(), "respond", map[string]any{"body": "too late"}, plugin.InvokeContext{
 		Event: &event.Event{ID: emittedID},
 	})
@@ -430,7 +420,6 @@ func TestWebhookSyncTimeoutAndCleanup(t *testing.T) {
 func TestWebhookRespondEdgeCasesAndStopUnblocks(t *testing.T) {
 	_, factory := webhookFactory(t)
 
-	// 1. Calling respond twice or without pending request returns clean error without panicking.
 	inst, err := factory(map[string]any{"sync_response": true, "response_timeout": 5})
 	if err != nil {
 		t.Fatal(err)
@@ -442,18 +431,15 @@ func TestWebhookRespondEdgeCasesAndStopUnblocks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// No event in InvokeContext
 	if _, err := inst.Invoke(context.Background(), "respond", map[string]any{"body": "x"}, plugin.InvokeContext{}); err == nil {
 		t.Fatal("expected error when InvokeContext.Event is nil")
 	}
-	// Unknown event ID
 	if _, err := inst.Invoke(context.Background(), "respond", map[string]any{"body": "x"}, plugin.InvokeContext{
 		Event: &event.Event{ID: "non-existent"},
 	}); err == nil {
 		t.Fatal("expected error for unknown event ID")
 	}
 
-	// Start a real in-flight sync request
 	doneCh := make(chan plugin.IngressResponse, 1)
 	go func() {
 		r, _ := inst.HandleIngress(context.Background(), plugin.IngressRequest{Method: "POST", Body: []byte(`{"k":"v"}`)})
@@ -461,12 +447,10 @@ func TestWebhookRespondEdgeCasesAndStopUnblocks(t *testing.T) {
 	}()
 	ev := <-eventCh
 
-	// Invalid status should fail WITHOUT consuming pending channel
 	if _, err := inst.Invoke(context.Background(), "respond", map[string]any{"status": 999, "body": "bad"}, plugin.InvokeContext{Event: ev}); err == nil {
 		t.Fatal("expected error for invalid status 999")
 	}
 
-	// First valid respond succeeds
 	out, err := inst.Invoke(context.Background(), "respond", map[string]any{"status": "202", "body": "accepted"}, plugin.InvokeContext{Event: ev})
 	if err != nil || out["responded"] != true || out["status"] != 202 || out["event_id"] != ev.ID {
 		t.Fatalf("first respond failed: out=%+v err=%v", out, err)
@@ -476,12 +460,10 @@ func TestWebhookRespondEdgeCasesAndStopUnblocks(t *testing.T) {
 		t.Fatalf("unexpected ingress response: %+v", resp)
 	}
 
-	// Second respond for the same event returns clean error
 	if _, err := inst.Invoke(context.Background(), "respond", map[string]any{"body": "second"}, plugin.InvokeContext{Event: ev}); err == nil {
 		t.Fatal("expected error on second respond for the same event")
 	}
 
-	// 2. Context cancellation returns 499 and cleans up pending entry.
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		r, _ := inst.HandleIngress(ctx, plugin.IngressRequest{Method: "POST", Body: []byte(`{}`)})
@@ -493,13 +475,11 @@ func TestWebhookRespondEdgeCasesAndStopUnblocks(t *testing.T) {
 	if resp.Status != 499 {
 		t.Fatalf("cancelled status = %d, want 499", resp.Status)
 	}
-	// Give defer cleanup a moment if needed, then verify respond fails
 	time.Sleep(10 * time.Millisecond)
 	if _, err := inst.Invoke(context.Background(), "respond", map[string]any{"body": "after cancel"}, plugin.InvokeContext{Event: evCancelled}); err == nil {
 		t.Fatal("expected error when responding after context cancellation")
 	}
 
-	// 3. Stop() unblocks pending sync requests with 503 immediately.
 	go func() {
 		r, _ := inst.HandleIngress(context.Background(), plugin.IngressRequest{Method: "POST", Body: []byte(`{}`)})
 		doneCh <- r

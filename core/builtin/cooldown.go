@@ -126,7 +126,6 @@ func (c *cooldown) Invoke(_ context.Context, action string, p map[string]any, ic
 		}
 	}
 	if len(c.seen) > cooldownMax {
-		// Evict earliest-expiring entry if map grows beyond cap.
 		var oldestKey string
 		var oldestTime time.Time
 		for k, u := range c.seen {

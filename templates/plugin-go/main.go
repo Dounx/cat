@@ -1,8 +1,3 @@
-// A minimal Cat plugin. Build with:
-//
-//	go build -o cat-plugin-hello .
-//
-// then start Cat with --plugins pointing at the directory that contains this one.
 package main
 
 import (
@@ -15,11 +10,8 @@ import (
 
 func main() { cat.Run(New()) }
 
-// New returns the plugin; keeping it separate from main makes it testable.
 func New() cat.Plugin {
 	return cat.Plugin{
-		// Start runs once per instance. Return when ready; keep working in
-		// goroutines until ctx is cancelled.
 		Start: func(ctx context.Context, h *cat.Host) error {
 			interval := 60 * time.Second
 			if n, ok := h.Config["interval"].(float64); ok && n > 0 {
@@ -42,8 +34,6 @@ func New() cat.Plugin {
 			return nil
 		},
 		Actions: map[string]cat.ActionFunc{
-			// The returned object is the step's output: later steps read it
-			// as {{ steps.<id>.text }}.
 			"greet": func(_ context.Context, h *cat.Host, p map[string]any, _ cat.ActionContext) (any, error) {
 				greeting := h.String("greeting")
 				if greeting == "" {

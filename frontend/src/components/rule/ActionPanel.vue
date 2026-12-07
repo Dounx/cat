@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// The panel of an action node: what carries it out, which of the things that
-// can do, and with what.
 import { computed } from 'vue'
 import { useHub } from '../../hub'
 import { useEditor } from '../../editor/context'
@@ -26,16 +24,13 @@ const {
   pickAction,
 } = useEditor()
 
-// A count typed into a field: a whole number from 0 up to `max`, or nothing.
 const clamp = (typed: string, max: number) => Math.min(max, Math.max(0, Math.floor(Number(typed) || 0))) || undefined
 
-// Show the live streaming reply toggle on AI/processor actions and chat actions.
 const canStreamReply = computed(() => {
   const plugin = hub.pluginOf(hub.instanceOf(props.node.instance)?.plugin || '')
   return plugin?.category === 'processor' || props.node.action === 'chat'
 })
 
-// Change what the node uses, keeping its action if the new one can do it too.
 function retarget() {
   pickAction('换一个来执行', (instance) => {
     const n = props.node

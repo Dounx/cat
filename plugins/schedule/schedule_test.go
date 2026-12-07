@@ -28,7 +28,6 @@ func at(loc *time.Location, s string) time.Time {
 	return t
 }
 
-// clock is a wall clock the test moves by hand.
 type clock struct {
 	mu sync.Mutex
 	t  time.Time
@@ -46,13 +45,10 @@ func (c *clock) set(t time.Time) {
 	c.t = t
 }
 
-// The plugin runs on one fake clock for the whole test binary: loops left over
-// from earlier tests keep reading it, so it is never swapped out.
 var fake = &clock{}
 
 func init() { now, tick = fake.now, 5*time.Millisecond }
 
-// useClock sets the fake clock to start.
 func useClock(_ *testing.T, start time.Time) *clock {
 	fake.set(start)
 	return fake
@@ -78,24 +74,24 @@ func quiet(t *testing.T, h *cattest.Harness) {
 }
 
 func TestNext(t *testing.T) {
-	from := "2026-11-10 08:59:30" // a Tuesday
+	from := "2026-11-10 08:59:30"
 	cases := []struct{ when, want string }{
 		{"9:00", "2026-11-10 09:00:00"},
 		{"8：30", "2026-11-11 08:30:00"},
 		{"0 9 * * *", "2026-11-10 09:00:00"},
 		{"*/15 * * * *", "2026-11-10 09:00:00"},
-		{"59 8 * * *", "2026-11-11 08:59:00"}, // this minute has already begun
+		{"59 8 * * *", "2026-11-11 08:59:00"},
 		{"0 9 * * 1-5", "2026-11-10 09:00:00"},
 		{"0 9 * * sat,sun", "2026-11-14 09:00:00"},
 		{"0 9 * * 7", "2026-11-15 09:00:00"},
 		{"30 18 1 * *", "2026-12-01 18:30:00"},
 		{"0 0 1 jan *", "2027-01-01 00:00:00"},
-		{"0 9 13 * 5", "2026-11-13 09:00:00"}, // day-of-month or day-of-week
+		{"0 9 13 * 5", "2026-11-13 09:00:00"},
 		{"0 9 15 * 5", "2026-11-13 09:00:00"},
 		{"0 0 29 2 *", "2028-02-29 00:00:00"},
 		{"0 8-18/5 * * *", "2026-11-10 13:00:00"},
 		{"@every 30m", "2026-11-10 09:00:00"},
-		{"@every 2h", "2026-11-10 10:00:00"}, // on round times, not from when Cat started
+		{"@every 2h", "2026-11-10 10:00:00"},
 		{"@every 48h", "2026-11-11 00:00:00"},
 		{"@daily", "2026-11-11 00:00:00"},
 		{"@hourly", "2026-11-10 09:00:00"},
@@ -115,14 +111,12 @@ func TestNext(t *testing.T) {
 	}
 }
 
-// Clocks that jump must not stall or loop the search.
 func TestNextAcrossClockChange(t *testing.T) {
 	la := mustLoad("America/Los_Angeles")
 	s, _, err := parseWhen(strings.Fields("30 2 * * *"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 02:30 does not exist on 2026-03-08: the next one is a day later.
 	if got := s.next(at(la, "2026-03-08 01:00:00"), la).Format("2006-01-02 15:04"); got != "2026-03-09 02:30" {
 		t.Errorf("spring forward: next = %s", got)
 	}
@@ -170,7 +164,7 @@ func TestFiresOnTime(t *testing.T) {
 	if ev.Conversation.ID != "0 9 * * * 汇总昨天的  GitHub 通知" || ev.Conversation.Name != "汇总昨天的  GitHub 通知" {
 		t.Errorf("conversation = %+v", ev.Conversation)
 	}
-	quiet(t, h) // once per scheduled time
+	quiet(t, h)
 
 	c.set(at(shanghai, "2026-11-10 09:30:00"))
 	if ev := h.NextEvent(); ev.Payload["text"] != "" || ev.Conversation.Name != "30 9 * * *" {
@@ -182,12 +176,9 @@ func TestFiresOnTime(t *testing.T) {
 	}
 }
 
-// Rules say when to fire in their trigger nodes: the instance's own settings
-// may be empty, and each event names the triggers that asked for its time.
 func TestSchedulesFromRules(t *testing.T) {
 	c := useClock(t, at(shanghai, "2026-11-10 08:59:30"))
 	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"timezone": "Asia/Shanghai"}})
-	// Cat hands the triggers over before the instance starts.
 	errs, err := h.SetTriggers(
 		cat.Trigger{ID: "t-9", Params: map[string]any{"schedules": "9:00"}},
 		cat.Trigger{ID: "t-both", Params: map[string]any{"schedules": "9:00\n10:00 写周报"}},
@@ -204,10 +195,8 @@ func TestSchedulesFromRules(t *testing.T) {
 	if ev := h.NextEvent(); ev.Payload["time"] != "09:00" || strings.Join(ev.Triggers, ",") != "t-9,t-both" {
 		t.Fatalf("event: %v for %v", ev.Payload, ev.Triggers)
 	}
-	quiet(t, h) // one event for a time, however many rules ask for it
+	quiet(t, h)
 
-	// A rule is added while the instance runs. Its time counts from now: the
-	// 9:30 that has passed is not fired late.
 	c.set(at(shanghai, "2026-11-10 09:40:00"))
 	if errs, err := h.SetTriggers(
 		cat.Trigger{ID: "t-both", Params: map[string]any{"schedules": "9:00\n10:00 写周报"}},
@@ -225,7 +214,6 @@ func TestSchedulesFromRules(t *testing.T) {
 		t.Fatalf("event: %v for %v", ev.Payload, ev.Triggers)
 	}
 
-	// With no rule asking there is nothing to fire, which is not a failure.
 	if _, err := h.SetTriggers(); err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +224,6 @@ func TestSchedulesFromRules(t *testing.T) {
 	}
 }
 
-// The machine slept through 9:00. By default that occurrence is dropped.
 func TestMissedIsSkipped(t *testing.T) {
 	c := useClock(t, at(shanghai, "2026-11-10 08:00:00"))
 	h := start(t, map[string]any{"schedules": "9:00 早报"}, nil)
@@ -251,21 +238,18 @@ func TestMissedIsSkipped(t *testing.T) {
 func TestCatchUp(t *testing.T) {
 	c := useClock(t, at(shanghai, "2026-11-10 08:00:00"))
 	h := start(t, map[string]any{"schedules": "@every 1h 喝水", "catch_up": true}, nil)
-	// Three were missed; one event makes up for them, for the latest.
 	c.set(at(shanghai, "2026-11-10 11:20:00"))
 	ev := h.NextEvent()
 	if ev.Payload["scheduled"] != "2026-11-10T11:00:00+08:00" || ev.Payload["missed"] != true {
 		t.Errorf("payload = %v", ev.Payload)
 	}
 	quiet(t, h)
-	// Waking up just after a scheduled time is not a miss.
 	c.set(at(shanghai, "2026-11-10 15:00:40"))
 	if ev := h.NextEvent(); ev.Payload["time"] != "15:00" || ev.Payload["missed"] != false {
 		t.Errorf("payload = %v", ev.Payload)
 	}
 }
 
-// Cat was not running at 9:00; with catch-up the next start makes up for it.
 func TestCatchUpAcrossRestart(t *testing.T) {
 	cfg := map[string]any{"schedules": "9:00 早报", "catch_up": true}
 	c := useClock(t, at(shanghai, "2026-11-09 20:00:00"))
@@ -280,11 +264,9 @@ func TestCatchUpAcrossRestart(t *testing.T) {
 	if ev := h2.NextEvent(); ev.Payload["scheduled"] != "2026-11-10T09:00:00+08:00" || ev.Payload["missed"] != true {
 		t.Errorf("payload = %v", ev.Payload)
 	}
-	// And only once: a third start has nothing left to make up for.
 	h3 := start(t, cfg, map[string]string{stateKey("9:00 早报\x00Asia/Shanghai"): h2.State(stateKey("9:00 早报\x00Asia/Shanghai"))})
 	quiet(t, h3)
 
-	// Without catch-up the same restart stays silent.
 	h4 := start(t, map[string]any{"schedules": "9:00 早报"}, map[string]string{stateKey("9:00 早报\x00Asia/Shanghai"): saved})
 	quiet(t, h4)
 }
@@ -314,11 +296,9 @@ func TestFireAction(t *testing.T) {
 	if _, err := h.Invoke("fire", map[string]any{"schedule": "月报"}, nil); err == nil {
 		t.Error("unknown schedule: want an error")
 	}
-	quiet(t, h) // firing by hand does not disturb the timetable
+	quiet(t, h)
 }
 
-// A rule says beside its times which time zone they are in and whether a
-// missed one is made up for; the instance needs no settings for it.
 func TestSettingsFromRules(t *testing.T) {
 	c := useClock(t, at(shanghai, "2026-11-10 07:59:00"))
 	h := cattest.New(t, New(), cattest.Options{})
@@ -333,7 +313,6 @@ func TestSettingsFromRules(t *testing.T) {
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
-	// 9:00 in Tokyo is 8:00 in Shanghai: the same line, another time.
 	c.set(at(shanghai, "2026-11-10 08:00:01"))
 	if ev := h.NextEvent(); ev.Payload["scheduled"] != "2026-11-10T09:00:00+09:00" || strings.Join(ev.Triggers, ",") != "t-tokyo" {
 		t.Fatalf("event: %v for %v", ev.Payload, ev.Triggers)
@@ -342,7 +321,6 @@ func TestSettingsFromRules(t *testing.T) {
 	if ev := h.NextEvent(); ev.Payload["scheduled"] != "2026-11-10T09:00:00+08:00" || strings.Join(ev.Triggers, ",") != "t-sh" {
 		t.Fatalf("event: %v for %v", ev.Payload, ev.Triggers)
 	}
-	// Both are slept through: only the rule that asked for it is caught up.
 	c.set(at(shanghai, "2026-11-11 12:00:00"))
 	if ev := h.NextEvent(); ev.Payload["missed"] != true || strings.Join(ev.Triggers, ",") != "t-tokyo" {
 		t.Fatalf("event: %v for %v", ev.Payload, ev.Triggers)

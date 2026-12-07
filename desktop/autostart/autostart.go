@@ -1,4 +1,3 @@
-// Package autostart registers the app to launch when the user logs in.
 package autostart
 
 import (
@@ -34,7 +33,6 @@ func path() (string, error) {
 	return "", nil
 }
 
-// Enabled reports whether launch-at-login is currently registered.
 func Enabled() bool {
 	if runtime.GOOS == "windows" {
 		return exec.Command("reg", "query", `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, "/v", "Cat").Run() == nil
@@ -47,8 +45,6 @@ func Enabled() bool {
 	return err == nil
 }
 
-// Set registers or removes launch-at-login. The app is started with --hidden
-// so it comes up in the tray without opening a window.
 func Set(on bool) error {
 	bin, err := exe()
 	if err != nil {

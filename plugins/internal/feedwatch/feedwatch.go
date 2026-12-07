@@ -1,7 +1,3 @@
-// Package feedwatch is the engine behind the RSS and RSSHub plugins: it polls
-// feeds, remembers which items it has seen and emits an event for each new
-// one. The two plugins differ only in what a subscription is — a feed URL, or
-// a route on an RSSHub instance.
 package feedwatch
 
 import (
@@ -30,44 +26,37 @@ import (
 
 const (
 	defaultHub      = "https://rsshub.app"
-	defaultInterval = 10 // minutes
+	defaultInterval = 10
 	maxBody         = 16 << 20
-	maxSeen         = 2000 // remembered item keys per feed
+	maxSeen         = 2000
 	summaryRunes    = 500
 	userAgent       = "Cat-RSS/0.1 (+https://github.com/dounx/cat)"
 )
 
-// sub is one subscribed feed.
 type sub struct {
-	Spec string // as the user wrote it (normalised); also the conversation id
-	URL  string // what is actually fetched; may carry the access key
-	Hub  bool   // an RSSHub route rather than a plain feed URL
+	Spec string
+	URL  string
+	Hub  bool
 
-	// How it is watched, as the rules that ask for it (or the instance's
-	// settings) say: the shortest time between checks anyone asks for, and
-	// whether anyone wants the items already there the first time.
 	every    atomic.Int64
 	existing atomic.Bool
 
-	mu sync.Mutex // one fetch at a time: the poll loop and "check" can overlap
+	mu sync.Mutex
 }
 
 func (s *sub) Label() string           { return s.Spec }
 func (s *sub) Interval() time.Duration { return time.Duration(s.every.Load()) }
 
-// subState is what is remembered about a feed between polls and restarts.
 type subState struct {
-	Seen     []string `json:"seen"` // hashed item keys, newest first
+	Seen     []string `json:"seen"`
 	ETag     string   `json:"etag,omitempty"`
 	Modified string   `json:"modified,omitempty"`
 }
 
-// watcher polls the subscriptions: those in the instance's own settings and
-// those the rules ask for in their trigger nodes.
 type watcher struct {
 	kind   Kind
-	hub    string // RSSHub: where the routes are fetched from
-	secret string // RSSHub access key, kept out of logs
+	hub    string
+	secret string
 	client *http.Client
 	subs   watchlist.List[*sub]
 	poll   *poller.Poller[*sub]
@@ -78,8 +67,6 @@ func isURL(s string) bool {
 	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
 }
 
-// route normalises an RSSHub route: "rsshub://a/b" and "/a/b" are the same.
-// It reports false for anything that isn't one.
 func route(s string) (string, bool) {
 	if strings.HasPrefix(strings.ToLower(s), "rsshub://") {
 		return "/" + strings.TrimLeft(s[len("rsshub://"):], "/"), true
@@ -87,8 +74,6 @@ func route(s string) (string, bool) {
 	return s, strings.HasPrefix(s, "/")
 }
 
-// parseSpec reads one subscription as a person writes it: a feed's address
-// for RSS, a route for RSSHub. Each kind points at the other's plugin.
 func parseSpec(kind Kind, line string) (string, error) {
 	spec, isRoute := route(line)
 	if kind == RSSHub {
@@ -115,8 +100,6 @@ func parseSpec(kind Kind, line string) (string, error) {
 	return line, nil
 }
 
-// parseSpecs reads a multi-line list of subscriptions, dropping blanks,
-// comments and repeats.
 func parseSpecs(kind Kind, text string) ([]string, error) {
 	var out []string
 	seen := map[string]bool{}
@@ -137,7 +120,6 @@ func parseSpecs(kind Kind, text string) ([]string, error) {
 	return out, nil
 }
 
-// field is the setting, and the trigger parameter, that lists subscriptions.
 func (k Kind) field() string {
 	if k == RSSHub {
 		return "routes"
@@ -152,9 +134,6 @@ func (k Kind) noun() string {
 	return "订阅源"
 }
 
-// pace reads how to watch from a trigger's parameters or the instance's
-// settings: the time between checks, and whether to announce what is already
-// there the first time.
 func pace(params map[string]any) (every time.Duration, existing bool) {
 	minutes := float64(defaultInterval)
 	switch v := params["interval"].(type) {
@@ -168,8 +147,6 @@ func pace(params map[string]any) (every time.Duration, existing bool) {
 	return time.Duration(max(minutes, 1) * float64(time.Minute)), params["emit_existing"] == true
 }
 
-// parse reads the subscriptions a rule's trigger (or the instance's settings)
-// lists, with what it says beside them about how to watch.
 func (w *watcher) parse(params map[string]any) ([]*sub, error) {
 	text, _ := params[w.kind.field()].(string)
 	specs, err := parseSpecs(w.kind, text)
@@ -186,13 +163,9 @@ func (w *watcher) parse(params map[string]any) ([]*sub, error) {
 	return subs, nil
 }
 
-// list is the subscriptions of an instance, yet to be read.
 func (w *watcher) list() watchlist.List[*sub] {
 	return watchlist.List[*sub]{
 		Field: w.kind.field(), Parse: w.parse, Key: func(s *sub) string { return s.Spec },
-		// A subscription wanted in several ways is checked as often as the
-		// most impatient asks, and what is already there is announced if
-		// anyone wants it.
 		Merge: func(kept *sub, wanted []*sub) {
 			every, existing := wanted[0].Interval(), false
 			for _, s := range wanted {
@@ -223,7 +196,6 @@ func newWatcher(kind Kind, cfg map[string]any) (*watcher, error) {
 	return w, w.subs.Init(cfg)
 }
 
-// newSub works out what to fetch for a subscription.
 func (w *watcher) newSub(spec string) *sub {
 	if w.kind != RSSHub {
 		return &sub{Spec: spec, URL: spec}
@@ -245,7 +217,6 @@ func hash(s string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// itemKey identifies an item across polls.
 func itemKey(it item) string {
 	switch {
 	case it.ID != "":
@@ -256,7 +227,6 @@ func itemKey(it item) string {
 	return hash(it.Title + "\x00" + it.RawDate)
 }
 
-// scrub keeps the access key (part of the URL) out of logs and the UI.
 func (w *watcher) scrub(err error) error {
 	if err == nil || w.secret == "" {
 		return err
@@ -265,8 +235,6 @@ func (w *watcher) scrub(err error) error {
 	return errors.New(strings.ReplaceAll(msg, w.secret, "<key>"))
 }
 
-// fetch downloads and parses a feed. It returns nil without an error when the
-// server says nothing changed since st was recorded.
 func (w *watcher) fetch(ctx context.Context, s *sub, st *subState) (*feed, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", s.URL, nil)
 	if err != nil {
@@ -322,9 +290,6 @@ func (w *watcher) fetch(ctx context.Context, s *sub, st *subState) (*feed, error
 	return f, nil
 }
 
-// hubError pulls the reason out of RSSHub's HTML error page. RSSHub answers
-// 503 for most failures (a wrong access key, an upstream site refusing it),
-// so the status code alone says little.
 func hubError(page []byte) string {
 	text := html.UnescapeString(oneLine(reTag.ReplaceAllString(string(page), " ")))
 	m := reHubError.FindStringSubmatch(text)
@@ -336,8 +301,6 @@ func hubError(page []byte) string {
 
 var reHubError = regexp.MustCompile(`Error Message:\s*(.+?)\s+Route:`)
 
-// check fetches one feed and emits its new items, oldest first. It returns
-// how many were emitted.
 func (w *watcher) check(ctx context.Context, h *cat.Host, s *sub) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -351,7 +314,7 @@ func (w *watcher) check(ctx context.Context, h *cat.Host, s *sub) (int, error) {
 	if err != nil {
 		return 0, w.scrub(err)
 	}
-	if f == nil { // not modified
+	if f == nil {
 		return 0, nil
 	}
 
@@ -359,7 +322,6 @@ func (w *watcher) check(ctx context.Context, h *cat.Host, s *sub) (int, error) {
 	for _, k := range st.Seen {
 		old[k] = true
 	}
-	// A feed seen for the first time only sets the baseline, unless asked otherwise.
 	announce := known || s.existing.Load()
 	current := make([]string, 0, len(f.Items))
 	inDoc := map[string]bool{}
@@ -377,7 +339,7 @@ func (w *watcher) check(ctx context.Context, h *cat.Host, s *sub) (int, error) {
 	}
 
 	emitted, failed := 0, map[string]bool{}
-	for i := len(fresh) - 1; i >= 0; i-- { // feeds list newest first
+	for i := len(fresh) - 1; i >= 0; i-- {
 		if _, err := h.Emit(w.event(s, f, fresh[i])); err != nil {
 			h.Log("error", "%s：发出事件失败：%v", s.Spec, err)
 			failed[itemKey(fresh[i])] = true
@@ -401,7 +363,7 @@ func (w *watcher) check(ctx context.Context, h *cat.Host, s *sub) (int, error) {
 		seen = seen[:max(maxSeen, 2*len(current))]
 	}
 	st.Seen = seen
-	if len(failed) > 0 { // make sure the next poll downloads the feed again
+	if len(failed) > 0 {
 		st.ETag, st.Modified = "", ""
 	}
 	if data, err := json.Marshal(st); err == nil {
@@ -472,7 +434,7 @@ func (w *watcher) event(s *sub, f *feed, it item) cat.Event {
 		Type:         "feed.item",
 		Conversation: &cat.Conversation{ID: s.Spec, Kind: "channel", Name: name},
 		Payload:      payload,
-		Triggers:     w.subs.AskedBy(s.Spec), // the rules that asked for this feed take it as theirs
+		Triggers:     w.subs.AskedBy(s.Spec),
 	}
 	if it.Author != "" {
 		ev.Actor = &cat.Actor{ID: it.Author, Name: it.Author}
@@ -480,23 +442,17 @@ func (w *watcher) event(s *sub, f *feed, it item) cat.Event {
 	return ev
 }
 
-// Kind is what a plugin's subscriptions are.
 type Kind int
 
 const (
-	RSS    Kind = iota // feed URLs, in "feeds"
-	RSSHub             // routes on one RSSHub instance, in "routes"
+	RSS Kind = iota
+	RSSHub
 )
 
-// New builds a plugin of the given kind. What it watches is said in the
-// trigger nodes of rules, and may be listed in the instance's settings too,
-// under the same name: "feeds" (RSS) or "routes" (RSSHub). How often to look,
-// and whether to announce what is already there, is said beside it. Its "check" action takes the
-// subscription to check in "feed" or "route".
 func New(kind Kind) cat.Plugin {
 	var (
 		mu sync.Mutex
-		w  *watcher // set once the instance has started
+		w  *watcher
 	)
 	started := func() *watcher {
 		mu.Lock()
@@ -515,7 +471,7 @@ func New(kind Kind) cat.Plugin {
 			}
 			mu.Lock()
 			w = nw
-			nw.subs.Ask(h.Triggers()) // under mu: a change of triggers comes after, not in between
+			nw.subs.Ask(h.Triggers())
 			mu.Unlock()
 			if n := len(nw.subs.Items()); n > 0 {
 				h.Log("info", "订阅 %d 个%s", n, noun)
@@ -525,13 +481,10 @@ func New(kind Kind) cat.Plugin {
 			go nw.poll.Run(ctx, h)
 			return nil
 		},
-		// The rules changed what they ask for. Before the instance has started
-		// there is only the reading of it to check; Start picks up the rest.
 		Triggers: func(_ context.Context, h *cat.Host, list []cat.Trigger) map[string]string {
 			mu.Lock()
 			defer mu.Unlock()
 			if w == nil {
-				// Whatever is wrong with the settings, Start says so.
 				probe := (&watcher{kind: kind}).list()
 				_ = probe.Init(h.Config)
 				return probe.Check(list)
@@ -541,7 +494,7 @@ func New(kind Kind) cat.Plugin {
 			if n := len(w.subs.Items()); len(added) > 0 || n != before {
 				h.Log("info", "规则要订阅的%s有变化：现在订阅 %d 个", noun, n)
 			}
-			w.poll.Wake() // a new subscription is looked at now, and a new pace is kept from now
+			w.poll.Wake()
 			return errs
 		},
 		Actions: map[string]cat.ActionFunc{

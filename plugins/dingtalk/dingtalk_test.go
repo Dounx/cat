@@ -17,9 +17,6 @@ import (
 	"github.com/dounx/cat/sdk/go/cattest"
 )
 
-// fakeDingtalk is a little of the open platform: it gives out a token, opens
-// a stream connection over which it pushes the queued bot messages, and
-// records what is sent through it.
 type fakeDingtalk struct {
 	*httptest.Server
 	mu     sync.Mutex
@@ -50,7 +47,7 @@ func newFake(t *testing.T) *fakeDingtalk {
 					return
 				}
 			}
-			for { // the acknowledgements, until the bot hangs up
+			for {
 				if _, _, err := conn.Read(r.Context()); err != nil {
 					return
 				}
@@ -103,7 +100,6 @@ func TestReceiveReplyAndSend(t *testing.T) {
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
-	// the two come over the same connection, each handled on its own
 	got := map[string]cat.Event{}
 	for range 2 {
 		ev := h.NextEvent()
@@ -121,8 +117,6 @@ func TestReceiveReplyAndSend(t *testing.T) {
 		t.Fatalf("private message: %+v %+v", private.Conversation, private.Payload)
 	}
 
-	// The address a message came with is DingTalk's or it is not used; this
-	// one came without, so the reply goes through the open platform.
 	if at := webhook(&group); at != "https://oapi.dingtalk.com/robot/sendBySession?session=s1" {
 		t.Errorf("webhook of the group message: %q", at)
 	}
@@ -232,7 +226,6 @@ func TestWebhookAnswerFallbackAndSplit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Session webhook takes a long message split across chunks.
 	long := strings.Repeat("a", maxText-10) + "\n" + strings.Repeat("b", 500)
 	out, err := b.send(context.Background(), "cidGROUP", hook.URL, long, true)
 	if err != nil || out.(map[string]any)["sent"] != 2 {
@@ -246,7 +239,6 @@ func TestWebhookAnswerFallbackAndSplit(t *testing.T) {
 	if nHook != 2 || firstHook["msgtype"] != "markdown" {
 		t.Fatalf("hooked %d: %+v", nHook, firstHook)
 	}
-	// When the session webhook rejects, send falls back to the open platform.
 	if _, err := b.send(context.Background(), "cidGROUP", hook.URL, "fallback", false); err != nil {
 		t.Fatalf("fallback send: %v", err)
 	}

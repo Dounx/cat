@@ -15,7 +15,7 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/emersion/go-message"
-	_ "github.com/emersion/go-message/charset" // mail in other charsets than UTF-8
+	_ "github.com/emersion/go-message/charset"
 	"github.com/emersion/go-message/mail"
 	"golang.org/x/net/html"
 
@@ -23,14 +23,10 @@ import (
 )
 
 const (
-	// sentHeader marks the mail this plugin sent, so that a copy that comes
-	// back to the same mailbox does not start a rule again.
 	sentHeader = "X-Cat-Sent"
-	// maxFetch is how much of a message is read; maxBody how much of its
-	// text is kept; maxBlob is the per-attachment cap.
-	maxFetch = 12 << 20
-	maxBody  = 20000
-	maxBlob  = 10 << 20
+	maxFetch   = 12 << 20
+	maxBody    = 20000
+	maxBlob    = 10 << 20
 )
 
 func str(m map[string]any, key string) string {
@@ -75,7 +71,6 @@ func newAccount(cfg map[string]any) (*account, error) {
 	return a, nil
 }
 
-// open connects to the IMAP server, logs in and selects the mailbox to read.
 func (a *account) open() (*imapclient.Client, *imap.SelectData, error) {
 	host, port, _ := net.SplitHostPort(a.imap)
 	opts := &imapclient.Options{TLSConfig: &tls.Config{ServerName: host}}
@@ -96,8 +91,6 @@ func (a *account) open() (*imapclient.Client, *imap.SelectData, error) {
 		c.Close()
 		return nil, nil, fmt.Errorf("IMAP 登录失败：%w。多数邮箱要先在设置里开启 IMAP，并用授权码代替登录密码", err)
 	}
-	// Some servers (163, 126) refuse to open a mailbox for a client that has
-	// not said what it is.
 	if c.Caps().Has(imap.CapID) {
 		_, _ = c.ID(&imap.IDData{Name: "Cat", Version: "1.0"}).Wait()
 	}
@@ -109,7 +102,6 @@ func (a *account) open() (*imapclient.Client, *imap.SelectData, error) {
 	return c, box, nil
 }
 
-// A letter is what is kept of a message.
 type letter struct {
 	uid                     imap.UID
 	subject, body           string
@@ -131,7 +123,6 @@ func addresses(h mail.Header, key string) []string {
 	return out
 }
 
-// read parses a message as it came from the server.
 func read(raw []byte) (*letter, error) { return readWith(raw, nil) }
 
 func readWith(raw []byte, h *cat.Host) (*letter, error) {
@@ -153,7 +144,6 @@ func readWith(raw []byte, h *cat.Host) (*letter, error) {
 		l.replyTo = to[0]
 	}
 	l.ours = hHeader.Get(sentHeader) != ""
-	// what a machine sent on its own: answering it invites an answer back
 	auto := strings.ToLower(hHeader.Get("Auto-Submitted"))
 	precedence := strings.ToLower(hHeader.Get("Precedence"))
 	l.automatic = (auto != "" && auto != "no") || precedence == "bulk" || precedence == "junk" || precedence == "list" ||
@@ -178,7 +168,7 @@ func readWith(raw []byte, h *cat.Host) (*letter, error) {
 			break
 		}
 		if err != nil && !message.IsUnknownCharset(err) {
-			break // what was read so far still counts
+			break
 		}
 		switch ph := p.Header.(type) {
 		case *mail.InlineHeader:
@@ -209,7 +199,6 @@ func readWith(raw []byte, h *cat.Host) (*letter, error) {
 	return l, nil
 }
 
-// textOf gives the words of an HTML message, a line for each block.
 func textOf(doc string) string {
 	root, err := html.Parse(strings.NewReader(doc))
 	if err != nil {
@@ -243,8 +232,6 @@ func textOf(doc string) string {
 	return strings.Join(lines, "\n")
 }
 
-// event is a letter as a rule sees it: a message from its sender, who is
-// also the conversation, since that is who an answer goes to.
 func (l *letter) event() cat.Event {
 	from := &mail.Address{}
 	if l.from != nil {
@@ -257,8 +244,7 @@ func (l *letter) event() cat.Event {
 	}
 	payload := map[string]any{
 		"text": text, "subject": l.subject, "body": l.body, "from": addr, "to": l.to, "message_id": l.id,
-		"uid": strconv.FormatUint(uint64(l.uid), 10),
-		// mail is addressed to its reader, as a private message is
+		"uid":       strconv.FormatUint(uint64(l.uid), 10),
 		"mentioned": true,
 	}
 	if len(l.cc) > 0 {
@@ -291,7 +277,6 @@ func (l *letter) event() cat.Event {
 	return ev
 }
 
-// fetch reads the messages with a UID above last, oldest first.
 func fetch(c *imapclient.Client, last imap.UID, h *cat.Host) ([]*letter, error) {
 	section := &imap.FetchItemBodySection{Peek: true, Partial: &imap.SectionPartial{Offset: 0, Size: maxFetch}}
 	msgs, err := c.Fetch(imap.UIDSet{imap.UIDRange{Start: last + 1, Stop: 0}},
@@ -301,7 +286,7 @@ func fetch(c *imapclient.Client, last imap.UID, h *cat.Host) ([]*letter, error) 
 	}
 	var out []*letter
 	for _, m := range msgs {
-		if m.UID <= last { // "n:*" always gives the newest message, also when it is older than n
+		if m.UID <= last {
 			continue
 		}
 		raw := m.FindBodySection(section)
@@ -318,8 +303,6 @@ func fetch(c *imapclient.Client, last imap.UID, h *cat.Host) ([]*letter, error) 
 	return out, nil
 }
 
-// watch looks for new mail every so often and emits it. What was in the
-// mailbox before the first look is left alone.
 func (a *account) watch(ctx context.Context, h *cat.Host) {
 	healthy := true
 	for {
@@ -341,8 +324,6 @@ func (a *account) watch(ctx context.Context, h *cat.Host) {
 	}
 }
 
-// check looks once. Where it got to is kept as "<uidvalidity>:<uid>": UIDs
-// only mean something while the mailbox's validity stays the same.
 func (a *account) check(h *cat.Host) error {
 	c, box, err := a.open()
 	if err != nil {
@@ -350,7 +331,6 @@ func (a *account) check(h *cat.Host) error {
 	}
 	defer c.Close()
 	defer c.Logout()
-	// a server that does not say which UID comes next is asked every time
 	newest := imap.UID(1<<32 - 1)
 	if box.UIDNext > 0 {
 		newest = box.UIDNext - 1
@@ -365,7 +345,7 @@ func (a *account) check(h *cat.Host) error {
 	save := func(uid imap.UID) error {
 		return h.StateSet("seen", fmt.Sprintf("%d:%d", box.UIDValidity, uid))
 	}
-	if validity != box.UIDValidity { // the first look, or the mailbox was rebuilt
+	if validity != box.UIDValidity {
 		if box.UIDNext == 0 {
 			newest = 0
 			if box.NumMessages > 0 {
@@ -409,7 +389,6 @@ func text(p map[string]any, key string) string {
 	}
 }
 
-// list splits addresses typed with commas, semicolons or spaces between.
 func list(s string) []string {
 	var out []string
 	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == '，' || r == ';' || r == '；' || r == ' ' || r == '\n' }) {
@@ -432,7 +411,6 @@ func strs(v any) []string {
 	return out
 }
 
-// New builds the plugin.
 func New() cat.Plugin {
 	var a *account
 	return cat.Plugin{

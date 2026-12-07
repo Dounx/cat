@@ -16,8 +16,6 @@ import (
 	"github.com/dounx/cat/sdk/go/cattest"
 )
 
-// fakeTelegram is a tiny Bot API: it hands out queued updates once and
-// records what the bot sends.
 type fakeTelegram struct {
 	*httptest.Server
 	mu      sync.Mutex
@@ -48,7 +46,7 @@ func newFake(t *testing.T) *fakeTelegram {
 			f.updates = nil
 			if out == nil {
 				f.mu.Unlock()
-				time.Sleep(50 * time.Millisecond) // stand in for the long poll
+				time.Sleep(50 * time.Millisecond)
 				f.mu.Lock()
 				out = []map[string]any{}
 			}
@@ -141,7 +139,6 @@ func TestReceiveAndReply(t *testing.T) {
 		t.Fatalf("sendMessage params: %+v", sent[0])
 	}
 
-	// Markdown that Telegram rejects is resent as plain text.
 	if _, err := h.Invoke("send", map[string]any{"chat_id": "55", "text": "*broken", "markdown": true}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +146,6 @@ func TestReceiveAndReply(t *testing.T) {
 		t.Fatalf("fallback: %+v", last)
 	}
 
-	// Long messages are split.
 	if _, err := h.Invoke("send", map[string]any{"chat_id": "55", "text": strings.Repeat("a", 5000)}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +157,6 @@ func TestReceiveAndReply(t *testing.T) {
 		t.Fatal("reply without a triggering message should fail")
 	}
 
-	// The offset moved past the last update and was persisted.
 	deadline := time.Now().Add(3 * time.Second)
 	for h.State("offset") != "43" && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)

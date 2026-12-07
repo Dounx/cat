@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// The panel of a trigger node: where events come from, which of them start
-// the rule, and how often at most.
 import { ref } from 'vue'
 import { Zap } from 'lucide-vue-next'
 import { useHub, summarize, timeAgo } from '../../hub'
@@ -26,8 +24,6 @@ const {
   pickSource,
 } = useEditor()
 
-// The events on offer for a trigger: what its sources say they emit, each with
-// who emits it and the latest one actually received, so it reads as a real thing.
 function offered(t: ENode) {
   const rows = new Map<string, { type: string; title: string; from: string[]; stray?: boolean }>()
   for (const inst of listening(t)) {
@@ -37,7 +33,6 @@ function offered(t: ENode) {
       rows.set(e.type, row)
     }
   }
-  // still ticked, though no listened-to source emits it any more
   for (const type of t.pickedTypes) {
     if (!rows.has(type)) rows.set(type, { type, title: typeTitle(type) || type, from: [], stray: true })
   }
@@ -56,9 +51,6 @@ function toggle(list: string[], value: string) {
   if (i >= 0) list.splice(i, 1)
   else list.push(value)
 }
-// Where the events come from is picked from a list, as what an action uses
-// is: everything, or one instance. Listening to several at once is ticked
-// below it.
 function resource() {
   pickSource('换一个来源', (instance) => (props.node.sources = instance ? [instance] : []))
 }

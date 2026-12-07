@@ -1,5 +1,3 @@
-// The visual condition builder: rows of (field, operator, value) joined by
-// and/or, compiled to an expr-lang expression the engine evaluates.
 export interface Row {
   field: string
   op: string
@@ -38,11 +36,9 @@ export const commonFields = [
   'source',
 ]
 
-// a.b.c -> a?.b?.c so a missing parent yields nil instead of an error.
 const safe = (field: string) => field.trim().replace(/\./g, '?.')
 const q = (v: string) => JSON.stringify(v)
 const isNum = (v: string) => v.trim() !== '' && !isNaN(Number(v))
-// IDs arrive as strings but users type them bare, so a numeric value matches both forms.
 const isBool = (v: string) => v.trim() === 'true' || v.trim() === 'false'
 const same = (f: string, v: string) =>
   isBool(v) ? `${f} == ${v.trim()}` : isNum(v) ? `(${f} == ${Number(v)} or ${f} == ${q(v.trim())})` : `${f} == ${q(v)}`

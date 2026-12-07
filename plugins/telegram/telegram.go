@@ -19,7 +19,7 @@ import (
 
 const (
 	defaultBase = "https://api.telegram.org"
-	maxText     = 4096 // Telegram's per-message limit, in UTF-16 units; runes are a safe proxy
+	maxText     = 4096
 	pollSeconds = 25
 )
 
@@ -72,8 +72,7 @@ type bot struct {
 	token, base string
 	client      *http.Client
 	me          user
-	// retry is how long to wait after a failed poll; shortened in tests.
-	retry time.Duration
+	retry       time.Duration
 }
 
 func newBot(cfg map[string]any) *bot {
@@ -100,7 +99,6 @@ func (b *bot) call(ctx context.Context, method string, params, out any) error {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := b.client.Do(req)
 	if err != nil {
-		// Never let the token (part of the URL) leak into logs or the UI.
 		return errors.New(strings.ReplaceAll(err.Error(), b.token, "<token>"))
 	}
 	defer resp.Body.Close()
@@ -134,7 +132,6 @@ func (b *bot) getMe(ctx context.Context) error {
 	return err
 }
 
-// New builds the plugin.
 func New() cat.Plugin {
 	var b *bot
 	return cat.Plugin{
@@ -206,7 +203,6 @@ func toInt(v any) int64 {
 	return 0
 }
 
-// split cuts s into pieces of at most n runes, preferring line breaks.
 func split(s string, n int) []string {
 	var out []string
 	r := []rune(s)
@@ -387,7 +383,7 @@ func (b *bot) send(ctx context.Context, chatID, body string, replyTo, threadID i
 			params["parse_mode"] = "Markdown"
 			err = b.call(ctx, "sendMessage", params, &sent)
 			var apiErr *apiError
-			if errors.As(err, &apiErr) && apiErr.Code == 400 { // unbalanced markup: send as plain text
+			if errors.As(err, &apiErr) && apiErr.Code == 400 {
 				delete(params, "parse_mode")
 				err = b.call(ctx, "sendMessage", params, &sent)
 			}

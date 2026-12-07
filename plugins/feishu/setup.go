@@ -12,10 +12,6 @@ import (
 
 var registerDomain, registerLarkDomain string
 
-// scan has the open platform create the app: it gives a page to open, shown
-// as a QR code, on which the user confirms in Feishu; the app's credentials
-// come back once that is done. The app it makes is a bot that receives
-// messages over the long connection, which is all this plugin needs.
 func scan(ctx context.Context, s *cat.Setup) (appID, secret, domain string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
@@ -39,7 +35,6 @@ func scan(ctx context.Context, s *cat.Setup) (appID, secret, domain string, err 
 		}
 		return "", "", "", err
 	}
-	// the account that scanned says which edition the app lives in
 	domain = "feishu"
 	if res.UserInfo != nil && res.UserInfo.TenantBrand == "lark" {
 		domain = "lark"
@@ -47,8 +42,6 @@ func scan(ctx context.Context, s *cat.Setup) (appID, secret, domain string, err 
 	return res.ClientID, res.ClientSecret, domain, nil
 }
 
-// setup gets the app's credentials, by scanning a QR code or typed in by
-// hand, and checks them before the instance is saved.
 func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	cfg := map[string]any{}
 	for k, v := range s.Existing {

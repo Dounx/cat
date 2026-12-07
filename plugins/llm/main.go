@@ -1,5 +1,3 @@
-// Command cat-plugin-llm chats with any OpenAI-compatible endpoint. No tools:
-// the model can only produce text.
 package main
 
 import (
@@ -59,8 +57,6 @@ func New() cat.Plugin {
 				}
 				return map[string]any{"text": text, "session_id": sid, "usage": usage}, nil
 			},
-			// One question, one answer out of a fixed set, no memory. A rule's
-			// condition node asks this and takes the way out named by "choice".
 			"judge": func(ctx context.Context, h *cat.Host, p map[string]any, actx cat.ActionContext) (any, error) {
 				prompt := harness.Str(p, "prompt")
 				if prompt == "" {

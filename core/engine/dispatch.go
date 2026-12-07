@@ -19,8 +19,6 @@ import (
 	"github.com/dounx/cat/core/store"
 )
 
-// ---- rules ----
-
 func (e *Engine) reloadRules() error {
 	list, err := e.Store.ListRules()
 	if err != nil {
@@ -45,7 +43,6 @@ func (e *Engine) reloadRules() error {
 	return nil
 }
 
-// RuleStats returns per-rule run health and token usage over the given lookback window.
 func (e *Engine) RuleStats(window time.Duration) (map[string]store.RuleStats, error) {
 	if window <= 0 {
 		window = 24 * time.Hour
@@ -75,7 +72,6 @@ func (e *Engine) Rules() ([]RuleView, error) {
 		if out[i].Error != "" || !r.Enabled {
 			continue
 		}
-		// a trigger its source could not make sense of
 	asks:
 		for _, a := range r.Asks() {
 			for _, src := range a.Sources {
@@ -89,13 +85,11 @@ func (e *Engine) Rules() ([]RuleView, error) {
 	return out, nil
 }
 
-// SaveRule validates and stores a rule. Invalid expressions are rejected.
 func (e *Engine) SaveRule(r rules.Rule) (rules.Rule, error) {
 	if r.Name == "" {
 		return r, fmt.Errorf("规则名称不能为空")
 	}
 	if r.Graph != nil {
-		// a graph stands in for the single condition and the list of steps
 		r.Condition, r.Steps = "", []rules.Step{}
 		for _, n := range r.Graph.Nodes {
 			if n.Kind == rules.KindAction && (n.Instance == "" || n.Action == "") {
@@ -139,9 +133,6 @@ func (e *Engine) DeleteRule(ruleID string) error {
 	return e.reloadRules()
 }
 
-// ---- events ----
-
-// Emit stores an event, pushes it to subscribers and dispatches it to rules.
 func (e *Engine) Emit(ev *event.Event) (string, error) {
 	if ev.ID == "" {
 		ev.ID = id.New()
@@ -180,8 +171,6 @@ func (e *Engine) Emit(ev *event.Event) (string, error) {
 	return ev.ID, nil
 }
 
-// Replay re-dispatches a stored event. With ruleID set only that rule is
-// considered. Throttling is skipped. It returns how many rules matched.
 func (e *Engine) Replay(eventID, ruleID string) (int, error) {
 	ev, err := e.Store.GetEvent(eventID)
 	if err != nil {
@@ -197,9 +186,6 @@ func (e *Engine) conversationKey(ruleID string, ev *event.Event) string {
 	return ruleID + "\x00" + ev.Source + "\x00" + ev.Conversation.ID
 }
 
-// enqueueConversation appends a waiter for key in strict arrival order and
-// returns the previous waiter's completion channel (if any) plus the channel
-// this waiter must pass to releaseConversation when finished.
 func (e *Engine) enqueueConversation(key string) (prev, done chan struct{}) {
 	if key == "" {
 		return nil, nil
@@ -282,7 +268,6 @@ func (e *Engine) dispatch(ev *event.Event, onlyRule string, replay bool) int {
 	return matched
 }
 
-// TestCondition evaluates a condition against a stored event without side effects.
 func (e *Engine) TestCondition(condition, eventID string) (bool, error) {
 	ev, err := e.Store.GetEvent(eventID)
 	if err != nil {
@@ -295,22 +280,14 @@ func (e *Engine) TestCondition(condition, eventID string) (bool, error) {
 	return c.Match(ev)
 }
 
-// ---- pipeline ----
-
 func (e *Engine) execute(r *rules.Compiled, ev *event.Event, replay bool) *store.Run {
 	return e.executeFrom(r, ev, replay, nil)
 }
 
-// TypingInterval is how often an active "typing" step is refreshed while a run
-// continues working before replying. Tests shorten it.
 var TypingInterval = 4 * time.Second
 
-// StreamEditInterval is how often a live-streamed chat reply is edited in place
-// while an action emits incremental text. Tests shorten it.
 var StreamEditInterval = 800 * time.Millisecond
 
-// StreamPublishInterval is how often incremental step progress is published to
-// live subscribers while an action is still running. Tests may shorten it.
 var StreamPublishInterval = 120 * time.Millisecond
 
 const (
@@ -326,8 +303,6 @@ type streamedReply struct {
 	consumed  bool
 }
 
-// channelEditMode reports how instanceID supports editing a reply in place:
-// via reply's edit_message_id parameter, via a standalone edit action, or "".
 func (e *Engine) channelEditMode(instanceID string) string {
 	if instanceID == "" {
 		return editModeNone
@@ -549,7 +524,6 @@ func (b *streamReplyBridge) Finish(finalText string) (string, string) {
 	return msgID, sent
 }
 
-// CancelRun stops a running rule execution if it is still in flight.
 func (e *Engine) CancelRun(runID string) bool {
 	e.runsMu.Lock()
 	cancel, ok := e.runs[runID]
@@ -561,9 +535,6 @@ func (e *Engine) CancelRun(runID string) bool {
 	return true
 }
 
-// executeFrom runs a rule for an event, from its triggers or, with from set,
-// from past a step that held an earlier run: that step stands in the new run
-// as done.
 func (e *Engine) executeFrom(r *rules.Compiled, ev *event.Event, replay bool, from *store.StepResult) *store.Run {
 	return e.executeWith(r, ev, execOpts{replay: replay, from: from})
 }
@@ -620,8 +591,6 @@ func (e *Engine) executeWith(r *rules.Compiled, ev *event.Event, opts execOpts) 
 		typingMu.Unlock()
 	}()
 	streamedReplies := map[string]*streamedReply{}
-	// A graph rule's run is recorded from its first action on: an event that
-	// takes a branch leading nowhere leaves no run behind.
 	recorded := r.Graph == nil
 	snapshot := r.Rule
 	run.Rule = &snapshot
@@ -636,7 +605,6 @@ func (e *Engine) executeWith(r *rules.Compiled, ev *event.Event, opts execOpts) 
 		persist()
 	}
 	failed := false
-	// act runs one step and reports whether what follows it may run.
 	act := func(step rules.Step, env map[string]any) bool {
 		if runCtx.Err() != nil {
 			return false
@@ -659,8 +627,6 @@ func (e *Engine) executeWith(r *rules.Compiled, ev *event.Event, opts execOpts) 
 			run.Steps = append(run.Steps, res)
 			runMu.Unlock()
 		} else {
-			// If an upstream step already streamed its output as a live reply to
-			// this target, reuse/edit that message instead of sending a duplicate.
 			execStep := step
 			if step.Action == "reply" {
 				if sr := streamedReplies[target]; sr != nil && !sr.consumed {
@@ -691,7 +657,6 @@ func (e *Engine) executeWith(r *rules.Compiled, ev *event.Event, opts execOpts) 
 								persist()
 								return true
 							}
-							// Text changed (e.g. prefix/suffix) or markdown requested: edit in place.
 							if sr.mode == editModeEditAction {
 								execStep.Action = "edit"
 								execStep.Params = map[string]any{"message_id": sr.messageID, "text": renderedText}
@@ -836,7 +801,6 @@ func (e *Engine) executeWith(r *rules.Compiled, ev *event.Event, opts execOpts) 
 			}
 		}
 		persist()
-		// a step that holds ends its branch here, without having failed
 		return !res.Held
 	}
 	if r.Graph != nil {
@@ -846,7 +810,6 @@ func (e *Engine) executeWith(r *rules.Compiled, ev *event.Event, opts execOpts) 
 				r.WalkFrom(opts.from.ID, ev, outputs, act, fail, judge, note)
 			}
 		}
-		// A failed action ends its own branch; the other branches still run.
 		walk(ev, outputs, act, func(nodeID string, err error) {
 			if runCtx.Err() != nil {
 				return
@@ -864,8 +827,6 @@ func (e *Engine) executeWith(r *rules.Compiled, ev *event.Event, opts execOpts) 
 			if runCtx.Err() != nil {
 				return nil, runCtx.Err()
 			}
-			// Asking is real work, so the run shows from here on, and what
-			// the instance said is there for later nodes as steps.<id>.
 			if !recorded {
 				recorded = true
 				persist()
@@ -900,7 +861,7 @@ func (e *Engine) executeWith(r *rules.Compiled, ev *event.Event, opts execOpts) 
 		})
 	} else {
 		steps := r.Steps
-		if opts.from != nil { // the steps after the one that held
+		if opts.from != nil {
 			for i, s := range steps {
 				if s.ID == opts.from.ID {
 					steps = steps[i+1:]
@@ -936,9 +897,6 @@ func (e *Engine) executeWith(r *rules.Compiled, ev *event.Event, opts execOpts) 
 	return run
 }
 
-// awaitStarted waits, for a while, for an instance that is still starting:
-// an event that comes in while the hub starts up finds the instance its rule
-// uses on the way up, not down.
 func (e *Engine) awaitStarted(ctx context.Context, instanceID string) {
 	deadline := time.After(startWait)
 	for {
@@ -961,9 +919,6 @@ func (e *Engine) awaitStarted(ctx context.Context, instanceID string) {
 	}
 }
 
-// reportFailure emits a run.failed event for a run that ended in an error, so
-// that a rule can tell someone. A run started by such an event is not
-// reported in turn: a rule that fails to tell would otherwise go round.
 func (e *Engine) reportFailure(run *store.Run, ev *event.Event) {
 	if ev.Plugin == builtin.SelfID {
 		return
@@ -1008,8 +963,6 @@ func (e *Engine) reportFailure(run *store.Run, ev *event.Event) {
 	}
 }
 
-// describe gives what an instance and one of its actions are called, or
-// their ids when they are gone.
 func (e *Engine) describe(instanceID, action string) (string, string) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
@@ -1028,10 +981,6 @@ func (e *Engine) describe(instanceID, action string) (string, string) {
 	return instanceID, action
 }
 
-// Resume runs what follows a step of a rule as a new run, the step standing
-// as done with the given output: how an action that held a run (see
-// plugin.ErrHeld) lets it go on later. instanceID is the instance the step
-// was carried out by.
 func (e *Engine) Resume(ruleID, stepID, eventID string, output map[string]any, instanceID string) error {
 	e.mu.RLock()
 	var r *rules.Compiled
@@ -1064,7 +1013,7 @@ func (e *Engine) Resume(ruleID, stepID, eventID string, output map[string]any, i
 		return fmt.Errorf("规则已停用：%s", r.Name)
 	}
 	ev, err := e.Store.GetEvent(eventID)
-	if err != nil { // pruned by now: the run still needs one to be for
+	if err != nil {
 		ev = &event.Event{ID: eventID, Source: instanceID, Plugin: instanceID, Type: "resumed", Time: time.Now(), Payload: map[string]any{}}
 	}
 	from := &store.StepResult{ID: stepID, Instance: instanceID, Action: step.Action, Output: output}
@@ -1094,29 +1043,17 @@ func (e *Engine) Resume(ruleID, stepID, eventID string, output map[string]any, i
 	return nil
 }
 
-// TryOptions configures a rule trial run.
 type TryOptions struct {
-	// EventID names a stored event to run against. Ignored when Event is set.
-	EventID string
-	// Event is a synthetic/custom event to run against without persisting it.
-	Event *event.Event
-	// DryRun evaluates triggers, conditions, loops and parameter templates without
-	// invoking actions or persisting the run.
-	DryRun bool
-	// MockOutputs optionally supplies simulated outputs keyed by step/node ID during DryRun.
+	EventID     string
+	Event       *event.Event
+	DryRun      bool
 	MockOutputs map[string]map[string]any
 }
 
-// TryRule runs a rule, saved or not, for a stored event and waits for the
-// outcome. The actions are really carried out. It returns nil when the event starts nothing in the rule: no trigger
-// takes it, or every path ends before an action.
 func (e *Engine) TryRule(r rules.Rule, eventID string) (*store.Run, error) {
 	return e.TryRuleWithOptions(r, TryOptions{EventID: eventID})
 }
 
-// TryRuleWithOptions runs a rule, saved or not, against either a stored event
-// (EventID) or a synthetic event (Event). When DryRun is true, no action or
-// model judge is invoked and nothing is persisted to SQLite.
 func (e *Engine) TryRuleWithOptions(r rules.Rule, opts TryOptions) (*store.Run, error) {
 	var ev *event.Event
 	var err error
@@ -1172,10 +1109,6 @@ func (e *Engine) TryRuleWithOptions(r rules.Rule, opts TryOptions) (*store.Run, 
 	}), nil
 }
 
-// judge puts a condition node to its instance: the node's parameters and the
-// choices to pick from (yes or no when the node lists none). The instance
-// answers with the one it picked under "choice". The verdict is that choice,
-// or for a yes-or-no condition whether it was yes.
 func (e *Engine) judge(runCtx context.Context, n *rules.Node, ev *event.Event, ruleID, ruleName, runID string, env map[string]any) (store.StepResult, any) {
 	step := judgeStep(n)
 	res := e.runStep(runCtx, step, ev, ruleID, ruleName, runID, env, nil, nil)
@@ -1214,8 +1147,6 @@ func judgeStep(n *rules.Node) rules.Step {
 	return step
 }
 
-// dryRunJudge renders a model-judged condition's parameters without calling
-// the model, selecting a simulated choice so downstream paths can be inspected.
 func (e *Engine) dryRunJudge(n *rules.Node, ev *event.Event, env map[string]any, mockOutputs map[string]map[string]any) (store.StepResult, any) {
 	step := judgeStep(n)
 	target := step.Instance
@@ -1262,8 +1193,6 @@ func (e *Engine) dryRunJudge(n *rules.Node, ev *event.Event, env map[string]any,
 	return res, choice
 }
 
-// dryRunStep renders a step's parameters against env without invoking the
-// target instance, returning a simulated output for downstream templates.
 func (e *Engine) dryRunStep(step rules.Step, ev *event.Event, env map[string]any, mockOutputs map[string]map[string]any) store.StepResult {
 	target := step.Instance
 	if target == rules.SourceInstance {
@@ -1340,7 +1269,6 @@ func (e *Engine) saveRunLocked(mu *sync.Mutex, run *store.Run) {
 	e.publish(Message{Kind: "run", Data: pub})
 }
 
-// runStep carries out one step, its parameters rendered with env.
 func (e *Engine) runStep(runCtx context.Context, step rules.Step, ev *event.Event, ruleID, ruleName, runID string, env map[string]any, onStart func(params map[string]any), onProgress func(data map[string]any)) (res store.StepResult) {
 	target := step.Instance
 	if target == rules.SourceInstance {

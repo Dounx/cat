@@ -1,4 +1,3 @@
-// Package blob resolves and prunes attachment files kept under Cat's blobs directory.
 package blob
 
 import (
@@ -10,8 +9,6 @@ import (
 	"time"
 )
 
-// Resolve returns the clean, symlink-verified path inside blobsDir for a
-// slash-separated relative blob path.
 func Resolve(blobsDir, rel string) (string, error) {
 	if blobsDir == "" || rel == "" || strings.ContainsRune(rel, '\x00') {
 		return "", errors.New("invalid blob path")
@@ -36,8 +33,6 @@ func Resolve(blobsDir, rel string) (string, error) {
 	return fullReal, nil
 }
 
-// Sweep removes blob files older than grace that are not referenced by keepPaths,
-// and cleans up empty subdirectories.
 func Sweep(blobsDir string, keepPaths map[string]bool, grace time.Duration) {
 	if blobsDir == "" {
 		return
@@ -71,6 +66,6 @@ func Sweep(blobsDir string, keepPaths map[string]bool, grace time.Duration) {
 		return nil
 	})
 	for i := len(dirs) - 1; i >= 0; i-- {
-		_ = os.Remove(dirs[i]) // succeeds only when empty
+		_ = os.Remove(dirs[i])
 	}
 }

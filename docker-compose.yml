@@ -9,15 +9,11 @@ services:
     ports:
       - "7788:7788"
     environment:
-      # Required when listening on 0.0.0.0: replace with a strong random token.
       CAT_TOKEN: ${CAT_TOKEN:-change-me-strong-token}
-      # Optional: encrypts /data/secrets.json with AES-256-GCM when set.
       CAT_MASTER_KEY: ${CAT_MASTER_KEY:-}
-      # Optional operational limits (defaults shown).
       CAT_KEEP_EVENTS: ${CAT_KEEP_EVENTS:-20000}
       CAT_MAX_CONCURRENT: ${CAT_MAX_CONCURRENT:-16}
       CAT_SERIALIZE_CONVERSATIONS: ${CAT_SERIALIZE_CONVERSATIONS:-true}
-      # Timezone for schedule triggers and log timestamps.
       TZ: ${TZ:-Asia/Shanghai}
     volumes:
       - ./data:/data

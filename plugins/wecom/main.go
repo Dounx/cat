@@ -1,5 +1,3 @@
-// Command cat-plugin-wecom receives WeCom (企业微信) app callbacks and sends
-// messages through the app.
 package main
 
 import (
@@ -21,7 +19,7 @@ import (
 
 func main() { cat.Run(New()) }
 
-const maxBytes = 2000 // WeCom limits text content to 2048 bytes
+const maxBytes = 2000
 
 type app struct {
 	codec           *codec
@@ -32,7 +30,7 @@ type app struct {
 	mu      sync.Mutex
 	token   string
 	expires time.Time
-	seen    map[string]time.Time // MsgId → first seen, to drop WeCom's retries
+	seen    map[string]time.Time
 }
 
 func str(m map[string]any, k string) string {
@@ -83,7 +81,7 @@ func splitBytes(s string, n int) []string {
 	var out []string
 	for len(s) > n {
 		cut := n
-		for cut > 0 && (s[cut]&0xC0) == 0x80 { // do not cut inside a UTF-8 sequence
+		for cut > 0 && (s[cut]&0xC0) == 0x80 {
 			cut--
 		}
 		if i := strings.LastIndexByte(s[:cut], '\n'); i > n/2 {
@@ -129,7 +127,7 @@ func (a *app) send(ctx context.Context, toUser, text string) (map[string]any, er
 		if err != nil {
 			return nil, err
 		}
-		if out.ErrCode == 40014 || out.ErrCode == 42001 { // token expired early: forget it
+		if out.ErrCode == 40014 || out.ErrCode == 42001 {
 			a.mu.Lock()
 			a.token = ""
 			a.mu.Unlock()
@@ -182,7 +180,7 @@ func (a *app) duplicate(id string) bool {
 func (a *app) ingress(h *cat.Host, req cat.IngressRequest) (cat.IngressResponse, error) {
 	sig, ts, nonce := q(req, "msg_signature"), q(req, "timestamp"), q(req, "nonce")
 	deny := cat.IngressResponse{Status: 403, Body: []byte("signature mismatch")}
-	if req.Method == "GET" { // URL verification when the callback is saved in the admin console
+	if req.Method == "GET" {
 		echo := q(req, "echostr")
 		if !a.codec.verify(sig, ts, nonce, echo) {
 			return deny, nil
@@ -235,8 +233,6 @@ func (a *app) ingress(h *cat.Host, req cat.IngressRequest) (cat.IngressResponse,
 			ev.Payload["attachments"] = []map[string]any{{"kind": kind, "media_id": m.MediaID, "url": m.PicURL}}
 		}
 	}
-	// WeCom retries unless answered within five seconds, so acknowledge now
-	// and let the rules run on their own time.
 	if _, err := h.Emit(ev); err != nil {
 		return cat.IngressResponse{Status: 500}, err
 	}
@@ -263,7 +259,7 @@ func New() cat.Plugin {
 			}
 			a = &app{codec: codec, corpID: str(cfg, "corp_id"), agentID: str(cfg, "agent_id"), secret: str(cfg, "secret"),
 				base: base, http: &http.Client{Timeout: 20 * time.Second}, seen: map[string]time.Time{}}
-			_, err = a.accessToken(ctx) // fail fast on wrong credentials
+			_, err = a.accessToken(ctx)
 			return err
 		},
 		Ingress: func(_ context.Context, h *cat.Host, req cat.IngressRequest) (cat.IngressResponse, error) {

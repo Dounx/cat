@@ -44,18 +44,14 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// world is a real plugin host with the RSSHub plugin installed, and a PATH
-// on which docker, node and pnpm are the stand-ins from testdata/fakebin.
 type world struct {
 	t   *testing.T
-	bin string // where the stand-ins live, and write their logs
+	bin string
 	tmp string
 	e   *engine.Engine
 	ph  *pluginhost.Host
 }
 
-// newWorld sets that up. tools are the stand-ins to put on PATH; manifest may
-// adjust plugin.json before the host reads it.
 func newWorld(t *testing.T, tools []string, manifest func(m map[string]any)) *world {
 	t.Helper()
 	exe := ""
@@ -99,8 +95,6 @@ func newWorld(t *testing.T, tools []string, manifest func(m map[string]any)) *wo
 	b, _ := json.Marshal(m)
 	_ = os.WriteFile(filepath.Join(pdir, "plugin.json"), b, 0o644)
 
-	// Plugins inherit PATH. Only the stand-ins live on it, so a real docker or
-	// pnpm is never reached - not even one in /usr/bin, where CI runners keep docker.
 	t.Setenv("PATH", w.bin)
 
 	st, err := store.Open(":memory:")
@@ -124,7 +118,6 @@ func (w *world) log(name string) string {
 	return strings.ReplaceAll(string(b), "\r\n", "\n")
 }
 
-// wizard is one run of the setup wizard.
 type wizard struct {
 	*world
 	view pluginhost.SetupView
@@ -148,7 +141,6 @@ func (z *wizard) state() pluginhost.SetupView {
 	return v
 }
 
-// expect waits for the wizard to ask a step of that kind and title.
 func (z *wizard) expect(kind, title string) map[string]any {
 	z.t.Helper()
 	waitFor(z.t, kind+" step "+title, func() bool {
@@ -165,7 +157,6 @@ func (z *wizard) answer(v map[string]any) {
 	}
 }
 
-// done waits for the wizard to finish and the instance to run.
 func (z *wizard) done() engine.InstanceView {
 	z.t.Helper()
 	waitFor(z.t, "setup done", func() bool { return z.state().State == pluginhost.SetupDone })
@@ -180,8 +171,6 @@ func (z *wizard) done() engine.InstanceView {
 	return inst
 }
 
-// subscribe saves a rule whose trigger asks the instance for a route, which
-// is how an instance comes to watch anything.
 func (w *world) subscribe(id, routes string) rules.Rule {
 	w.t.Helper()
 	r, err := w.e.SaveRule(rules.Rule{Name: "订阅 " + routes, Enabled: true, Graph: &rules.Graph{Nodes: []rules.Node{
@@ -193,7 +182,6 @@ func (w *world) subscribe(id, routes string) rules.Rule {
 	return r
 }
 
-// checkFeed has the instance fetch its route from the RSSHub it runs.
 func (w *world) checkFeed(id string) {
 	w.t.Helper()
 	out, err := w.e.Invoke(context.Background(), id, "check", map[string]any{}, plugin.InvokeContext{})
@@ -202,28 +190,21 @@ func (w *world) checkFeed(id string) {
 	}
 }
 
-// TestDockerEndToEnd runs the Docker way under the real plugin host: consent
-// before the image is pulled, a trial start, then the instance running RSSHub
-// in a container and reading a route from it.
 func TestDockerEndToEnd(t *testing.T) {
 	w := newWorld(t, []string{"docker"}, nil)
 	z := w.setup("")
 
-	// With docker on PATH, the Docker way is the one suggested.
 	if v, _ := z.expect("form", "用哪个 RSSHub 实例")["values"].(map[string]any); v["mode"] != "docker" {
 		t.Fatalf("suggested mode: %+v", v)
 	}
 	z.answer(map[string]any{"mode": "docker"})
 
-	// Nothing is pulled until the user agrees, and the step names the image.
 	step := z.expect("confirm", "需要拉取 RSSHub 镜像")
 	if desc, _ := step["description"].(string); !strings.Contains(desc, dockerImage) || strings.Contains(w.log("docker.log"), "pull") {
 		t.Fatalf("consent step should name the image before any pull: desc=%q log:\n%s", desc, w.log("docker.log"))
 	}
 	z.answer(map[string]any{"confirmed": true})
 
-	// Once RSSHub has been seen to start there is nothing left to ask: the
-	// instance runs, watching nothing until a rule asks for a route.
 	inst := z.done()
 	if inst.Config["mode"] != "docker" || inst.Config["access_key"] != engine.SecretMask || inst.Config["base_url"] != nil {
 		t.Fatalf("instance: %+v", inst.Config)
@@ -234,7 +215,6 @@ func TestDockerEndToEnd(t *testing.T) {
 	rule := w.subscribe(inst.ID, "/test/feed")
 	w.checkFeed(inst.ID)
 
-	// A rule that is switched off asks for nothing.
 	rule.Enabled = false
 	if _, err := w.e.SaveRule(rule); err != nil {
 		t.Fatal(err)
@@ -243,8 +223,6 @@ func TestDockerEndToEnd(t *testing.T) {
 		t.Fatalf("the route should be dropped with its rule: %v %v", out, err)
 	}
 
-	// The port is published on loopback only, the access key stays off the
-	// command line, and the image was pulled once.
 	log := w.log("docker.log")
 	runs := 0
 	for _, line := range strings.Split(log, "\n") {
@@ -264,7 +242,6 @@ func TestDockerEndToEnd(t *testing.T) {
 		t.Fatalf("RSSHub must always run with an access key:\n%s", hub)
 	}
 
-	// Stopping the instance removes the container.
 	port := int(inst.Config["port"].(float64))
 	if err := w.e.DeleteInstance(inst.ID); err != nil {
 		t.Fatal(err)
@@ -275,8 +252,6 @@ func TestDockerEndToEnd(t *testing.T) {
 	})
 }
 
-// sourceRelease serves a stand-in for RSSHub's source archive and returns the
-// manifest dependency pointing at it.
 func sourceRelease(t *testing.T, downloads *int) map[string]any {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
@@ -299,8 +274,6 @@ func sourceRelease(t *testing.T, downloads *int) map[string]any {
 	}
 }
 
-// TestLocalEndToEnd runs the local way: consent, download, install and build
-// with pnpm, a trial start, then the instance running RSSHub with Node.js.
 func TestLocalEndToEnd(t *testing.T) {
 	downloads := 0
 	w := newWorld(t, []string{"node", "pnpm"}, func(m map[string]any) {
@@ -308,13 +281,11 @@ func TestLocalEndToEnd(t *testing.T) {
 	})
 	z := w.setup("")
 
-	// Without docker, an existing instance is what is suggested.
 	if v, _ := z.expect("form", "用哪个 RSSHub 实例")["values"].(map[string]any); v["mode"] != "external" {
 		t.Fatalf("suggested mode: %+v", v)
 	}
 	z.answer(map[string]any{"mode": "local"})
 
-	// The host asks before downloading; nothing is fetched or built until then.
 	z.expect("confirm", "下载 RSSHub 源码")
 	if downloads != 0 || w.log("pnpm.log") != "" {
 		t.Fatalf("nothing should happen before consent: downloads=%d pnpm:\n%s", downloads, w.log("pnpm.log"))
@@ -328,18 +299,14 @@ func TestLocalEndToEnd(t *testing.T) {
 	w.subscribe(inst.ID, "/test/feed")
 	w.checkFeed(inst.ID)
 
-	// Installed and built once, without downloading a browser...
 	if got := w.log("pnpm.log"); got != "install --frozen-lockfile (skip-browser=1)\nbuild (skip-browser=1)\n" {
 		t.Fatalf("pnpm was run as:\n%s", got)
 	}
-	// ...and run twice (trial, instance), in production mode, on loopback only.
 	if got := w.log("hub.log"); strings.Count(got, "\n") != 2 || strings.Count(got, "listen 127.0.0.1:") != 2 ||
 		strings.Contains(got, "key=false") || strings.Count(got, "node_env=production") != 2 {
 		t.Fatalf("RSSHub was started as:\n%s", got)
 	}
 
-	// Re-running the wizard keeps the port and builds nothing, and the
-	// restarted instance is told again what the rule asks for.
 	port := inst.Config["port"]
 	z = w.setup(inst.ID)
 	z.expect("form", "用哪个 RSSHub 实例")
@@ -349,7 +316,6 @@ func TestLocalEndToEnd(t *testing.T) {
 	}
 	w.checkFeed(inst.ID)
 
-	// Stopping the instance takes RSSHub down with it.
 	localPort := int(inst.Config["port"].(float64))
 	if err := w.e.DeleteInstance(inst.ID); err != nil {
 		t.Fatal(err)
@@ -359,8 +325,6 @@ func TestLocalEndToEnd(t *testing.T) {
 	})
 }
 
-// What stands in the way of running RSSHub here is explained, and the wizard
-// falls back to an instance that runs elsewhere.
 func TestFallsBackToExternal(t *testing.T) {
 	downloads := 0
 	w := newWorld(t, []string{"node", "pnpm"}, func(m map[string]any) {
@@ -417,7 +381,6 @@ func TestNodeSatisfies(t *testing.T) {
 	}
 }
 
-// The Docker image and the source dependency must be the same RSSHub.
 func TestManifestPinsTheSameRevision(t *testing.T) {
 	raw, _ := os.ReadFile("plugin.json")
 	var m struct {

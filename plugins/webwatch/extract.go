@@ -13,13 +13,11 @@ import (
 	"golang.org/x/net/html/charset"
 )
 
-// Elements whose text is never shown to a reader.
 var hidden = map[atom.Atom]bool{
 	atom.Script: true, atom.Style: true, atom.Noscript: true, atom.Template: true,
 	atom.Head: true, atom.Svg: true, atom.Iframe: true,
 }
 
-// Elements that start a new line.
 var block = map[atom.Atom]bool{
 	atom.P: true, atom.Div: true, atom.Li: true, atom.Tr: true, atom.Br: true, atom.Hr: true,
 	atom.H1: true, atom.H2: true, atom.H3: true, atom.H4: true, atom.H5: true, atom.H6: true,
@@ -29,9 +27,6 @@ var block = map[atom.Atom]bool{
 	atom.Form: true, atom.Option: true, atom.Figure: true, atom.Figcaption: true,
 }
 
-// extract reduces a response body to the lines of text that are compared
-// between checks. For HTML that is the visible text of the elements matching
-// sel (the whole body when sel is nil); anything else is compared as text.
 func extract(body []byte, contentType string, sel cascadia.Matcher, ignore []*regexp.Regexp) (title string, lines []string, err error) {
 	r, err := charset.NewReader(bytes.NewReader(body), contentType)
 	if err != nil {
@@ -60,7 +55,6 @@ func extract(body []byte, contentType string, sel cascadia.Matcher, ignore []*re
 	if sel != nil {
 		matched := cascadia.QueryAll(doc, sel)
 		if len(matched) == 0 {
-			// Not a change: the site may be serving an error or a login page.
 			return title, nil, errors.New("选择器没有匹配到任何内容")
 		}
 		in := make(map[*html.Node]bool, len(matched))
@@ -69,7 +63,7 @@ func extract(body []byte, contentType string, sel cascadia.Matcher, ignore []*re
 		}
 		roots = roots[:0]
 		for _, n := range matched {
-			if !hasAncestor(n, in) { // nested matches would repeat the text
+			if !hasAncestor(n, in) {
 				roots = append(roots, n)
 			}
 		}
@@ -94,7 +88,7 @@ func isHTML(body []byte, contentType string) bool {
 		return true
 	}
 	if ct != "" && !strings.HasPrefix(ct, "text/plain") && !strings.HasPrefix(ct, "application/octet-stream") {
-		return false // JSON, XML, CSV…
+		return false
 	}
 	head := strings.ToLower(string(body[:min(len(body), 512)]))
 	return strings.Contains(head, "<!doctype html") || strings.Contains(head, "<html")
@@ -109,7 +103,6 @@ func hasAncestor(n *html.Node, in map[*html.Node]bool) bool {
 	return false
 }
 
-// walk writes the visible text below n, n included.
 func walk(b *strings.Builder, n *html.Node) {
 	if n.Type == html.ElementNode && hidden[n.DataAtom] {
 		return
@@ -117,8 +110,6 @@ func walk(b *strings.Builder, n *html.Node) {
 	render(b, n)
 }
 
-// render writes the text of n even when n itself is a hidden element, so a
-// selector can point at <title> or a <script type="application/json">.
 func render(b *strings.Builder, n *html.Node) {
 	switch n.Type {
 	case html.TextNode:
@@ -142,8 +133,6 @@ func render(b *strings.Builder, n *html.Node) {
 	}
 }
 
-// clean splits text into lines, drops what the user asked to ignore, collapses
-// whitespace and removes blank lines, so cosmetic changes don't count.
 func clean(text string, ignore []*regexp.Regexp) []string {
 	var out []string
 	for _, line := range strings.Split(text, "\n") {
@@ -157,8 +146,6 @@ func clean(text string, ignore []*regexp.Regexp) []string {
 	return out
 }
 
-// diffLines reports the lines only in cur and the lines only in old, each in
-// its original order. A line that merely moved is in neither.
 func diffLines(old, cur []string) (added, removed []string) {
 	only := func(a, b []string) []string {
 		left := make(map[string]int, len(b))

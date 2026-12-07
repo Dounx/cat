@@ -1,5 +1,3 @@
-// Helpers for building, editing, and parsing synthetic mock events in the
-// rule editor's trial runner.
 import type { HubEvent } from './types'
 
 export interface MockEventInput {
@@ -14,8 +12,6 @@ export interface MockEventInput {
 const pad2 = (n: number) => String(n).padStart(2, '0')
 const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 
-// Generate realistic starter fields for a given source/plugin/event type so a
-// user can try a brand-new rule immediately without waiting for real traffic.
 export function buildSampleEvent(source: string, pluginId: string, type: string, now = new Date()): MockEventInput {
   const cleanType = type && !type.includes('*') ? type : defaultEventType(pluginId)
   if (cleanType === 'message.created' || cleanType.startsWith('message.')) {
@@ -102,7 +98,6 @@ export function defaultEventType(pluginId: string): string {
   }
 }
 
-// Clone a historical event into an editable mock event without id/time/raw.
 export function cloneHistoryEvent(ev: HubEvent): MockEventInput {
   const out: MockEventInput = {
     source: ev.source,
@@ -157,9 +152,7 @@ export function readMockPayloadText(raw: string): string {
       const text = (parsed as any).payload?.text
       return typeof text === 'string' ? text : ''
     }
-  } catch {
-    // ignore invalid JSON while user is typing
-  }
+  } catch {}
   return ''
 }
 

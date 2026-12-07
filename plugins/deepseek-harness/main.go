@@ -1,6 +1,3 @@
-// Command cat-plugin-deepseek-harness chats with DeepSeek models, either through
-// the API alone or by driving Claude Code against DeepSeek's
-// Anthropic-compatible endpoint for tool use.
 package main
 
 import (
@@ -27,7 +24,6 @@ const (
 
 func main() { cat.Run(New()) }
 
-// findDsh locates the DeepSeek Harness CLI, including inside the desktop app.
 func findDsh(explicit string) (string, error) {
 	if bin, err := harness.FindBin("dsh", explicit); err == nil {
 		return bin, nil
@@ -46,9 +42,7 @@ func findDsh(explicit string) (string, error) {
 
 type dshOptions struct {
 	bin, cwd, permission, key string
-	// profile lends its model setup to the run and model ("provider/model")
-	// overrides its choice; dataDir holds the patch file.
-	profile, model, dataDir string
+	profile, model, dataDir   string
 }
 
 type dshResult struct {
@@ -56,8 +50,6 @@ type dshResult struct {
 	SessionID string `json:"session_id"`
 }
 
-// dshArgs builds a headless invocation. The task is read from stdin ("-").
-// Approval is never asked for: nobody is there to answer.
 func dshArgs(o dshOptions, session, patch string) []string {
 	a := []string{"--profile", runProfile}
 	if patch != "" {
@@ -73,8 +65,6 @@ func dshArgs(o dshOptions, session, patch string) []string {
 	return append(a, "-")
 }
 
-// parseDsh reads the newline-delimited run events of `dsh headless --json`
-// (shape captured from DeepSeek Harness's CLI).
 func parseDsh(stdout []byte) (res dshResult, failure string) {
 	for _, line := range bytes.Split(stdout, []byte("\n")) {
 		var ev struct {
@@ -158,7 +148,6 @@ func read(cfg map[string]any) settings {
 	return s
 }
 
-// claudeEnv points Claude Code at DeepSeek's Anthropic-compatible endpoint.
 func claudeEnv(s settings) []string {
 	return []string{
 		"ANTHROPIC_BASE_URL=" + s.base + "/anthropic",
@@ -171,7 +160,6 @@ func claudeEnv(s settings) []string {
 	}
 }
 
-// apiModels lists the models the key may ask.
 func apiModels(ctx context.Context, s settings) ([]cat.Option, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -201,7 +189,6 @@ func apiModels(ctx context.Context, s settings) ([]cat.Option, error) {
 	return opts, nil
 }
 
-// verifyKey checks the key with a free call (listing models).
 func verifyKey(ctx context.Context, s settings) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -273,7 +260,6 @@ func New() cat.Plugin {
 			}
 			return nil
 		},
-		// The models an action may switch to, written the way its mode wants them.
 		Options: func(ctx context.Context, h *cat.Host, _, field string) ([]cat.Option, error) {
 			if field != "model" {
 				return nil, nil
@@ -281,8 +267,6 @@ func New() cat.Plugin {
 			if s.mode != "harness" {
 				return apiModels(ctx, s)
 			}
-			// the Harness answers with what the profile in use declares, and
-			// with DeepSeek's own models when there is a key for them
 			profile := dsh.profile
 			if profile == "" {
 				profile = runProfile
@@ -312,7 +296,6 @@ func New() cat.Plugin {
 				key := harness.SessionKey(p, actx)
 				defer locks.Lock(key)()
 				extra := harness.Str(p, "system_prompt")
-				// this action's own model, when it names one
 				model := harness.Str(p, "model")
 				if s.mode == "api" {
 					sys := strings.TrimSpace(s.system + "\n\n" + extra)
@@ -331,7 +314,6 @@ func New() cat.Plugin {
 					resume, _ = h.StateGet("session:" + key)
 				}
 				if s.mode == "harness" {
-					// DeepSeek Harness has no system prompt flag; instructions open the conversation.
 					first := prompt
 					if sys := strings.TrimSpace(s.system + "\n\n" + extra); sys != "" {
 						first = sys + "\n\n" + prompt
@@ -379,7 +361,6 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 		cfg[k] = v
 	}
 	dshBin, dshErr := findDsh(harness.Str(cfg, "bin"))
-	// Which profile's model to use: only offered when there is a choice.
 	var profiles, profileTitles []string
 	if dshErr == nil {
 		for _, p := range listProfiles() {
@@ -469,7 +450,6 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 			problem = err.Error()
 			continue
 		}
-		// The only proof that the Harness can answer is an answer.
 		if set.mode == "harness" && set.key != "••••••••" {
 			s.Progress("正在让 DeepSeek Harness 试答一句…", -1)
 			tctx, cancel := context.WithTimeout(ctx, 2*time.Minute)

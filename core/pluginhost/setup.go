@@ -14,16 +14,14 @@ import (
 	"github.com/dounx/cat/sdk/go/jsonrpc"
 )
 
-// Setup session states.
 const (
-	SetupRunning   = "running"   // the plugin is working; Step (if any) is informational
-	SetupWaiting   = "waiting"   // Step needs the user's answer
-	SetupDone      = "done"      // the instance has been saved
-	SetupError     = "error"     // the wizard failed
-	SetupCancelled = "cancelled" // the user closed the wizard
+	SetupRunning   = "running"
+	SetupWaiting   = "waiting"
+	SetupDone      = "done"
+	SetupError     = "error"
+	SetupCancelled = "cancelled"
 )
 
-// SetupView is the state of an onboarding wizard as shown to the UI.
 type SetupView struct {
 	ID         string         `json:"id"`
 	Plugin     string         `json:"plugin"`
@@ -37,7 +35,7 @@ type setupSession struct {
 	mu     sync.Mutex
 	view   SetupView
 	isNew  bool
-	answer chan map[string]any // nil answer = cancelled
+	answer chan map[string]any
 	cancel context.CancelFunc
 }
 
@@ -55,7 +53,6 @@ func (h *Host) update(s *setupSession, fn func(v *SetupView)) {
 	h.eng.Publish("setup", v)
 }
 
-// ask shows a step that needs an answer and blocks until the user responds.
 func (h *Host) ask(ctx context.Context, s *setupSession, step map[string]any) (map[string]any, error) {
 	h.update(s, func(v *SetupView) { v.State, v.Step = SetupWaiting, step })
 	select {
@@ -70,8 +67,6 @@ func (h *Host) ask(ctx context.Context, s *setupSession, step map[string]any) (m
 	}
 }
 
-// StartSetup launches a plugin's onboarding wizard. With instanceID set it
-// reconfigures that instance; otherwise it creates a new one named name.
 func (h *Host) StartSetup(pluginID, instanceID, name string) (SetupView, error) {
 	m, ok := h.manifest(pluginID)
 	if !ok {
@@ -116,12 +111,11 @@ func (h *Host) runSetup(ctx context.Context, s *setupSession, m *Manifest, rec s
 		if state != SetupDone {
 			if s.isNew {
 				_ = os.RemoveAll(dataDir)
-			} else if _, err := h.eng.SaveInstance(original); err != nil { // put it back as it was
+			} else if _, err := h.eng.SaveInstance(original); err != nil {
 				msg += "；恢复原实例失败：" + err.Error()
 			}
 		}
 		h.update(s, func(v *SetupView) { v.State, v.Error = state, msg })
-		// Keep the final state readable for a while, then forget the session.
 		time.AfterFunc(10*time.Minute, func() {
 			h.mu.Lock()
 			delete(h.setups, s.view.ID)
@@ -137,8 +131,6 @@ func (h *Host) runSetup(ctx context.Context, s *setupSession, m *Manifest, rec s
 		finish(SetupError, err.Error())
 	}
 
-	// An existing instance must release its resources (ports, sessions)
-	// before the wizard's process takes over.
 	if !s.isNew {
 		stopped := rec
 		stopped.Enabled = false
@@ -210,7 +202,7 @@ func (h *Host) runSetup(ctx context.Context, s *setupSession, m *Manifest, rec s
 		fail(err)
 		return
 	}
-	p.shutdown() // release whatever the wizard held before the instance starts
+	p.shutdown()
 	rec.Config, rec.Enabled = out.Config, true
 	if _, err := h.eng.SaveInstance(rec); err != nil {
 		fail(err)
@@ -219,7 +211,6 @@ func (h *Host) runSetup(ctx context.Context, s *setupSession, m *Manifest, rec s
 	finish(SetupDone, "")
 }
 
-// Setup returns a wizard's current state.
 func (h *Host) Setup(sessionID string) (SetupView, bool) {
 	h.mu.Lock()
 	s := h.setups[sessionID]
@@ -230,7 +221,6 @@ func (h *Host) Setup(sessionID string) (SetupView, bool) {
 	return s.snapshot(), true
 }
 
-// AnswerSetup delivers the user's answer to the step being waited on.
 func (h *Host) AnswerSetup(sessionID string, values map[string]any) error {
 	h.mu.Lock()
 	s := h.setups[sessionID]
@@ -249,7 +239,6 @@ func (h *Host) AnswerSetup(sessionID string, values map[string]any) error {
 	}
 }
 
-// CancelSetup aborts a wizard.
 func (h *Host) CancelSetup(sessionID string) {
 	h.mu.Lock()
 	s := h.setups[sessionID]
@@ -259,10 +248,6 @@ func (h *Host) CancelSetup(sessionID string) {
 	}
 }
 
-// ensureDep makes a declared dependency available. Downloading needs the
-// user's consent, given once per plugin+dependency+version: inside a wizard
-// the host asks; outside one, a missing consent is an error telling the user
-// to run the wizard.
 func (h *Host) ensureDep(ctx context.Context, m *Manifest, name string, s *setupSession) (string, error) {
 	var dep *Dependency
 	for i := range m.Dependencies {

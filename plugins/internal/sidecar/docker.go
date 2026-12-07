@@ -10,13 +10,8 @@ import (
 	"time"
 )
 
-// dockerWait is how long a Docker we launched gets to come up. Docker Desktop
-// boots a VM, which takes a while on a cold machine.
 const dockerWait = 2 * time.Minute
 
-// DockerUp makes sure containers can be run, launching Docker when it is
-// installed but not running and waiting for it to come up. onLaunch, if not
-// nil, is called once when a launch was attempted, before the wait.
 func DockerUp(ctx context.Context, onLaunch func()) error {
 	err := DockerReady()
 	if err == nil {
@@ -46,8 +41,6 @@ func DockerUp(ctx context.Context, onLaunch func()) error {
 	}
 }
 
-// launchDocker asks whichever Docker is installed here to start, and reports
-// whether something took the request. It does not wait for the daemon.
 func launchDocker() bool {
 	for _, c := range dockerLaunchers(runtime.GOOS, dockerContext()) {
 		if _, err := exec.LookPath(c[0]); err != nil {
@@ -60,8 +53,6 @@ func launchDocker() bool {
 	return false
 }
 
-// dockerContext is the docker CLI's current context ("desktop-linux",
-// "orbstack", "colima", …), which says whose daemon it is waiting for.
 func dockerContext() string {
 	out, err := exec.Command("docker", "context", "show").Output()
 	if err != nil {
@@ -70,8 +61,6 @@ func dockerContext() string {
 	return strings.TrimSpace(string(out))
 }
 
-// dockerLaunchers lists the commands that may start Docker on this system,
-// the one matching the current context first.
 func dockerLaunchers(goos, dockerCtx string) [][]string {
 	switch goos {
 	case "darwin":
@@ -103,7 +92,7 @@ func dockerLaunchers(goos, dockerCtx string) [][]string {
 			{"systemctl", "--user", "start", "docker-desktop"},
 		}
 		engine := [][]string{
-			{"systemctl", "--user", "start", "docker"}, // rootless
+			{"systemctl", "--user", "start", "docker"},
 			{"systemctl", "--no-ask-password", "start", "docker"},
 		}
 		if strings.HasPrefix(dockerCtx, "desktop") {

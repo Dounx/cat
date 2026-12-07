@@ -10,9 +10,6 @@ import (
 	"github.com/dounx/cat/core/plugin"
 )
 
-// traySummary computes the tray badge label, tooltip and trouble menu item
-// text for the current plugin and instance state. Built-in singletons and
-// default instances that require no user setup are ignored.
 func traySummary(plugins []plugin.Manifest, instances []engine.InstanceView) (label, tooltip, menuText string) {
 	byID := make(map[string]plugin.Manifest, len(plugins))
 	for _, p := range plugins {

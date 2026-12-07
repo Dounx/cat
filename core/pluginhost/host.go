@@ -1,6 +1,3 @@
-// Package pluginhost runs external plugins: executables described by a
-// plugin.json that speak JSON-RPC over stdio. It adapts them to the engine's
-// plugin interfaces, supervises their processes and drives setup wizards.
 package pluginhost
 
 import (
@@ -22,21 +19,16 @@ import (
 	"github.com/dounx/cat/sdk/go/jsonrpc"
 )
 
-// ProtocolVersion is the plugin protocol this host speaks.
 const ProtocolVersion = 1
 
-// Manifest is plugin.json.
 type Manifest struct {
 	plugin.Manifest
-	Protocol int `json:"protocol"`
-	// Command starts the plugin. A first element beginning with "./" is
-	// resolved against the plugin's directory; anything else through PATH.
+	Protocol     int          `json:"protocol"`
 	Command      []string     `json:"command"`
 	Dependencies []Dependency `json:"dependencies,omitempty"`
 	Dir          string       `json:"-"`
 }
 
-// Host loads plugin manifests and runs plugin processes.
 type Host struct {
 	eng  *engine.Engine
 	dirs []string
@@ -47,15 +39,12 @@ type Host struct {
 	setups    map[string]*setupSession
 }
 
-// New creates a host that looks for plugins in each of dirs (every
-// subdirectory containing a plugin.json is one plugin).
 func New(eng *engine.Engine, dirs ...string) *Host {
 	h := &Host{eng: eng, dirs: dirs, manifests: map[string]*Manifest{}, setups: map[string]*setupSession{}}
 	h.Deps = &Deps{Dir: filepath.Join(eng.DataDir(), "deps")}
 	return h
 }
 
-// LoadManifest reads and validates dir/plugin.json.
 func LoadManifest(dir string) (*Manifest, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
 	if err != nil {
@@ -87,8 +76,6 @@ func LoadManifest(dir string) (*Manifest, error) {
 	return &m, nil
 }
 
-// Scan (re)loads manifests from the plugin directories and registers them
-// with the engine. Earlier directories win when ids collide.
 func (h *Host) Scan() []error {
 	found := map[string]*Manifest{}
 	var errs []error
@@ -137,7 +124,6 @@ func (h *Host) manifest(id string) (*Manifest, bool) {
 	return m, ok
 }
 
-// Manifests returns the loaded external plugins.
 func (h *Host) Manifests() []*Manifest {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -148,17 +134,13 @@ func (h *Host) Manifests() []*Manifest {
 	return out
 }
 
-// ---- processes ----
-
 type proc struct {
 	cmd  *exec.Cmd
 	conn *jsonrpc.Conn
 	in   io.WriteCloser
-	done chan struct{} // closed when the process has exited
+	done chan struct{}
 }
 
-// spawn starts the plugin process. register installs the host-side handlers
-// before any message is read. logf receives the plugin's stderr lines.
 func (h *Host) spawn(m *Manifest, register func(*jsonrpc.Conn), logf func(string)) (*proc, error) {
 	name := m.Command[0]
 	if strings.HasPrefix(name, "./") || strings.HasPrefix(name, `.\`) {
@@ -207,7 +189,6 @@ func (h *Host) spawn(m *Manifest, register func(*jsonrpc.Conn), logf func(string
 	return p, nil
 }
 
-// shutdown asks the plugin to stop, then makes sure its process tree is gone.
 func (p *proc) shutdown() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	_ = p.conn.Call(ctx, "stop", nil, nil)
@@ -220,8 +201,6 @@ func (p *proc) shutdown() {
 	killTree(p.cmd)
 }
 
-// ---- instances ----
-
 type instance struct {
 	ph  *Host
 	m   *Manifest
@@ -229,13 +208,12 @@ type instance struct {
 
 	host plugin.Host
 
-	mu      sync.Mutex
-	p       *proc
-	stopped bool
-	// what the rules ask the plugin to watch, and how many times that changed
+	mu       sync.Mutex
+	p        *proc
+	stopped  bool
 	triggers []plugin.Trigger
 	trigVer  int
-	pushMu   sync.Mutex // one triggers.set at a time, so the last one sent is the latest
+	pushMu   sync.Mutex
 
 	progMu   sync.Mutex
 	progress map[string]func(map[string]any)
@@ -321,7 +299,6 @@ func (i *instance) boot() error {
 	if err != nil {
 		return fail(fmt.Errorf("插件初始化失败：%w", err))
 	}
-	// The plugin knows what the rules ask of it before it starts.
 	sent := -1
 	if i.m.TriggerParams != nil {
 		ctx, cancel = context.WithTimeout(context.Background(), 15*time.Second)
@@ -344,11 +321,11 @@ func (i *instance) boot() error {
 	}
 	behind := i.trigVer != sent
 	i.mu.Unlock()
-	if stopped { // stopped while (re)starting
+	if stopped {
 		p.shutdown()
 		return errors.New("实例已停止")
 	}
-	if behind && i.m.TriggerParams != nil { // the rules changed while it was starting
+	if behind && i.m.TriggerParams != nil {
 		ctx, cancel = context.WithTimeout(context.Background(), 15*time.Second)
 		if _, err := i.pushTriggers(ctx, p.conn); err != nil {
 			i.host.Log("warn", "更新触发参数失败："+err.Error())
@@ -358,8 +335,6 @@ func (i *instance) boot() error {
 	return nil
 }
 
-// pushTriggers sends the plugin the triggers as they are now and passes on
-// what it finds wrong with them. It returns which version it sent.
 func (i *instance) pushTriggers(ctx context.Context, conn *jsonrpc.Conn) (int, error) {
 	i.pushMu.Lock()
 	defer i.pushMu.Unlock()
@@ -386,7 +361,7 @@ func (i *instance) SetTriggers(ctx context.Context, list []plugin.Trigger) error
 	p := i.p
 	i.mu.Unlock()
 	if p == nil || i.m.TriggerParams == nil {
-		return nil // not running yet: boot sends them
+		return nil
 	}
 	_, err := i.pushTriggers(ctx, p.conn)
 	return err
@@ -401,7 +376,6 @@ func (i *instance) Start(ctx context.Context, host plugin.Host) error {
 	return nil
 }
 
-// supervise restarts the plugin process, with backoff, whenever it dies.
 func (i *instance) supervise(ctx context.Context) {
 	backoff := time.Second
 	for {
@@ -503,7 +477,7 @@ func (i *instance) Invoke(ctx context.Context, action string, params map[string]
 	}, &out)
 	var rpcErr *jsonrpc.Error
 	if errors.As(err, &rpcErr) && len(rpcErr.Data) > 0 {
-		_ = json.Unmarshal(rpcErr.Data, &out) // partial output of a failed action
+		_ = json.Unmarshal(rpcErr.Data, &out)
 	}
 	return out, err
 }
@@ -519,7 +493,7 @@ func (i *instance) Options(ctx context.Context, action, field string) ([]plugin.
 	err = conn.Call(ctx, "options.list", map[string]string{"action": action, "field": field}, &out)
 	var rpcErr *jsonrpc.Error
 	if errors.As(err, &rpcErr) && rpcErr.Code == jsonrpc.CodeMethodNotFound {
-		return nil, nil // a plugin that offers none
+		return nil, nil
 	}
 	return out.Options, err
 }

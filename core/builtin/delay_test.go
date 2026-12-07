@@ -138,7 +138,6 @@ func TestDelayHoldAndResume(t *testing.T) {
 		t.Fatalf("unexpected resume output: %+v", call.Output)
 	}
 
-	// Timer must be removed from persisted state after resuming.
 	raw, _ := host.StateGet(delayState)
 	var saved map[string]*delayTimer
 	if err := json.Unmarshal([]byte(raw), &saved); err != nil {
@@ -175,7 +174,6 @@ func TestDelayPersistAndRestartRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Advance clock past due while Cat is down, then start a new instance.
 	mu.Lock()
 	now = now.Add(15 * time.Second)
 	mu.Unlock()
@@ -204,7 +202,6 @@ func TestDelayDisabledRuleKeepsPendingAndGoneDrops(t *testing.T) {
 	d := &delay{now: func() time.Time { return now }, timers: map[string]*delayTimer{}, wake: make(chan struct{}, 1)}
 	d.host = host
 
-	// Seed two due timers directly via Invoke.
 	_, err := d.Invoke(context.Background(), "wait", map[string]any{"seconds": 1}, plugin.InvokeContext{
 		RuleID: "r-disabled", StepID: "s1", Event: &event.Event{ID: "e1"},
 	})
@@ -213,21 +210,18 @@ func TestDelayDisabledRuleKeepsPendingAndGoneDrops(t *testing.T) {
 	}
 	now = now.Add(2 * time.Second)
 
-	// Disabled rule error keeps the timer pending.
 	host.setResumeErr(errors.New("规则已停用"))
 	d.release()
 	if len(d.timers) != 1 {
 		t.Fatalf("expected timer to stay pending when rule disabled, got %d", len(d.timers))
 	}
 
-	// Re-enabling lets it resume and clear.
 	host.setResumeErr(nil)
 	d.release()
 	if len(d.timers) != 0 || host.resumeCount() != 1 {
 		t.Fatalf("expected timer to resume once re-enabled: timers=%d resumes=%d", len(d.timers), host.resumeCount())
 	}
 
-	// ErrGone drops the timer cleanly.
 	_, _ = d.Invoke(context.Background(), "wait", map[string]any{"seconds": 1}, plugin.InvokeContext{
 		RuleID: "r-deleted", StepID: "s2", Event: &event.Event{ID: "e2"},
 	})
@@ -253,7 +247,6 @@ func TestDelayValidation(t *testing.T) {
 	if _, err := d.Invoke(context.Background(), "wait", map[string]any{"seconds": -5}, plugin.InvokeContext{}); err == nil {
 		t.Fatal("expected error for negative seconds")
 	}
-	// Omitted seconds defaults to 60.
 	out, err := d.Invoke(context.Background(), "wait", map[string]any{}, plugin.InvokeContext{RuleID: "r", StepID: "s"})
 	if !errors.Is(err, plugin.ErrHeld) || out["waited_seconds"] != 60.0 {
 		t.Fatalf("default seconds: out=%+v err=%v", out, err)

@@ -51,7 +51,6 @@ func TestCodexFailures(t *testing.T) {
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
-	// A session that can not be resumed falls back to a new one.
 	out, err := h.Invoke("chat", map[string]any{"prompt": "hi", "session_key": "k"}, nil)
 	if err != nil || out["session_id"] != "thread-2" {
 		t.Fatalf("fallback: %v %v", out, err)
@@ -94,7 +93,6 @@ func TestSetup(t *testing.T) {
 		t.Fatal("expected info step reporting detected codex version")
 	}
 
-	// Missing CLI asks to confirm retrying; declining cancels the wizard.
 	h2 := cattest.New(t, New(), cattest.Options{})
 	h2.Answers <- map[string]any{"confirmed": false}
 	if _, err := h2.RunSetup(map[string]any{"bin": "/nonexistent/codex"}); err == nil {
@@ -123,8 +121,6 @@ func TestParseRealStream(t *testing.T) {
 	}
 }
 
-// TestRealCodex talks to the installed Codex CLI. It spends real quota, so it
-// only runs when asked: CAT_REAL_CODEX=1 go test ./plugins/chatgpt-desktop -run Real
 func TestRealCodex(t *testing.T) {
 	if os.Getenv("CAT_REAL_CODEX") == "" {
 		t.Skip("set CAT_REAL_CODEX=1 to run against the real Codex CLI")

@@ -1,7 +1,4 @@
 <script setup lang="ts">
-// Starting a rule from what it is for. Pick a template; it lists what it
-// needs connected, each chosen from what there is or connected on the spot;
-// then the editor opens on the rule it builds.
 import { computed, reactive, ref } from 'vue'
 import { ArrowLeft, Check, ChevronRight, Plus, X } from 'lucide-vue-next'
 import { useHub } from '../hub'
@@ -9,7 +6,6 @@ import type { Plugin, Rule } from '../types'
 import { templates, type Need, type Template } from '../templates'
 import ConnectDialog from './ConnectDialog.vue'
 
-// `inline` shows the choices as part of a page rather than in a dialog.
 defineProps<{ inline?: boolean }>()
 const emit = defineEmits<{ start: [rule: Rule]; close: [] }>()
 const hub = useHub()
@@ -17,7 +13,7 @@ const hub = useHub()
 const picked = ref<Template | null>(null)
 const chosen = reactive<Record<string, string>>({})
 const connecting = ref<null | { need: Need; plugin: Plugin }>(null)
-const adding = ref('') // the need whose list of plugins to connect is open
+const adding = ref('')
 
 const fitting = (n: Need) =>
   hub.instances

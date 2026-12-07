@@ -18,17 +18,15 @@ import (
 	"github.com/dounx/cat/sdk/go/cattest"
 )
 
-// fakeQQ is a tiny open platform: it hands out a token, runs a gateway that
-// pushes queued events after login, and records what the bot sends.
 type fakeQQ struct {
 	*httptest.Server
 	mu     sync.Mutex
-	queue  []map[string]any // events pushed after the next login
-	logins []map[string]any // identify / resume payloads, in order
+	queue  []map[string]any
+	logins []map[string]any
 	sent   []map[string]any
 	paths  []string
-	drop   chan struct{} // closes the current gateway connection
-	refuse int           // how many logins to turn away first
+	drop   chan struct{}
+	refuse int
 }
 
 func newFake(t *testing.T) *fakeQQ {
@@ -188,7 +186,6 @@ func TestReceiveAndReply(t *testing.T) {
 		t.Fatalf("notice: %+v", notice)
 	}
 
-	// A reply names the message it answers; Markdown QQ refuses goes out as text.
 	out, err := h.Invoke("reply", map[string]any{"text": "**好的**", "markdown": true}, &group)
 	if err != nil {
 		t.Fatal(err)
@@ -204,8 +201,6 @@ func TestReceiveAndReply(t *testing.T) {
 		t.Fatalf("identify: %+v", logins[0])
 	}
 
-	// Sending back to where the trigger came from goes out as a reply, with a
-	// msg_seq of its own; sending elsewhere is proactive.
 	if _, err := h.Invoke("send", map[string]any{"conversation_id": "user:U1", "text": "one"}, &private); err != nil {
 		t.Fatal(err)
 	}
@@ -259,8 +254,6 @@ func TestResumesAfterDisconnect(t *testing.T) {
 	}
 }
 
-// A login right after another one is turned away; the bot waits and tries
-// again instead of failing the instance.
 func TestRetriesRefusedLogin(t *testing.T) {
 	f := newFake(t)
 	f.refuse = 1
@@ -310,8 +303,6 @@ func TestSetupRetriesUntilCredentialsValid(t *testing.T) {
 	}
 }
 
-// fakeBind stands in for q.qq.com's scan-to-bind endpoints: the first task
-// expires, the second is scanned and hands back the bot's credentials.
 func fakeBind(t *testing.T, appID, secret string) (tasks *[]string) {
 	var mu sync.Mutex
 	keys := map[string][]byte{}
@@ -376,7 +367,6 @@ func TestSetupByScanning(t *testing.T) {
 			codes = append(codes, s.Text)
 		}
 	}
-	// The expired code was replaced by a fresh one.
 	if len(*tasks) != 2 || len(codes) != 2 || !strings.HasSuffix(codes[1], "/qqbot/openclaw/connect.html?task_id=task-2&_wv=2") {
 		t.Fatalf("tasks %v, codes %v", *tasks, codes)
 	}

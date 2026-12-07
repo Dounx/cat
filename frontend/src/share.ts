@@ -1,7 +1,3 @@
-// A rule as it is handed from one hub to another: the graph, and what each
-// connection it names is, so that the hub taking it in can put its own in
-// their place. A connection is an instance, and its id means nothing
-// elsewhere; the plugin behind it does.
 import type { GraphNode, Instance, Plugin, Rule } from './types'
 
 export const SHARE_FORMAT = 'cat-rule'
@@ -12,16 +8,11 @@ export interface Shared {
   version: 1
   name: string
   graph: NonNullable<Rule['graph']>
-  // the connections the rule names, by the id it knows them under
   uses: Record<string, { plugin: string; name: string }>
 }
 
-// The ids of the instances a node names: what a trigger listens to, and what
-// an action or a condition is put to.
 const namedBy = (n: GraphNode) => [...(n.sources || []), n.instance].filter((id) => id && id !== SOURCE)
 
-// A rule ready to be handed on. One saved before graphs existed is not: open
-// it in the editor and save it first.
 export function exportRule(rule: Rule, instances: Instance[]): Shared {
   if (!rule.graph) throw new Error('这条规则还是旧的写法，先在编辑器里打开并保存一次')
   const uses: Shared['uses'] = {}
@@ -46,21 +37,14 @@ export function parseShared(text: string): Shared {
   return { ...data, name: String(data.name || ''), uses: data.uses || {} }
 }
 
-// One connection a shared rule names, and what there is here to stand in
-// for it.
 export interface Need {
-  id: string // as the shared rule knows it
+  id: string
   plugin: string
   name: string
-  // the instances here of the same plugin; empty when one has to be connected
   fits: Instance[]
-  // the plugin itself, when it is installed here
   installed?: Plugin
 }
 
-// What a shared rule needs connected here. One that comes ready with its
-// plugin (HTTP 请求, RSS…) is there under the same id everywhere and is not
-// asked about.
 export function needsOf(shared: Shared, instances: Instance[], plugins: Plugin[]): Need[] {
   const given = (id: string, plugin: string) => {
     const p = plugins.find((p) => p.id === plugin)
@@ -77,8 +61,6 @@ export function needsOf(shared: Shared, instances: Instance[], plugins: Plugin[]
     }))
 }
 
-// The stand-in to start from for each need: the instance of the same id when
-// this is the hub the rule came from, else the only one that fits.
 export function suggest(needs: Need[]): Record<string, string> {
   const chosen: Record<string, string> = {}
   for (const n of needs)
@@ -86,9 +68,6 @@ export function suggest(needs: Need[]): Record<string, string> {
   return chosen
 }
 
-// The rule a shared one becomes here: new, with the chosen instances in
-// place of the ones it named. A connection nothing was chosen for stays as
-// it was named; the editor shows it as missing.
 export function importRule(shared: Shared, chosen: Record<string, string>): Rule {
   const swap = (id: string) => chosen[id] || id
   const nodes = shared.graph.nodes.map((n) => ({
@@ -108,6 +87,5 @@ export function importRule(shared: Shared, chosen: Record<string, string>): Rule
   }
 }
 
-// A file name for a rule: its name, without what a file system minds.
 export const fileName = (name: string) =>
   (name.replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '') || 'rule') + '.cat-rule.json'

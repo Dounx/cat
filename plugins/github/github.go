@@ -20,23 +20,14 @@ import (
 
 const (
 	defaultBase     = "https://api.github.com"
-	maxText         = 60000 // GitHub takes 65536 characters in a comment
-	defaultInterval = 30    // seconds
+	maxText         = 60000
+	defaultInterval = 30
 	minInterval     = 10
-	inboxInterval   = 60 // seconds: GitHub asks not to read notifications more often
-	// overlap is how far behind the newest thing seen a cursor stays, for what
-	// GitHub lists a little late. What that brings twice is told by Seen.
-	overlap = 30 * time.Second
-	// marker ends everything this plugin writes. It is an HTML comment, so
-	// GitHub doesn't show it; what carries it and comes from our own account
-	// is not turned into an event, or a rule that replies would answer itself.
-	// Whatever else the account writes still counts: with a personal token the
-	// account is the person using Cat.
-	marker = "<!-- cat -->"
+	inboxInterval   = 60
+	overlap         = 30 * time.Second
+	marker          = "<!-- cat -->"
 )
 
-// webBase is where people sign in, for an API address: github.com for
-// api.github.com, and the server itself for GitHub Enterprise Server.
 func webBase(base string) string {
 	u, err := url.Parse(base)
 	if err != nil || u.Host == "" {
@@ -45,7 +36,6 @@ func webBase(base string) string {
 	return u.Scheme + "://" + strings.TrimPrefix(u.Host, "api.")
 }
 
-// tick is the unit of the configured interval; shortened in tests.
 var tick = time.Second
 
 type account struct {
@@ -54,8 +44,6 @@ type account struct {
 	Type  string `json:"type"`
 }
 
-// issue is an issue or a pull request: as the issue lists give both, or a
-// pull request as a webhook sends it.
 type issue struct {
 	Number    int       `json:"number"`
 	Title     string    `json:"title"`
@@ -71,8 +59,6 @@ type issue struct {
 	PullRequest *struct{} `json:"pull_request"`
 }
 
-// comment is a comment on an issue or pull request, or one on a line of a
-// pull request's diff (which names its pull request instead of its issue).
 type comment struct {
 	ID             int64     `json:"id"`
 	Body           string    `json:"body"`
@@ -84,7 +70,6 @@ type comment struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
-// review is what a reviewer says about a pull request as a whole.
 type review struct {
 	ID          int64      `json:"id"`
 	Body        string     `json:"body"`
@@ -114,45 +99,31 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("GitHub %d: %s", e.Status, e.Message)
 }
 
-// thread is what a comment doesn't say about the issue it is under.
 type thread struct {
 	title string
 	pr    bool
 }
 
-// cursor is how far one list has been read. What is older than Since is
-// done with. Seen holds what has been dealt with from Since on, by key and
-// with its time: "acme/app#7" an issue or pull request opened, "c1" a
-// comment, "r1" a comment on a diff, "v1" a review, "c1@<time>" an edit,
-// "u acme/app#7@<time>" a pull request whose reviews have been read. A
-// webhook puts what it delivers in here too, so that the next look at the
-// list doesn't bring it a second time.
 type cursor struct {
 	Since time.Time            `json:"since"`
 	Seen  map[string]time.Time `json:"seen,omitempty"`
 	dirty bool
 }
 
-// target is something looked at on a schedule: a watched repository, or the
-// account's notifications.
 type target interface {
 	Label() string
 	Interval() time.Duration
 }
 
 type repo struct {
-	name  string // owner/repo
-	every time.Duration
-	// problem is why the last look went wrong, to tell the rules that ask
-	// for it. Under bot.wmu, like the inbox's.
+	name    string
+	every   time.Duration
 	problem string
 }
 
 func (r *repo) Label() string           { return r.name }
 func (r *repo) Interval() time.Duration { return r.every }
 
-// inbox is the account's notifications, read for what mentions it in
-// repositories that are not watched, when a rule wants mentions anywhere.
 type inbox struct {
 	every   time.Duration
 	problem string
@@ -166,27 +137,25 @@ const inboxKey = "mentions"
 type bot struct {
 	token  string
 	base   string
-	secret string // of the webhook; without one, deliveries are refused
+	secret string
 	client *http.Client
 	me     account
-	every  time.Duration // between two looks at a repository
+	every  time.Duration
 
-	// What the rules ask for, from their trigger nodes.
 	wmu      sync.RWMutex
 	repos    []*repo
-	inbox    *inbox              // nil unless some rule wants mentions anywhere
-	wants    map[string][]string // repository, lower case → the triggers that watch it
-	anywhere []string            // the triggers that want mentions anywhere
+	inbox    *inbox
+	wants    map[string][]string
+	anywhere []string
 
 	mu      sync.Mutex
-	etags   map[string][2]string // what was asked last: list → its URL and ETag
-	cursors map[string]*cursor   // by state key
-	threads map[string]thread    // by conversation id, lower case
+	etags   map[string][2]string
+	cursors map[string]*cursor
+	threads map[string]thread
 }
 
 var repoName = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
-// parseRepos reads one repository per line, as owner/repo or as its address.
 func parseRepos(s string) (names, invalid []string) {
 	seen := map[string]bool{}
 	for _, line := range strings.FieldsFunc(s, func(r rune) bool { return r == '\n' || r == ',' }) {
@@ -238,9 +207,6 @@ func newBot(cfg map[string]any) *bot {
 	return b
 }
 
-// wanted reads what the trigger nodes of the rules ask for: the repositories
-// each watches, and which of them want mentions anywhere. errs says what is
-// wrong with single triggers, by id.
 func wanted(list []cat.Trigger) (names []string, wants map[string][]string, anywhere []string, errs map[string]string) {
 	wants, errs = map[string][]string{}, map[string]string{}
 	for _, t := range list {
@@ -262,11 +228,6 @@ func wanted(list []cat.Trigger) (names []string, wants map[string][]string, anyw
 	return names, wants, anywhere, errs
 }
 
-// watch takes what the rules ask for from now on, and says what is wrong
-// with single triggers. What is watched from the start goes on where it was
-// left. What comes to be watched later (not initial) begins at the present,
-// and is tried once, so that a rule asking for a repository the token can't
-// reach says so.
 func (b *bot) watch(ctx context.Context, h *cat.Host, list []cat.Trigger, initial bool) map[string]string {
 	names, wants, anywhere, errs := wanted(list)
 	b.wmu.Lock()
@@ -335,7 +296,6 @@ func (b *bot) watch(ctx context.Context, h *cat.Host, list []cat.Trigger, initia
 	return errs
 }
 
-// looked notes how a look at something watched went.
 func (b *bot) looked(t target, err error) {
 	msg := ""
 	if err != nil {
@@ -354,9 +314,6 @@ func (b *bot) looked(t target, err error) {
 	}
 }
 
-// askedBy lists the triggers a message is for: those that watch its
-// repository, and, when it mentions the account, those that want mentions
-// anywhere.
 func (b *bot) askedBy(name string, mentioned bool) []string {
 	b.wmu.RLock()
 	defer b.wmu.RUnlock()
@@ -388,9 +345,6 @@ func (b *bot) targets() []target {
 	return out
 }
 
-// call makes one request. With a slot, a GET is conditional on what the same
-// slot got for the same URL last time: when nothing has changed since, the
-// status is 304, out is left alone, and GitHub doesn't count the request.
 func (b *bot) call(ctx context.Context, method, path string, in, out any, slot string) (http.Header, int, error) {
 	var body io.Reader
 	if in != nil {
@@ -401,7 +355,7 @@ func (b *bot) call(ctx context.Context, method, path string, in, out any, slot s
 		body = bytes.NewReader(data)
 	}
 	url := b.base + path
-	if path == "/graphql" { // GitHub Enterprise Server has it beside /api/v3, not under it
+	if path == "/graphql" {
 		url = strings.TrimSuffix(b.base, "/v3") + path
 	}
 	req, err := http.NewRequestWithContext(ctx, method, url, body)
@@ -463,8 +417,6 @@ func (b *bot) getMe(ctx context.Context) error {
 	return err
 }
 
-// myRepos lists the repositories the account can reach, those pushed to
-// last first: what there is to choose from when saying which to watch.
 func (b *bot) myRepos(ctx context.Context) ([]cat.Option, error) {
 	out := []cat.Option{}
 	for page := 1; page <= 5; page++ {
@@ -492,7 +444,6 @@ func (b *bot) myRepos(ctx context.Context) ([]cat.Option, error) {
 	return out, nil
 }
 
-// readInbox asks for the notifications changed since a time.
 func (b *bot) readInbox(ctx context.Context, since time.Time, out any, slot string) (http.Header, error) {
 	hdr, _, err := b.call(ctx, "GET", "/notifications?all=true&per_page=50&since="+stamp(since), nil, out, slot)
 	if err != nil {
@@ -503,7 +454,6 @@ func (b *bot) readInbox(ctx context.Context, since time.Time, out any, slot stri
 
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
-// serverTime is GitHub's clock, as a response tells it.
 func serverTime(hdr http.Header) time.Time {
 	now, err := http.ParseTime(hdr.Get("Date"))
 	if err != nil {
@@ -512,7 +462,6 @@ func serverTime(hdr http.Header) time.Time {
 	return now.UTC().Truncate(time.Second)
 }
 
-// mentions reports whether text addresses the account by @name.
 func (b *bot) mentions(text string) bool {
 	if b.me.Login == "" {
 		return false
@@ -524,7 +473,6 @@ func (b *bot) mentions(text string) bool {
 			return false
 		}
 		text = text[i+len(at):]
-		// "@cat" is not a mention in "@cat-lover"
 		if text == "" || !(text[0] == '-' || text[0] >= '0' && text[0] <= '9' || text[0] >= 'a' && text[0] <= 'z') {
 			return true
 		}
@@ -540,8 +488,6 @@ var (
 	convURL = regexp.MustCompile(`^https?://[^/]+/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/(?:issues|pull)/(\d+)`)
 )
 
-// parseConv reads a conversation as owner/repo#number, or as the address of
-// the issue or pull request.
 func parseConv(s string) (repo, num string, err error) {
 	s = strings.TrimSpace(s)
 	m := convID.FindStringSubmatch(s)
@@ -554,7 +500,6 @@ func parseConv(s string) (repo, num string, err error) {
 	return m[1], m[2], nil
 }
 
-// split cuts s into pieces of at most n runes, preferring line breaks.
 func split(s string, n int) []string {
 	var out []string
 	r := []rune(s)
@@ -574,7 +519,6 @@ func split(s string, n int) []string {
 
 func signed(body string) string { return strings.TrimRight(body, "\n") + "\n\n" + marker }
 
-// comment writes under an issue or pull request.
 func (b *bot) comment(ctx context.Context, conv, body string) (any, error) {
 	name, num, err := parseConv(conv)
 	if err != nil {
@@ -617,7 +561,6 @@ func (b *bot) createIssue(ctx context.Context, name, title, body, labels string)
 	return map[string]any{"number": is.Number, "url": is.HTMLURL, "conversation_id": name + "#" + strconv.Itoa(is.Number), "message_id": strconv.Itoa(is.Number)}, nil
 }
 
-// react puts an emoji on the message an event stands for.
 func (b *bot) react(ctx context.Context, ev *cat.Event, content string) error {
 	name, num, err := parseConv(ev.Conversation.ID)
 	if err != nil {

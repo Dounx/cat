@@ -16,7 +16,6 @@ func TestRuleStats(t *testing.T) {
 	since := now.Add(-24 * time.Hour)
 
 	runs := []Run{
-		// r1: 2 ok runs in 24h (OpenAI + Anthropic usage), 1 old run >24h ago, 1 replay run (ignored)
 		{
 			ID:        "0001",
 			RuleID:    "r1",
@@ -54,7 +53,6 @@ func TestRuleStats(t *testing.T) {
 					Output: map[string]any{"usage": map[string]any{"input_tokens": 300, "output_tokens": 90}},
 				},
 				{
-					// Non-object usage must be ignored safely
 					ID:     "s2",
 					Output: map[string]any{"usage": "n/a"},
 				},
@@ -73,7 +71,6 @@ func TestRuleStats(t *testing.T) {
 				Output: map[string]any{"usage": map[string]any{"prompt_tokens": 9999, "completion_tokens": 1}},
 			}},
 		},
-		// r2: 1 error, 1 interrupted, 1 running, 1 cancelled within 24h
 		{
 			ID:        "0005",
 			RuleID:    "r2",
@@ -106,7 +103,6 @@ func TestRuleStats(t *testing.T) {
 			Status:    "running",
 			StartedAt: now.Add(-1 * time.Minute),
 		},
-		// Draft run without RuleID should be ignored
 		{
 			ID:        "0009",
 			RuleID:    "",

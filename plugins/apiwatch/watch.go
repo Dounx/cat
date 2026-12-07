@@ -23,48 +23,43 @@ import (
 )
 
 const (
-	defaultInterval = 10 // minutes
+	defaultInterval = 10
 	maxBody         = 8 << 20
-	maxKeep         = 256 << 10 // bytes of the watched value remembered for the next diff
-	changesShown    = 10        // in payload.text
+	maxKeep         = 256 << 10
+	changesShown    = 10
 	lineRunes       = 200
 	userAgent       = "Cat-APIWatch/0.1 (+https://github.com/dounx/cat)"
 )
 
 var methods = map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true}
 
-// api is one watched endpoint.
 type api struct {
-	Spec   string // "[METHOD ]URL[ path]": the conversation id and state key
-	Name   string // for people: no scheme and no query string, which may hold a key
+	Spec   string
+	Name   string
 	Method string
 	URL    string
 	Path   string
-	path   []string // nil: the whole response
+	path   []string
 
-	// How it is asked and compared, as said beside it: by the rule that asks
-	// for it, or by the instance's settings.
 	headers http.Header
 	body    string
 	ignore  [][]string
-	rules   string       // identifies the ignore paths the stored hashes were made with
-	key     string       // Spec and the above: the same API asked differently is watched apart
-	every   atomic.Int64 // time between checks: the shortest anyone asks for
+	rules   string
+	key     string
+	every   atomic.Int64
 
-	mu sync.Mutex // one request at a time: the poll loop and "check" can overlap
+	mu sync.Mutex
 }
 
-// apiState is what is remembered about an API between checks and restarts.
 type apiState struct {
 	Hash     string `json:"hash"`
-	Value    string `json:"value,omitempty"` // canonical JSON; empty when too large to keep
+	Value    string `json:"value,omitempty"`
 	Rules    string `json:"rules,omitempty"`
 	ETag     string `json:"etag,omitempty"`
 	Modified string `json:"modified,omitempty"`
 }
 
 type watcher struct {
-	// the APIs in the settings and those rules ask for in their triggers
 	apis   watchlist.List[*api]
 	client *http.Client
 	poll   *poller.Poller[*api]
@@ -73,9 +68,6 @@ type watcher struct {
 func (a *api) Label() string           { return a.Name }
 func (a *api) Interval() time.Duration { return time.Duration(a.every.Load()) }
 
-// parseAPIs reads the endpoints a rule's trigger (or the instance's settings)
-// lists under "apis", with what it says beside them about how to ask and
-// compare. Each line is "[METHOD] URL [field path]".
 func parseAPIs(params map[string]any) ([]*api, error) {
 	str := func(k string) string { s, _ := params[k].(string); return strings.TrimSpace(s) }
 	headers, body := http.Header{}, str("body")
@@ -109,7 +101,6 @@ func parseAPIs(params map[string]any) ([]*api, error) {
 	if len(patterns) > 0 {
 		rules = hash(strings.Join(patterns, "\n"))
 	}
-	// What tells two ways of asking the same API apart.
 	how := rules
 	if len(headers) > 0 || body != "" {
 		names := make([]string, 0, len(headers))
@@ -178,8 +169,6 @@ func parseAPIs(params map[string]any) ([]*api, error) {
 func apiList() watchlist.List[*api] {
 	return watchlist.List[*api]{
 		Field: "apis", Parse: parseAPIs, Key: func(a *api) string { return a.key },
-		// Rules that want an API asked at different paces share one watch of
-		// it, at the quickest of them.
 		Merge: func(kept *api, wanted []*api) {
 			every := wanted[0].Interval()
 			for _, a := range wanted[1:] {
@@ -203,8 +192,6 @@ func hash(s string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// fetch calls an API and returns the value to compare. ok is false, without an
-// error, when the server says nothing changed since st was recorded.
 func (w *watcher) fetch(ctx context.Context, a *api, st *apiState) (value any, ok bool, err error) {
 	var body io.Reader
 	sendBody := a.Method != "GET" && a.body != ""
@@ -233,7 +220,6 @@ func (w *watcher) fetch(ctx context.Context, a *api, st *apiState) (value any, o
 	}
 	resp, err := w.client.Do(req)
 	if err != nil {
-		// The URL may carry a key in its query string: keep it out of logs.
 		var ue *url.Error
 		if errors.As(err, &ue) {
 			err = ue.Err
@@ -244,8 +230,6 @@ func (w *watcher) fetch(ctx context.Context, a *api, st *apiState) (value any, o
 	if resp.StatusCode == http.StatusNotModified {
 		return nil, false, nil
 	}
-	// An error response is not a change: it would bury the real value under
-	// an error body and report it back as new when the API recovers.
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		hint := ""
 		switch resp.StatusCode {
@@ -273,8 +257,6 @@ func (w *watcher) fetch(ctx context.Context, a *api, st *apiState) (value any, o
 		value = drop(value, p)
 	}
 	if a.path != nil {
-		// Same reasoning as for error statuses: an API that answers 200 with
-		// {"error": …} must not look like the field went away.
 		if value, ok = lookup(value, a.path); !ok {
 			return nil, false, fmt.Errorf("返回里没有字段 %s", a.Path)
 		}
@@ -283,8 +265,6 @@ func (w *watcher) fetch(ctx context.Context, a *api, st *apiState) (value any, o
 	return value, true, nil
 }
 
-// check calls one API and emits an event if its value changed since last
-// time. It returns how many events it emitted.
 func (w *watcher) check(ctx context.Context, h *cat.Host, a *api) (changed int, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -294,7 +274,6 @@ func (w *watcher) check(ctx context.Context, h *cat.Host, a *api) (changed int, 
 	if known && json.Unmarshal([]byte(raw), &st) != nil {
 		known = false
 	}
-	// Hashes made with other ignore paths can't be compared: start over.
 	if known && st.Rules != a.rules {
 		known = false
 	}
@@ -305,7 +284,7 @@ func (w *watcher) check(ctx context.Context, h *cat.Host, a *api) (changed int, 
 	if err != nil {
 		return 0, err
 	}
-	if !ok { // not modified
+	if !ok {
 		return 0, nil
 	}
 	text := canonical(value)
@@ -317,7 +296,6 @@ func (w *watcher) check(ctx context.Context, h *cat.Host, a *api) (changed int, 
 			old, haveOld = decode([]byte(st.Value))
 		}
 		if _, err := h.Emit(w.event(a, value, old, haveOld, sum)); err != nil {
-			// State is left alone, so the next check finds the change again.
 			return 0, fmt.Errorf("发出事件失败：%v", err)
 		}
 		changed = 1
@@ -337,8 +315,6 @@ func (w *watcher) check(ctx context.Context, h *cat.Host, a *api) (changed int, 
 	return changed, nil
 }
 
-// event describes a change. Without the old value (too large to keep) there
-// is no list of changed fields to give.
 func (w *watcher) event(a *api, value, old any, haveOld bool, sum string) cat.Event {
 	payload := map[string]any{
 		"message_id": hash(a.Spec) + "-" + sum,
@@ -371,11 +347,10 @@ func (w *watcher) event(a *api, value, old any, haveOld bool, sum string) cat.Ev
 		Type:         "api.changed",
 		Conversation: &cat.Conversation{ID: a.Spec, Kind: "channel", Name: a.Name},
 		Payload:      payload,
-		Triggers:     w.apis.AskedBy(a.key), // the rules that asked for this API take it as theirs
+		Triggers:     w.apis.AskedBy(a.key),
 	}
 }
 
-// describe formats one change as a line of a chat message.
 func describe(c change) string {
 	var line string
 	switch c.Type {
@@ -396,13 +371,10 @@ func describe(c change) string {
 	return line
 }
 
-// New builds the plugin. What it watches, and how, is said in the trigger
-// nodes of rules; an instance with settings of its own may list APIs there
-// too, under the same names.
 func New() cat.Plugin {
 	var (
 		mu sync.Mutex
-		w  *watcher // set once the instance has started
+		w  *watcher
 	)
 	return cat.Plugin{
 		Start: func(ctx context.Context, h *cat.Host) error {
@@ -412,7 +384,7 @@ func New() cat.Plugin {
 			}
 			mu.Lock()
 			w = nw
-			nw.apis.Ask(h.Triggers()) // under mu: a change of triggers comes after, not in between
+			nw.apis.Ask(h.Triggers())
 			mu.Unlock()
 			if n := len(nw.apis.Items()); n > 0 {
 				h.Log("info", "监控 %d 个接口", n)
@@ -422,15 +394,13 @@ func New() cat.Plugin {
 			go nw.poll.Run(ctx, h)
 			return nil
 		},
-		// The rules changed what they ask for. Before the instance has started
-		// there is only the reading of it to check; Start picks up the rest.
 		Triggers: func(_ context.Context, h *cat.Host, list []cat.Trigger) map[string]string {
 			mu.Lock()
 			defer mu.Unlock()
 			if w == nil {
 				probe := apiList()
 				if probe.Init(h.Config) != nil {
-					return nil // Start says so
+					return nil
 				}
 				return probe.Check(list)
 			}
@@ -439,7 +409,7 @@ func New() cat.Plugin {
 			if n := len(w.apis.Items()); len(added) > 0 || n != before {
 				h.Log("info", "规则要监控的接口有变化：现在监控 %d 个", n)
 			}
-			w.poll.Wake() // a new API is asked now, and a new pace is kept from now
+			w.poll.Wake()
 			return errs
 		},
 		Actions: map[string]cat.ActionFunc{

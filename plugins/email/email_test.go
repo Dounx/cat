@@ -50,7 +50,6 @@ func TestReceiveReplyAndSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srv.Close()
-	// what is in the mailbox before the plugin first looks is left alone
 	if err := srv.Deliver("From: old@example.com\nSubject: old\n\nbefore\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -109,9 +108,6 @@ func TestReceiveReplyAndSend(t *testing.T) {
 		t.Error("a reply to nothing was sent")
 	}
 
-	// The test server puts what it is sent into the same mailbox. The plugin
-	// knows its own mail and lets it pass; mail from elsewhere after it still
-	// comes through, marked when a machine sent it.
 	if err := srv.Deliver("From: news@example.com\nSubject: digest\nList-Id: <news.example.com>\nContent-Type: text/html\n\n<h1>Hi</h1><p>one<br>two</p><script>x()</script>\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +115,6 @@ func TestReceiveReplyAndSend(t *testing.T) {
 	if next.Payload["subject"] != "digest" || next.Payload["automatic"] != true || next.Payload["body"] != "Hi\none\ntwo" {
 		t.Fatalf("after its own mail: %+v", next.Payload)
 	}
-	// how far it got is written down once the event is out
 	for deadline := time.Now().Add(2 * time.Second); !strings.HasSuffix(h.State("seen"), ":5"); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("seen: %q", h.State("seen"))
@@ -189,7 +184,6 @@ func TestAttachmentRoundTrip(t *testing.T) {
 		t.Fatalf("blob bytes = %q, err = %v", got, err)
 	}
 
-	// Forward an extra local PNG file alongside text.
 	pngPath := filepath.Join(t.TempDir(), "chart.png")
 	_ = os.WriteFile(pngPath, []byte("\x89PNG\r\n\x1a\n"), 0o600)
 	if _, err := h.Invoke("reply", map[string]any{"files": []any{att, pngPath}}, &ev); err != nil {
@@ -216,8 +210,6 @@ func TestSetup(t *testing.T) {
 	defer srv.Close()
 
 	h := cattest.New(t, New(), cattest.Options{})
-	// First answer fails validation immediately and reveals the server fields;
-	// second uses the test server with a bad password; third succeeds.
 	h.Answers <- map[string]any{"address": "not-an-email", "password": "x"}
 	h.Answers <- map[string]any{"address": "cat@mail.test", "password": "wrong", "imap": srv.IMAP, "smtp": srv.SMTP, "insecure": true}
 	h.Answers <- map[string]any{"address": "cat@mail.test", "password": "secret", "imap": srv.IMAP, "smtp": srv.SMTP, "insecure": true}

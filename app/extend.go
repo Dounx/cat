@@ -18,8 +18,6 @@ import (
 	"github.com/dounx/cat/core/update"
 )
 
-// extend wires optional subsystems (external plugins, setup wizards, the
-// plugin market) into the engine and API.
 func (a *App) extend() error {
 	dirs := append([]string{}, a.opts.PluginDirs...)
 	dirs = append(dirs, a.PluginDir())
@@ -135,7 +133,6 @@ func (a *App) extend() error {
 	}
 	var told string
 	a.Updater.Changed = func(s update.Status) {
-		// Once per state: a download reports its progress many times.
 		if state := s.State + "|" + s.Channel + "|" + s.Latest; state != told {
 			told = state
 			slog.Info("update", "state", s.State, "channel", s.Channel, "running", s.Version, "latest", s.Latest, "reason", s.Reason)
@@ -179,7 +176,6 @@ func (a *App) extend() error {
 	return nil
 }
 
-// MCPURL is where an AI on this machine reaches the hub's MCP server.
 func (a *App) MCPURL() string {
 	u := a.URL() + "/api/mcp"
 	if a.opts.Token != "" {
@@ -188,8 +184,6 @@ func (a *App) MCPURL() string {
 	return u
 }
 
-// mcpRoutes serves the hub's tools to AIs, and installs that server into the
-// harnesses on this machine.
 func (a *App) mcpRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/mcp", &mcp.Server{Engine: a.Engine, Version: Version})
 	list := func() []mcp.Status {
@@ -236,8 +230,6 @@ func (a *App) mcpRoutes(mux *http.ServeMux) {
 	})
 }
 
-// SetUpdateChannel persists the chosen release channel ("latest" or "stable")
-// and switches the updater to it.
 func (a *App) SetUpdateChannel(channel string) (update.Status, error) {
 	norm, err := update.NormalizeChannel(channel)
 	if err != nil {
@@ -255,9 +247,6 @@ func (a *App) SetUpdateChannel(channel string) (update.Status, error) {
 	return a.Updater.Status(), nil
 }
 
-// updateRoutes tell what version is running and whether a newer one is
-// there, switch release channels, look for one when asked, and install the
-// one that was downloaded.
 func (a *App) updateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/update", func(w http.ResponseWriter, r *http.Request) {
 		api.WriteJSON(w, 200, a.Updater.Status())
@@ -280,7 +269,6 @@ func (a *App) updateRoutes(mux *http.ServeMux) {
 		api.WriteJSON(w, 200, s)
 	})
 	mux.HandleFunc("POST /api/update/check", func(w http.ResponseWriter, r *http.Request) {
-		// Not the request's context: a download goes on when the page is closed.
 		api.WriteJSON(w, 200, a.Updater.Check(context.Background()))
 	})
 	mux.HandleFunc("POST /api/update/apply", func(w http.ResponseWriter, r *http.Request) {
@@ -292,7 +280,6 @@ func (a *App) updateRoutes(mux *http.ServeMux) {
 	})
 }
 
-// PluginDir is where installed plugins live.
 func (a *App) PluginDir() string { return filepath.Join(a.DataDir, "plugins") }
 
 func (a *App) pluginRoutes(mux *http.ServeMux) {

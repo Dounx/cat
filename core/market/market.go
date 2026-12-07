@@ -1,5 +1,3 @@
-// Package market installs plugins from an index: a JSON file listing plugins
-// with, per platform, a download URL and its SHA-256.
 package market
 
 import (
@@ -19,44 +17,33 @@ import (
 	"github.com/dounx/cat/core/pluginhost"
 )
 
-// Entry is one plugin in the index.
 type Entry struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Version     string `json:"version"`
-	Description string `json:"description,omitempty"`
-	// Category is the plugin's category; empty means "channel".
-	Category string `json:"category,omitempty"`
-	Author   string `json:"author,omitempty"`
-	Homepage string `json:"homepage,omitempty"`
-	// Platforms maps "os/arch", "os" or "any" to the archive for it. The
-	// archive must contain plugin.json at its root.
-	Platforms map[string]pluginhost.Artifact `json:"platforms"`
+	ID          string                         `json:"id"`
+	Name        string                         `json:"name"`
+	Version     string                         `json:"version"`
+	Description string                         `json:"description,omitempty"`
+	Category    string                         `json:"category,omitempty"`
+	Author      string                         `json:"author,omitempty"`
+	Homepage    string                         `json:"homepage,omitempty"`
+	Platforms   map[string]pluginhost.Artifact `json:"platforms"`
 }
 
-// Index is the market's index file.
 type Index struct {
 	Plugins []Entry `json:"plugins"`
 }
 
-// Listing is an index entry plus what is known locally.
 type Listing struct {
 	Entry
-	Supported        bool   `json:"supported"`         // has an artifact for this platform
-	InstalledVersion string `json:"installed_version"` // "" when not installed
-	Bundled          bool   `json:"bundled"`           // provided by the app itself, not the market
+	Supported        bool   `json:"supported"`
+	InstalledVersion string `json:"installed_version"`
+	Bundled          bool   `json:"bundled"`
 }
 
-// DefaultURL is empty: all official plugins are bundled with Cat releases,
-// while users can point --market or settings at a third-party/self-hosted index.
 const DefaultURL = ""
 
 type Market struct {
-	// URL of the index; empty means no market is configured.
-	URL string
-	// URLFunc, when set, resolves the current market index URL dynamically.
+	URL     string
 	URLFunc func() string
-	// Dir is where plugins are installed (<data>/plugins).
 	Dir     string
 	Host    *pluginhost.Host
 	Engine  *engine.Engine
@@ -71,7 +58,6 @@ func New(url, dir string, host *pluginhost.Host, eng *engine.Engine) *Market {
 
 var ErrNotConfigured = errors.New("还没有配置插件市场地址（启动参数 --market 或环境变量 CAT_MARKET）")
 
-// EffectiveURL returns the resolved index URL, or "" when disabled or unset.
 func (m *Market) EffectiveURL() string {
 	u := m.URL
 	if m.URLFunc != nil {
@@ -139,7 +125,6 @@ func (m *Market) inMarketDir(man *pluginhost.Manifest) bool {
 	return filepath.Dir(man.Dir) == root
 }
 
-// List returns the index annotated with local state.
 func (m *Market) List(ctx context.Context) ([]Listing, error) {
 	idx, err := m.fetch(ctx)
 	if err != nil {
@@ -161,8 +146,6 @@ func (m *Market) List(ctx context.Context) ([]Listing, error) {
 	return out, nil
 }
 
-// Install downloads, verifies and installs (or updates) a plugin, then
-// restarts its instances. progress may be nil.
 func (m *Market) Install(ctx context.Context, pluginID string, progress func(done, total int64)) error {
 	idx, err := m.fetch(ctx)
 	if err != nil {
@@ -196,8 +179,6 @@ func (m *Market) Install(ctx context.Context, pluginID string, progress func(don
 	if err := os.MkdirAll(m.Dir, 0o755); err != nil {
 		return err
 	}
-	// Stop the plugin's instances before replacing its files (a running
-	// executable can not be overwritten on Windows).
 	instances := m.instancesOf(entry.ID)
 	for _, inst := range instances {
 		stopped := inst
@@ -236,8 +217,6 @@ func (m *Market) instancesOf(pluginID string) []engine.InstanceView {
 	return out
 }
 
-// Uninstall removes a plugin installed from the market. Its instances must
-// be deleted first.
 func (m *Market) Uninstall(pluginID string) error {
 	man, ok := m.installed()[pluginID]
 	if !ok {

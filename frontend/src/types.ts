@@ -4,14 +4,9 @@ export interface Schema {
   description?: string
   format?: string
   enum?: string[]
-  // what to show for each enum value, in the same order
   'x-enum-titles'?: string[]
   'x-enum-notes'?: string[]
-  // offer values to pick from: a conversation or senders seen in recent
-  // events, or the options the plugin itself lists for this field
   'x-pick'?: 'conversation' | 'actor' | 'option'
-  // several values, one per line, chosen from a list that can be searched:
-  // the one given here, or with "x-pick": "option" the one the plugin lists
   'x-multi'?: boolean
   default?: unknown
   required?: string[]
@@ -35,10 +30,8 @@ export interface Plugin {
   config_schema?: Schema
   actions?: ActionSpec[]
   events?: { type: string; title: string }[]
-  // what a rule's trigger node can ask of an instance: which feeds to watch, say
   trigger_params?: Schema
   singleton?: boolean
-  // works without being set up: comes with an instance of its own
   default_instance?: boolean
   ingress?: boolean
   setup?: boolean
@@ -71,23 +64,10 @@ export interface Step {
   params?: Record<string, unknown>
   continue_on_error?: boolean
   timeout_seconds?: number
-  // how many more times a failed action is tried, and how long to wait
-  // before the first of them (the wait doubles after that)
   retries?: number
   retry_wait_seconds?: number
-  // stream incremental text output to the triggering chat channel in place
   stream_reply?: boolean
 }
-// A rule drawn as a graph: trigger, condition and action nodes wired together.
-// A trigger node names the events that start there, and with `params` asks
-// its sources for something of its own (a feed to watch) and takes only the
-// events emitted for that. An edge leaving a
-// condition with branch "else" is taken when the condition does not hold; one
-// whose `from` is "trigger" starts at the rule's own sources and types, in a
-// graph saved without trigger nodes. A condition with `instance` set is put to
-// that instance (a model) instead of being worked out from `condition`, and
-// one with `choices` comes to one of them instead of yes or no: an edge
-// leaving it names its choice as the branch.
 export interface GraphNode extends Step {
   kind: 'trigger' | 'condition' | 'action'
   condition?: string
@@ -139,19 +119,11 @@ export interface StepResult {
   output?: Record<string, unknown>
   error?: string
   duration_ms: number
-  // how many times the action was tried, when more than once
   attempts?: number
-  // the step kept the run from going on, without having failed: what
-  // follows runs later, as a run of its own (a batch being gathered)
   held?: boolean
-  // simulated without invoking the target instance
   dry_run?: boolean
-  // the step is still in flight and streaming partial output
   running?: boolean
 }
-// One node a run came to: by which wire, and for a condition which way it
-// left (`branch`: none when it held, "else", or the choice picked) and what
-// it came to.
 export interface Visit {
   node: string
   from?: string
@@ -170,23 +142,16 @@ export interface Run {
   finished_at?: string
   steps: StepResult[]
   replay?: boolean
-  // simulated trial run with no side effects
   dry_run?: boolean
-  // the step this run went on from, when an earlier run was held there
   resumed?: string
-  // the path the event took through the rule's graph, node by node
   trace?: Visit[]
-  // the rule as it stood for this run; comes only with a run asked for by id
   rule?: Rule
 }
 
 export type UpdateChannel = 'latest' | 'stable'
 
-// What the hub knows of its own version and of a newer one.
 export interface Update {
   version: string
-  // off: this build does not update. ready: latest is downloaded, and
-  // installing it restarts the hub. manual: latest has to be installed by hand.
   state: 'off' | 'current' | 'downloading' | 'ready' | 'manual' | 'failed' | 'restarting'
   channel?: UpdateChannel
   channel_locked?: boolean

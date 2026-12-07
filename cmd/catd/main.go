@@ -1,5 +1,3 @@
-// Command catd runs the event hub headless: the engine, its HTTP API and the
-// embedded web UI, with no desktop window.
 package main
 
 import (
@@ -42,15 +40,11 @@ func main() {
 
 	a, err := app.New(opts)
 	if err != nil {
-		// Through the logger, so it reaches the log file when the failure
-		// came after that was opened.
 		slog.Error("catd cannot start", "err", err)
 		os.Exit(1)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	// An installed update stops the hub as an interrupt does, and the new
-	// version then takes this process's place.
 	var restart atomic.Bool
 	a.Updater.Restart = func() {
 		restart.Store(true)

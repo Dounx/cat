@@ -1,7 +1,4 @@
 <script setup lang="ts">
-// One run of a rule, drawn on the rule's graph as it stood then: the way the
-// event went through it stands out, and each node it came to shows what it
-// was given and what it gave.
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowLeft, Pencil, Square, X } from 'lucide-vue-next'
@@ -15,8 +12,6 @@ import Drawer from './Drawer.vue'
 import FlowCanvas, { type CanvasNode } from './FlowCanvas.vue'
 import JsonView from './JsonView.vue'
 
-// `run` is kept current by the caller while it is still going; `rule` is the
-// rule it ran as.
 const props = defineProps<{ run: Run; rule: Rule; event: HubEvent }>()
 const emit = defineEmits<{ close: [] }>()
 const hub = useHub()
@@ -32,12 +27,8 @@ watchEffect(() => (editor.trial.value = { run: props.run }))
 const PANEL_W = 468
 
 const brief = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v)).replace(/\s+/g, ' ').slice(0, 60)
-// An output in a line: its text, or else the first thing it says in words.
 const gist = (out: Record<string, unknown>) =>
   brief(out.text ?? Object.values(out).find((v) => typeof v === 'string' && v.trim()) ?? out)
-// What a node did each time the run came to it. An action, and a condition
-// put to a model, leave a step for every time; the rule being stopped on a
-// loop leaves one too, which is not the node's own.
 interface Pass {
   visit: Visit
   step?: StepResult
@@ -47,10 +38,8 @@ function passes(n: ENode): Pass[] {
   return trialVisits(n.id).map((visit, i) => ({ visit, step: steps[i] }))
 }
 const failed = (p: Pass) => !!(p.visit.error || p.step?.error)
-// An action the run was at when the hub went down.
 const unfinished = (n: ENode, p: Pass) => props.run.status === 'interrupted' && n.kind === 'action' && !p.step
 
-// What to say of a step that held the run (delay, approval, state dedup, cooldown or collect).
 const held = (s: StepResult) =>
   typeof s.output?.note === 'string' && s.output.note
     ? s.output.note
@@ -72,8 +61,6 @@ const resumedTitle = computed(() => {
   return '恢复后接着运行'
 })
 
-// What to say of an action the run came to and has nothing from: it is still
-// at it, or the hub went down while it was.
 const cut = computed(() => props.run.status === 'interrupted')
 const going = computed(() =>
   cut.value ? '被打断，没有做完' : props.run.status === 'cancelled' ? '已手动停止' : '运行中…',
@@ -142,7 +129,6 @@ const duration = computed(() => {
   const ms = new Date(props.run.finished_at).getTime() - new Date(props.run.started_at).getTime()
   return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`
 })
-// A rule that went round its loops too many times was stopped.
 const stopped = computed(() => props.run.steps.find((s) => s.action === 'loop' && !s.instance)?.error)
 const came = computed(() => new Set(trialPath.value.visits.map((v) => v.node)).size)
 const current = computed(() => hub.rules.find((r) => r.id === props.run.rule_id))
@@ -156,8 +142,6 @@ const heading = computed(() => {
   return `${editor.targetName(n)} · ${editor.actionTitle(n)}`
 })
 
-// Escape first lets go of the node picked, then closes this view alone, not
-// what it was opened from.
 function onEscape(e: KeyboardEvent) {
   if (e.key !== 'Escape') return
   e.stopPropagation()

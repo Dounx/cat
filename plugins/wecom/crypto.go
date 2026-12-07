@@ -14,9 +14,6 @@ import (
 	"strings"
 )
 
-// codec implements WeCom's callback encryption: AES-256-CBC with the key
-// doubling as IV source, PKCS#7 padding, and a SHA-1 signature over the
-// sorted token, timestamp, nonce and ciphertext.
 type codec struct {
 	token  string
 	key    []byte
@@ -42,8 +39,6 @@ func (c *codec) verify(sig, timestamp, nonce, encrypted string) bool {
 	return subtle.ConstantTimeCompare([]byte(sig), []byte(c.signature(timestamp, nonce, encrypted))) == 1
 }
 
-// decrypt returns the message inside a base64 ciphertext, checking that it
-// was addressed to this corp.
 func (c *codec) decrypt(encrypted string) ([]byte, error) {
 	data, err := base64.StdEncoding.DecodeString(encrypted)
 	if err != nil || len(data) == 0 || len(data)%aes.BlockSize != 0 {
@@ -70,7 +65,6 @@ func (c *codec) decrypt(encrypted string) ([]byte, error) {
 	return plain[20 : 20+n], nil
 }
 
-// encrypt is the inverse of decrypt; random must be 16 bytes.
 func (c *codec) encrypt(msg, random []byte) string {
 	var buf bytes.Buffer
 	buf.Write(random[:16])

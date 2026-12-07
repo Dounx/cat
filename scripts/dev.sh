@@ -1,17 +1,4 @@
 #!/bin/sh
-# Development loop behind `make dev`: the desktop app (or, with
-# DEV_TARGET=web as `make dev-web` sets it, the headless catd) plus the Vite
-# dev server.
-#
-#   - frontend/src is served by Vite with hot module replacement. The hub
-#     proxies its UI to Vite, so the desktop window (and the hub's address in
-#     a browser) hot-reloads too.
-#   - Go sources, plugin manifests and the TypeScript plugins are polled once
-#     a second; on a change the plugins and the hub are rebuilt and restarted
-#     (the desktop window closes and reopens). A failed build leaves the
-#     running hub alone.
-#
-# Arguments are passed on to cat-desktop or catd.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -23,9 +10,6 @@ hub=
 vite=
 stamp=$(mktemp)
 
-# The desktop build here is a development one: no production tag (so the
-# webview has its inspector) and no frontend build, since the UI comes from
-# Vite.
 if [ "$DEV_TARGET" = web ]; then
 	bin=catd
 	build() { "$MAKE" -s plugins catd; }
@@ -55,8 +39,6 @@ cleanup() {
 }
 trap cleanup INT TERM EXIT
 
-# Files whose change means a rebuild. Build outputs and dependencies are
-# pruned so the build itself never triggers another one.
 changed() {
 	find . \
 		\( -name .git -o -name node_modules -o -name bin -o -name dist -o -path ./frontend \) -prune -o \

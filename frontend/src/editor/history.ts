@@ -1,13 +1,8 @@
-// Undo for a document held as one plain reactive object: every settled
-// change to it is kept as a snapshot.
 import { nextTick, onScopeDispose, reactive, watch } from 'vue'
 
 const KEPT = 200
-// A run of changes closer together than this, typing say, is one step.
 const SETTLE_MS = 250
 
-// `restored` is called after the document has been put back to a snapshot,
-// for whatever points into it (a selection, say) to catch up.
 export function useHistory(doc: object, restored: () => void = () => {}) {
   let last = JSON.stringify(doc)
   const saved = last
@@ -17,8 +12,6 @@ export function useHistory(doc: object, restored: () => void = () => {}) {
   let restoring = false
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  // Take the document as it is now for a step, without waiting for it to
-  // settle by itself.
   function settle() {
     clearTimeout(timer)
     const now = JSON.stringify(doc)

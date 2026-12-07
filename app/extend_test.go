@@ -127,12 +127,10 @@ func TestUpdateChannelPersistenceAndLocking(t *testing.T) {
 		update.ChannelStable: manifestSrv.URL + "/stable",
 	}
 
-	// Default channel is latest and unlocked.
 	if s := a.Updater.Status(); s.Channel != update.ChannelLatest || s.ChannelLocked {
 		t.Fatalf("initial status: %+v", s)
 	}
 
-	// Switch to stable via API.
 	req := httptest.NewRequest(http.MethodPut, "/api/update/channel", strings.NewReader(`{"channel":"stable"}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -148,7 +146,6 @@ func TestUpdateChannelPersistenceAndLocking(t *testing.T) {
 		t.Fatalf("channel = %q, want %q", got.Channel, update.ChannelStable)
 	}
 
-	// Invalid channel returns 400.
 	badReq := httptest.NewRequest(http.MethodPut, "/api/update/channel", strings.NewReader(`{"channel":"nightly"}`))
 	badReq.Header.Set("Content-Type", "application/json")
 	badRec := httptest.NewRecorder()
@@ -160,7 +157,6 @@ func TestUpdateChannelPersistenceAndLocking(t *testing.T) {
 	_ = a.listener.Close()
 	_ = a.Store.Close()
 
-	// Reopening with the same DataDir restores the saved "stable" channel.
 	b, err := New(Options{
 		Addr:      "127.0.0.1:0",
 		DataDir:   dataDir,
@@ -177,7 +173,6 @@ func TestUpdateChannelPersistenceAndLocking(t *testing.T) {
 		t.Fatalf("reopened status = %+v, want stable unlocked", s)
 	}
 
-	// Startup UpdateChannel pins and locks the channel.
 	c, err := New(Options{
 		Addr:          "127.0.0.1:0",
 		DataDir:       t.TempDir(),

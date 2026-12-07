@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// The onboarding wizard. The plugin decides the steps; this component only
-// renders whatever step the host says is current.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import QRCode from 'qrcode'
 import { CircleCheck, CircleX, ExternalLink, LoaderCircle, X } from 'lucide-vue-next'
@@ -32,7 +30,6 @@ interface Session {
 }
 
 const props = defineProps<{ plugin: Plugin; instanceId?: string }>()
-// `rule` asks to go on and build a rule with what was just connected.
 const emit = defineEmits<{ close: []; rule: [] }>()
 const hub = useHub()
 
@@ -67,7 +64,6 @@ watch(
   { immediate: true },
 )
 
-// What a step has just done for the user is said in passing, once.
 watch(
   () => step.value?.notice,
   (notice) => notice && hub.notify(notice),
@@ -81,8 +77,6 @@ onMounted(async () => {
     startError.value = e.message
     return
   }
-  // The live stream normally delivers updates; polling covers any that
-  // arrived before the session id was known, or were dropped.
   const refresh = async () => {
     if (session.value && !finished.value)
       apply(await get<Session>(`/setup/${session.value.id}`).catch(() => session.value!))

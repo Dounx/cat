@@ -30,7 +30,6 @@ def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
 
 
 def highest_stable_tag() -> tuple[str, str]:
-    """Return (tag_name, base_xyz) for the highest vX.Y.Z tag, or ("", "0.0.0")."""
     proc = git("tag", "-l", "v[0-9]*")
     best_key: tuple[int, int, int] | None = None
     best_tag = ""

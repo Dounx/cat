@@ -1,7 +1,4 @@
 <script setup lang="ts">
-// Several values out of a list that may be long: what is chosen shows as
-// tags, and typing narrows the list. A value the list doesn't have can be
-// typed in all the same. The value is the chosen ones, one per line.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Check, Plus, X } from 'lucide-vue-next'
 
@@ -13,7 +10,6 @@ export interface Choice {
 const props = defineProps<{ modelValue: string; options?: Choice[]; loading?: boolean; empty?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
-// no more rows than can be looked through; typing brings the rest
 const MAX_ROWS = 60
 
 const chosen = computed(() =>
@@ -24,7 +20,7 @@ const chosen = computed(() =>
 )
 const query = ref('')
 const open = ref(false)
-const at = ref(0) // the row the keyboard is on
+const at = ref(0)
 const root = ref<HTMLElement>()
 const box = ref<HTMLInputElement>()
 
@@ -34,7 +30,6 @@ const matches = computed(() => {
   return q ? all.filter((o) => `${o.value} ${o.title || ''}`.toLowerCase().includes(q)) : all
 })
 const rows = computed(() => matches.value.slice(0, MAX_ROWS))
-// what was typed, when it is neither on the list nor chosen: it can be added as it is
 const typed = computed(() => {
   const q = query.value.trim()
   const known = (props.options || []).some((o) => o.value.toLowerCase() === q.toLowerCase())
@@ -56,7 +51,7 @@ function onKey(e: KeyboardEvent) {
     open.value = true
     if (count.value) at.value = (at.value + (e.key === 'ArrowDown' ? 1 : count.value - 1)) % count.value
   } else if (e.key === 'Enter') {
-    e.preventDefault() // not the form's to submit
+    e.preventDefault()
     const row = rows.value[at.value]
     if (open.value && row) toggle(row.value)
     else if (typed.value) toggle(typed.value)
@@ -68,7 +63,6 @@ function onKey(e: KeyboardEvent) {
 function outside(e: MouseEvent) {
   if (open.value && !root.value?.contains(e.target as Node)) open.value = false
 }
-// Escape closes the list alone; caught early so the dialog behind stays open.
 function onEscape(e: KeyboardEvent) {
   if (!open.value || e.key !== 'Escape') return
   e.stopPropagation()

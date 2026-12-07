@@ -81,7 +81,6 @@ func TestInstallZipAndTarGz(t *testing.T) {
 	if last != int64(len(z)) {
 		t.Errorf("progress reported %d of %d bytes", last, len(z))
 	}
-	// A second install is a no-op: nothing is downloaded again.
 	if _, err := d.Install(context.Background(), "p", dep(srv.URL+"/a.zip", sum(z), 1), nil); err != nil || *hits != 1 {
 		t.Fatalf("reinstall: err=%v hits=%d", err, *hits)
 	}
@@ -133,8 +132,6 @@ func TestInstallRejectsPathTraversal(t *testing.T) {
 		root := t.TempDir()
 		d := &Deps{Dir: filepath.Join(root, "deps")}
 		path, err := d.Install(context.Background(), "p", dep(srv.URL+"/a.zip", sum(z), 0), nil)
-		// Either the entry is neutralised inside the destination, or the install fails;
-		// in no case may anything be written outside it.
 		var outside []string
 		filepath.Walk(root, func(p string, info os.FileInfo, _ error) error {
 			if info != nil && !info.IsDir() && strings.HasSuffix(p, "escape.txt") && (path == "" || !strings.HasPrefix(p, path)) {

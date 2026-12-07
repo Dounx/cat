@@ -16,7 +16,6 @@ BUN_TARGET = {("darwin", "arm64"): "bun-darwin-arm64", ("darwin", "amd64"): "bun
               ("linux", "amd64"): "bun-linux-x64", ("linux", "arm64"): "bun-linux-arm64",
               ("windows", "amd64"): "bun-windows-x64"}
 
-
 def build(plugin_dir, pid, goos, goarch, out):
     if os.path.exists(os.path.join(plugin_dir, "main.go")):
         env = dict(os.environ, GOOS=goos, GOARCH=goarch, CGO_ENABLED="0")
@@ -28,12 +27,10 @@ def build(plugin_dir, pid, goos, goarch, out):
     else:
         raise SystemExit(f"don't know how to build {pid}")
 
-
 def main():
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
     base = sys.argv[1].rstrip("/")
-    # Optional: limit to some platforms, e.g. `... darwin/arm64 linux/amd64`.
     only = set(sys.argv[2:])
     platforms = [p for p in PLATFORMS if not only or "/".join(p) in only]
     os.makedirs(OUT, exist_ok=True)
@@ -53,7 +50,6 @@ def main():
             tmp = os.path.join(OUT, f".build-{exe}")
             print(f"build {pid} {goos}/{goarch}", flush=True)
             build(plugin_dir, pid, goos, goarch, tmp)
-            # On Windows the manifest's command needs the .exe suffix.
             m = dict(manifest)
             m["command"] = ["./" + exe] + manifest["command"][1:]
             name = f"{pid}-{manifest['version']}-{goos}-{goarch}.zip"
@@ -69,7 +65,6 @@ def main():
         entries.append(entry)
     json.dump({"plugins": entries}, open(os.path.join(OUT, "index.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     print(f"wrote {len(entries)} plugins to {OUT}")
-
 
 if __name__ == "__main__":
     main()

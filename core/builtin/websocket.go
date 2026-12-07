@@ -86,8 +86,6 @@ func websocketEntry() Entry {
 	}
 }
 
-// wsClient keeps one outbound WebSocket connection open for as long as the
-// instance runs.
 type wsClient struct {
 	plugin.Base
 	url, eventType string
@@ -98,9 +96,6 @@ type wsClient struct {
 	conn *websocket.Conn
 }
 
-// Start makes the first connection attempt itself, so a reachable server is
-// connected by the time the instance shows as running. Either way the
-// connection is then kept up in the background.
 func (w *wsClient) Start(ctx context.Context, h plugin.Host) error {
 	w.host = h
 	conn, err := w.dial(ctx)
@@ -135,8 +130,6 @@ func (w *wsClient) dial(ctx context.Context) (*websocket.Conn, error) {
 	return conn, nil
 }
 
-// run reads from conn until it drops, then redials with backoff, until ctx
-// ends. conn is nil when the first attempt failed with err.
 func (w *wsClient) run(ctx context.Context, conn *websocket.Conn, err error) {
 	backoff := time.Second
 	for {
@@ -179,11 +172,10 @@ func (w *wsClient) run(ctx context.Context, conn *websocket.Conn, err error) {
 	}
 }
 
-// read emits an event per message and returns why the connection ended.
 func (w *wsClient) read(ctx context.Context, conn *websocket.Conn) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go func() { // a dead peer is only noticed when a ping goes unanswered
+	go func() {
 		tick := time.NewTicker(wsPingInterval)
 		defer tick.Stop()
 		for {

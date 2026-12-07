@@ -1,7 +1,3 @@
-// Command cat-plugin-rsshub watches routes on an RSSHub instance and emits an
-// event for every new item. The instance can be one that already runs
-// somewhere, or one this plugin runs itself: in a Docker container, or from
-// source with the machine's Node.js.
 package main
 
 import (
@@ -29,7 +25,6 @@ func str(m map[string]any, k string) string {
 	return strings.TrimSpace(fmt.Sprint(m[k]))
 }
 
-// managed reports whether this plugin runs the RSSHub instance itself.
 func managed(mode string) bool { return mode == "docker" || mode == "local" }
 
 func New() cat.Plugin {
@@ -59,7 +54,7 @@ func New() cat.Plugin {
 				return err
 			}
 			h.Log("info", "RSSHub 已启动：%s", baseURL(port))
-			go func(hub *sidecar.Process) { // keep its console from filling up
+			go func(hub *sidecar.Process) {
 				for l := range hub.Lines {
 					if l = plain(l); l != "" {
 						h.Log("debug", "%s", l)
@@ -69,7 +64,6 @@ func New() cat.Plugin {
 					h.SetStatus("error", "RSSHub 意外退出，请重新启用这个实例")
 				}
 			}(hub)
-			// The routes are fetched from the instance we just started.
 			h.Config["base_url"] = baseURL(port)
 		}
 		if err := watch(ctx, h); err != nil {
@@ -87,7 +81,7 @@ func runDocker(ctx context.Context, h *cat.Host, port int, key string) (*sidecar
 	if err := sidecar.DockerUp(ctx, func() { h.Log("info", "Docker 没有在运行，正在启动它…") }); err != nil {
 		return nil, err
 	}
-	if !sidecar.DockerImagePresent(dockerImage) { // e.g. the pinned revision moved on
+	if !sidecar.DockerImagePresent(dockerImage) {
 		h.Log("info", "正在拉取镜像 %s", dockerImage)
 		if err := sidecar.DockerPull(ctx, dockerImage, nil); err != nil {
 			return nil, err

@@ -23,18 +23,14 @@ import (
 	cat "github.com/dounx/cat/sdk/go"
 )
 
-// outgoing is a mail to send.
 type outgoing struct {
 	to, cc        []string
 	subject, body string
 	files         []cat.FileRef
-	// set on a reply, so that mail programs keep it with what it answers
-	inReplyTo  string
-	references []string
+	inReplyTo     string
+	references    []string
 }
 
-// loginAuth is the LOGIN way of signing in, which some servers offer in
-// place of PLAIN.
 type loginAuth struct{ username, password string }
 
 func (a loginAuth) Start(*smtp.ServerInfo) (string, []byte, error) { return "LOGIN", nil, nil }
@@ -48,7 +44,6 @@ func (a loginAuth) Next(fromServer []byte, more bool) ([]byte, error) {
 	return []byte(a.password), nil
 }
 
-// dial connects to the SMTP server and signs in.
 func (a *account) dial(ctx context.Context) (*smtp.Client, error) {
 	host, port, _ := net.SplitHostPort(a.smtp)
 	d := &net.Dialer{Timeout: 20 * time.Second}
@@ -91,7 +86,6 @@ func (a *account) dial(ctx context.Context) (*smtp.Client, error) {
 	return c, nil
 }
 
-// messageID makes an id for a mail of ours, under the sender's domain.
 func (a *account) messageID() string {
 	b := make([]byte, 12)
 	_, _ = rand.Read(b)
@@ -99,8 +93,6 @@ func (a *account) messageID() string {
 	return hex.EncodeToString(b) + "@" + domain
 }
 
-// compose writes the mail out: plain text in UTF-8, base64 so that no line
-// is too long and nothing in it is taken for a command.
 func (a *account) compose(m outgoing, id string) []byte {
 	var b bytes.Buffer
 	line := func(key, value string) { fmt.Fprintf(&b, "%s: %s\r\n", key, value) }
@@ -120,7 +112,7 @@ func (a *account) compose(m outgoing, id string) []byte {
 		line("In-Reply-To", "<"+m.inReplyTo+">")
 	}
 	if refs := m.references; len(refs) > 0 {
-		if len(refs) > 20 { // a long thread: the start of it and its latest
+		if len(refs) > 20 {
 			refs = append(refs[:1:1], refs[len(refs)-19:]...)
 		}
 		line("References", "<"+strings.Join(refs, "> <")+">")
@@ -178,7 +170,6 @@ func writeBase64Lines(w interface{ Write([]byte) (int, error) }, data []byte) {
 	_, _ = w.Write([]byte(enc + "\r\n"))
 }
 
-// send delivers a mail and says under which id it went.
 func (a *account) send(ctx context.Context, m outgoing) (any, error) {
 	if strings.TrimSpace(m.body) == "" && len(m.files) == 0 {
 		return nil, errors.New("正文和附件不能同时为空")

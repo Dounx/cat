@@ -22,11 +22,8 @@ import (
 
 const (
 	defaultBase = "https://api.dingtalk.com"
-	// userPrefix marks a conversation id that is a one-to-one chat: what
-	// follows is the user's id in the organisation, which is what a message
-	// to them is addressed by. A group goes by its conversation id.
-	userPrefix = "user:"
-	maxText    = 4000
+	userPrefix  = "user:"
+	maxText     = 4000
 )
 
 func str(m map[string]any, key string) string {
@@ -58,8 +55,6 @@ func newBot(cfg map[string]any) (*bot, error) {
 	return b, nil
 }
 
-// call posts JSON to the open platform and reads the answer into out. An
-// answer that is not a success comes back as the platform's own message.
 func (b *bot) call(ctx context.Context, path string, token string, in, out any) error {
 	body, _ := json.Marshal(in)
 	req, err := http.NewRequestWithContext(ctx, "POST", b.base+path, bytes.NewReader(body))
@@ -93,8 +88,6 @@ func (b *bot) call(ctx context.Context, path string, token string, in, out any) 
 	return nil
 }
 
-// accessToken gives the app's token, asked for again shortly before it runs
-// out. Asking is also how the credentials are checked.
 func (b *bot) accessToken(ctx context.Context) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -116,12 +109,11 @@ func (b *bot) accessToken(ctx context.Context) (string, error) {
 	return b.token, nil
 }
 
-// convert turns a message the bot received into an event.
 func convert(m *chatbot.BotCallbackDataModel) cat.Event {
 	private := m.ConversationType == "1"
 	conv := &cat.Conversation{ID: m.ConversationId, Kind: "group", Name: m.ConversationTitle}
 	who := m.SenderStaffId
-	if who == "" { // someone outside the organisation has no id in it
+	if who == "" {
 		who = m.SenderId
 	}
 	if private {
@@ -130,7 +122,6 @@ func convert(m *chatbot.BotCallbackDataModel) cat.Event {
 	body := strings.TrimSpace(m.Text.Content)
 	payload := map[string]any{
 		"text": body, "message_id": m.MsgId, "message_type": m.Msgtype,
-		// in a group the bot is only told of the messages that mention it
 		"mentioned": private || m.IsInAtList,
 	}
 	if m.Msgtype != "text" && m.Content != nil {
@@ -147,8 +138,6 @@ func convert(m *chatbot.BotCallbackDataModel) cat.Event {
 	return ev
 }
 
-// told passes on what the stream client says of its connection: it has no
-// other way to tell that the connection dropped or came back.
 type told struct{ h *cat.Host }
 
 func (told) Debugf(string, ...interface{}) {}
@@ -166,7 +155,6 @@ func (t told) Errorf(format string, args ...interface{}) {
 }
 func (t told) Fatalf(format string, args ...interface{}) { t.h.Log("error", format, args...) }
 
-// split cuts s into pieces of at most n runes, preferring line breaks.
 func split(s string, n int) []string {
 	var out []string
 	r := []rune(s)
@@ -184,7 +172,6 @@ func split(s string, n int) []string {
 	return append(out, string(r))
 }
 
-// title is what a Markdown message is announced by: its first line, bare.
 func title(body string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(body), "\n")
 	line = strings.TrimSpace(strings.TrimLeft(line, "#>*-` "))
@@ -197,23 +184,18 @@ func title(body string) string {
 	return line
 }
 
-// webhook reads the address a message can be answered at off the event the
-// message came as, while it is still good.
 func webhook(ev *cat.Event) string {
 	raw, _ := ev.Raw.(map[string]any)
 	at, _ := raw["sessionWebhook"].(string)
 	if until, _ := raw["sessionWebhookExpiredTime"].(float64); until > 0 && time.Now().UnixMilli() > int64(until) {
 		return ""
 	}
-	// only ever DingTalk's own: the address is taken from data
 	if u, err := url.Parse(at); err != nil || u.Scheme != "https" || !(u.Hostname() == "dingtalk.com" || strings.HasSuffix(u.Hostname(), ".dingtalk.com")) {
 		return ""
 	}
 	return at
 }
 
-// answer posts to the address a received message came with. It needs no
-// permission, which sending through the open platform does.
 func (b *bot) answer(ctx context.Context, at, body string, markdown bool) error {
 	msg := map[string]any{"msgtype": "text", "text": map[string]string{"content": body}}
 	if markdown {
@@ -242,8 +224,6 @@ func (b *bot) answer(ctx context.Context, at, body string, markdown bool) error 
 	return nil
 }
 
-// push sends through the open platform, to a group by its conversation id or
-// to a person by their id in the organisation.
 func (b *bot) push(ctx context.Context, to, body string, markdown bool) error {
 	token, err := b.accessToken(ctx)
 	if err != nil {
@@ -264,8 +244,6 @@ func (b *bot) push(ctx context.Context, to, body string, markdown bool) error {
 	return b.call(ctx, path, token, msg, nil)
 }
 
-// send delivers a message in pieces that fit: by the address the triggering
-// message came with when there is one, else through the open platform.
 func (b *bot) send(ctx context.Context, to, at, body string, markdown bool) (any, error) {
 	if strings.TrimSpace(body) == "" {
 		return nil, errors.New("消息内容为空")
@@ -278,7 +256,7 @@ func (b *bot) send(ctx context.Context, to, at, body string, markdown bool) (any
 		var err error
 		if at != "" {
 			if err = b.answer(ctx, at, part, markdown); err != nil && to != "" {
-				err = b.push(ctx, to, part, markdown) // the address ran out: the long way round
+				err = b.push(ctx, to, part, markdown)
 			}
 		} else {
 			err = b.push(ctx, to, part, markdown)
@@ -303,13 +281,11 @@ func text(p map[string]any) string {
 	}
 }
 
-// markdown reads the "markdown" parameter, on unless switched off.
 func markdown(p map[string]any) bool {
 	on, set := p["markdown"].(bool)
 	return !set || on
 }
 
-// New builds the plugin.
 func New() cat.Plugin {
 	var b *bot
 	var stream *client.StreamClient
@@ -365,8 +341,6 @@ func New() cat.Plugin {
 	}
 }
 
-// setup asks for the app's credentials and checks them before the instance
-// is saved.
 func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	cfg := map[string]any{}
 	for k, v := range s.Existing {

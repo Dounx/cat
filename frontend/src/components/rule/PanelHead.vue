@@ -1,5 +1,4 @@
 <script setup lang="ts">
-// The top of a node's panel: what the node is, and the ways out of it.
 import { Trash2, X } from 'lucide-vue-next'
 import { useEditor } from '../../editor/context'
 

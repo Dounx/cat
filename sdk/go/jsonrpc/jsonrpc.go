@@ -1,5 +1,3 @@
-// Package jsonrpc implements the wire format Cat and its plugins speak:
-// JSON-RPC 2.0, one message per line, in both directions over a byte stream.
 package jsonrpc
 
 import (
@@ -12,17 +10,14 @@ import (
 	"sync"
 )
 
-// CancelMethod is a notification asking the peer to abandon a request.
 const CancelMethod = "$/cancel"
 
 const (
 	CodeMethodNotFound = -32601
 	CodeInternal       = -32603
-	// CodeCancelled is returned when the user cancels an interactive step.
-	CodeCancelled = -32800
+	CodeCancelled      = -32800
 )
 
-// Error is a JSON-RPC error object.
 type Error struct {
 	Code    int             `json:"code"`
 	Message string          `json:"message"`
@@ -31,7 +26,6 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
-// ErrClosed is returned by calls made on, or interrupted by, a closed connection.
 var ErrClosed = errors.New("jsonrpc: connection closed")
 
 type message struct {
@@ -43,7 +37,6 @@ type message struct {
 	Error   *Error           `json:"error,omitempty"`
 }
 
-// Handler serves one method. Its result is marshalled as the response.
 type Handler func(ctx context.Context, params json.RawMessage) (any, error)
 
 type Conn struct {
@@ -71,10 +64,8 @@ func New(r io.Reader, w io.Writer) *Conn {
 	}
 }
 
-// Handle registers a method handler. Call before Serve.
 func (c *Conn) Handle(method string, h Handler) { c.handlers[method] = h }
 
-// Done is closed when the connection ends.
 func (c *Conn) Done() <-chan struct{} { return c.closed }
 
 func (c *Conn) shutdown() {
@@ -88,11 +79,8 @@ func (c *Conn) shutdown() {
 	})
 }
 
-// Close marks the connection ended; pending calls return ErrClosed.
 func (c *Conn) Close() { c.shutdown() }
 
-// Serve reads messages until the stream ends. It always returns a non-nil
-// error; io.EOF means the peer closed cleanly.
 func (c *Conn) Serve() error {
 	defer c.shutdown()
 	for {
@@ -110,7 +98,7 @@ func (c *Conn) Serve() error {
 }
 
 func (c *Conn) dispatch(m message) {
-	if m.Method == "" { // a response
+	if m.Method == "" {
 		if m.ID == nil {
 			return
 		}
@@ -137,10 +125,8 @@ func (c *Conn) dispatch(m message) {
 		return
 	}
 	h := c.handlers[m.Method]
-	if m.ID == nil { // a notification
+	if m.ID == nil {
 		if h != nil {
-			// Run notifications inline so progress/log/status stay in wire
-			// order and complete before any subsequent response is delivered.
 			_, _ = safely(context.Background(), h, m.Params)
 		}
 		return
@@ -170,7 +156,6 @@ func (c *Conn) dispatch(m message) {
 			} else {
 				resp.Error = &Error{Code: CodeInternal, Message: err.Error()}
 			}
-			// A failed call may still carry data (e.g. partial output).
 			if result != nil && resp.Error.Data == nil {
 				resp.Error.Data, _ = json.Marshal(result)
 			}
@@ -217,7 +202,6 @@ func raw(v any) (json.RawMessage, error) {
 	return json.Marshal(v)
 }
 
-// Notify sends a notification: no response is expected.
 func (c *Conn) Notify(method string, params any) error {
 	p, err := raw(params)
 	if err != nil {
@@ -226,8 +210,6 @@ func (c *Conn) Notify(method string, params any) error {
 	return c.write(message{Method: method, Params: p})
 }
 
-// Call sends a request and waits for its response, decoding it into result
-// (which may be nil). Cancelling ctx tells the peer to abandon the request.
 func (c *Conn) Call(ctx context.Context, method string, params, result any) error {
 	p, err := raw(params)
 	if err != nil {

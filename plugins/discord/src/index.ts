@@ -1,6 +1,3 @@
-// cat-plugin-discord: connects Cat to Discord through a bot's Gateway
-// connection (events) and the REST API (actions). No dependencies beyond the
-// SDK: the Gateway protocol is small enough to speak directly.
 import { readFile, stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 import {
@@ -16,9 +13,7 @@ import {
 
 const DEFAULT_API = 'https://discord.com/api/v10'
 const MAX_TEXT = 2000
-// GUILDS | GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT
 const INTENTS = (1 << 0) | (1 << 9) | (1 << 12) | (1 << 15)
-// VIEW_CHANNEL | SEND_MESSAGES | READ_MESSAGE_HISTORY
 const INVITE_PERMISSIONS = 1024 + 2048 + 65536
 
 const FATAL_CLOSE: Record<number, string> = {
@@ -50,7 +45,6 @@ class Api {
         body: isForm ? (body as FormData) : body === undefined ? undefined : JSON.stringify(body),
       })
       if (res.status === 429 && attempt < 3) {
-        // rate limited: wait as told, then retry
         const info: any = await res.json().catch(() => ({}))
         await new Promise((r) => setTimeout(r, Math.min(Number(info.retry_after ?? 1), 10) * 1000))
         continue
@@ -65,7 +59,6 @@ class Api {
   }
 }
 
-/** Cuts text into pieces of at most `max` characters, preferring line breaks. */
 export function split(text: string, max: number): string[] {
   const chars = [...text]
   const out: string[] = []
@@ -127,13 +120,9 @@ class Bot {
     clearInterval(this.heartbeat)
     try {
       this.ws?.close(1000)
-    } catch {
-      /* already closed */
-    }
+    } catch {}
   }
 
-  // connect opens the Gateway socket. onReady / onFatal are only supplied for
-  // the first connection, to settle start().
   private connect(onReady?: () => void, onFatal?: (e: Error) => void) {
     const resuming = !!(this.sessionId && this.resumeUrl)
     const url = (resuming ? this.resumeUrl : this.gatewayUrl).replace(/\/+$/, '') + '/?v=10&encoding=json'
@@ -146,10 +135,9 @@ class Bot {
       if (msg.s != null) this.seq = msg.s
       switch (msg.op) {
         case 10: {
-          // Hello
           clearInterval(this.heartbeat)
           this.heartbeat = setInterval(() => {
-            if (!acked) return ws.close(4000) // zombied connection: reconnect
+            if (!acked) return ws.close(4000)
             acked = false
             ws.send(JSON.stringify({ op: 1, d: this.seq }))
           }, msg.d.heartbeat_interval)
@@ -177,8 +165,8 @@ class Bot {
           break
         case 7:
           ws.close(4000)
-          break // server asks us to reconnect
-        case 9: // invalid session
+          break
+        case 9:
           if (!msg.d) {
             this.sessionId = ''
             this.seq = null
@@ -206,9 +194,7 @@ class Bot {
       setTimeout(() => this.connect(onReady, onFatal), this.backoff)
       this.backoff = Math.min(this.backoff * 2, 60_000)
     }
-    ws.onerror = () => {
-      /* onclose follows */
-    }
+    ws.onerror = () => {}
   }
 
   private async dispatch(type: string, d: any, onReady?: () => void) {
@@ -226,7 +212,7 @@ class Bot {
       return
     }
     if (type !== 'MESSAGE_CREATE' && type !== 'MESSAGE_UPDATE') return
-    if (!d.author || d.author.id === this.me.id) return // ignore our own messages
+    if (!d.author || d.author.id === this.me.id) return
     const text: string = d.content ?? ''
     let attachments: any[] | undefined
     if (Array.isArray(d.attachments) && d.attachments.length > 0) {

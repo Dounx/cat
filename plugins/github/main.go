@@ -1,6 +1,3 @@
-// Command cat-plugin-github connects Cat to GitHub: the issues and pull
-// requests of the watched repositories are conversations, what is written in
-// them are messages, and a reply is a comment.
 package main
 
 import (
@@ -25,14 +22,11 @@ func str(m map[string]any, k string) string {
 
 func New() cat.Plugin {
 	var (
-		mu sync.Mutex // Start and Triggers, one at a time
+		mu sync.Mutex
 		b  *bot
 		p  *poller.Poller[target]
 	)
 	return cat.Plugin{
-		// An instance is an account. What to watch with it is said by the
-		// rules, in their trigger nodes; with no rule yet there is nothing to
-		// look at, which is as it should be.
 		Start: func(ctx context.Context, h *cat.Host) error {
 			mu.Lock()
 			defer mu.Unlock()
@@ -50,7 +44,7 @@ func New() cat.Plugin {
 		Triggers: func(ctx context.Context, h *cat.Host, list []cat.Trigger) map[string]string {
 			mu.Lock()
 			defer mu.Unlock()
-			if b == nil { // before Start, which takes the list itself
+			if b == nil {
 				_, _, _, errs := wanted(list)
 				return errs
 			}
@@ -88,7 +82,6 @@ func New() cat.Plugin {
 			if b == nil || !(action == "@trigger" && field == "repos" || action == "create_issue" && field == "repo") {
 				return nil, nil
 			}
-			// the watched ones first, then whatever else the account can reach
 			out, seen := []cat.Option{}, map[string]bool{}
 			for _, t := range b.targets() {
 				if r, ok := t.(*repo); ok {

@@ -1,6 +1,3 @@
-; Inno Setup 6 script for the Cat Windows desktop installer.
-; Installs per-user under %LOCALAPPDATA%\Programs\Cat so no UAC elevation is
-; required and Cat's built-in updater can replace files in place.
 #ifndef Version
   #define Version "0.1.0"
 #endif

@@ -7,8 +7,6 @@ import (
 	cat "github.com/dounx/cat/sdk/go"
 )
 
-// A provider is where a mail service takes IMAP and SMTP, and what it asks
-// of its users before it does.
 type provider struct{ imap, smtp, note string }
 
 const needsCode = "要先在邮箱的设置里开启 IMAP/SMTP 服务，并生成授权码；下面填授权码，不是登录密码。"
@@ -28,8 +26,6 @@ var providers = map[string]provider{
 	"hotmail.com": {"outlook.office365.com:993", "smtp-mail.outlook.com:587", "微软的个人邮箱大多已经不让用密码登录 IMAP/SMTP，连不上时这个邮箱暂时接不了。"},
 }
 
-// guess gives the servers of an address: the provider's when it is known,
-// else the names most services of their own use.
 func guess(address string) provider {
 	_, domain, _ := strings.Cut(strings.ToLower(strings.TrimSpace(address)), "@")
 	if p, ok := providers[domain]; ok {
@@ -41,7 +37,6 @@ func guess(address string) provider {
 	return provider{imap: "imap." + domain + ":993", smtp: "smtp." + domain + ":465"}
 }
 
-// verify signs in both ways, without reading or sending anything.
 func verify(ctx context.Context, cfg map[string]any) error {
 	a, err := newAccount(cfg)
 	if err != nil {
@@ -60,9 +55,6 @@ func verify(ctx context.Context, cfg map[string]any) error {
 	return s.Quit()
 }
 
-// setup asks for the address and its password, works out the servers, and
-// checks that both let the account in before the instance is saved. The
-// servers are asked for only when the guess does not work.
 func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	cfg := map[string]any{}
 	for k, v := range s.Existing {

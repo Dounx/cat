@@ -75,7 +75,6 @@ func TestChatStreamSSE(t *testing.T) {
 	if len(deltas) != 3 || deltas[0] != "你好" || deltas[1] != "，世界" || deltas[2] != "！" {
 		t.Fatalf("progress deltas = %v", deltas)
 	}
-	// Verify history was persisted.
 	saved := hist.Load("conv-1")
 	if len(saved) != 2 || saved[0].Role != "user" || saved[0].Content != "hi" || saved[1].Role != "assistant" || saved[1].Content != "你好，世界！" {
 		t.Fatalf("saved history = %+v", saved)
