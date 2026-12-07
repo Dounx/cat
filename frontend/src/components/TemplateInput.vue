@@ -11,6 +11,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
 const el = ref<HTMLElement>()
 let shown = ''
+let composing = false
 
 function chip(raw: string, expr: string, label: string): HTMLElement {
   const c = document.createElement('span')
@@ -63,15 +64,29 @@ function read(): string {
   return el.value!.lastChild?.nodeName === 'BR' && out.endsWith('\n') ? out.slice(0, -1) : out
 }
 function changed() {
+  if (composing) return
   shown = read()
   emit('update:modelValue', shown)
+}
+function onCompositionEnd() {
+  composing = false
+  changed()
 }
 
 onMounted(() => draw(props.modelValue || ''))
 watch(
-  () => props.modelValue,
-  (v) => {
-    if ((v || '') !== shown) draw(v || '')
+  () => {
+    const v = props.modelValue || ''
+    const labels: string[] = []
+    for (const m of v.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)) {
+      labels.push(props.labelOf(m[1]) || '')
+    }
+    return `${v}\0${labels.join('\0')}`
+  },
+  () => {
+    if (composing || !el.value) return
+    const v = props.modelValue || ''
+    if (v !== shown || document.activeElement !== el.value) draw(v)
   },
 )
 
@@ -155,12 +170,14 @@ defineExpose({ insert, replace })
     :data-placeholder="placeholder"
     spellcheck="false"
     @input="changed"
+    @compositionstart="composing = true"
+    @compositionend="onCompositionEnd"
     @keydown="onKey"
     @paste="onPaste"
   />
 </template>
 
-<style>
+<style scoped>
 .template-input {
   min-height: 2.1rem;
   line-height: 1.55;
@@ -178,7 +195,7 @@ defineExpose({ insert, replace })
   color: color-mix(in srgb, var(--color-mute) 60%, transparent);
   pointer-events: none;
 }
-.var-chip {
+.template-input :deep(.var-chip) {
   display: inline-block;
   margin: 0 1px;
   padding: 0 7px;
