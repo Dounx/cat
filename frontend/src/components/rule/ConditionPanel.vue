@@ -28,7 +28,14 @@ function chooseField(row: { field: string }, value: string) {
   if (value === OTHER) {
     typedRows.add(row)
     row.field = ''
-  } else row.field = value
+  } else {
+    typedRows.delete(row)
+    row.field = value
+  }
+}
+function removeRow(n: ENode, i: number) {
+  const [removed] = n.builder.rows.splice(i, 1)
+  if (removed) typedRows.delete(removed)
 }
 function showExpression(n: ENode) {
   if (n.builder.mode !== 'expr') n.expr = conditionOf(n)
@@ -193,7 +200,7 @@ async function test(n: ENode) {
         class="input flex-1"
         :placeholder="row.op === 'in' ? '用逗号分隔' : '值'"
       />
-      <button class="btn btn-ghost px-1.5" aria-label="删除这一行" @click="node.builder.rows.splice(i, 1)">
+      <button class="btn btn-ghost px-1.5" aria-label="删除这一行" @click="removeRow(node, i)">
         <Trash2 :size="14" />
       </button>
     </div>
@@ -232,7 +239,7 @@ async function test(n: ENode) {
     </button>
   </div>
   <template v-if="node.choices.length">
-    <div v-for="(c, i) in node.choices" :key="i + ':' + c" class="mt-2 flex items-center gap-2">
+    <div v-for="(c, i) in node.choices" :key="i" class="mt-2 flex items-center gap-2">
       <input
         class="input min-w-0 flex-1"
         :value="c"
