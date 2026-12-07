@@ -110,41 +110,47 @@ onBeforeUnmount(() => {
         @keydown="onKey"
       />
     </div>
-    <div
-      v-if="open"
-      ref="menuEl"
-      class="pop absolute right-0 left-0 z-10 mt-1 max-h-64 overflow-y-auto p-1.5"
-      @mousedown.prevent
-    >
-      <button
-        v-for="(o, i) in rows"
-        :key="o.value"
-        type="button"
-        class="flex w-full cursor-pointer items-baseline gap-2 rounded-md px-2 py-1 text-left hover:bg-sunken"
-        :class="{ 'bg-sunken': i === at }"
-        :data-active="i === at"
-        @click="toggle(o.value)"
+    <Transition name="popover">
+      <div
+        v-if="open"
+        ref="menuEl"
+        class="pop absolute right-0 left-0 z-10 mt-1 max-h-64 overflow-y-auto p-1.5"
+        @mousedown.prevent
       >
-        <Check :size="12" class="shrink-0 self-center text-accent" :class="{ invisible: !chosen.includes(o.value) }" />
-        <span class="shrink-0 text-xs">{{ o.title || o.value }}</span>
-        <span class="truncate text-[11px] text-mute">{{ o.note }}</span>
-      </button>
-      <button
-        v-if="typed"
-        type="button"
-        class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-sunken"
-        :class="{ 'bg-sunken': at === rows.length }"
-        :data-active="at === rows.length"
-        @click="toggle(typed)"
-      >
-        <Plus :size="12" class="shrink-0 text-accent" />添加「{{ typed }}」
-      </button>
-      <p v-if="matches.length > rows.length" class="px-2 py-1 text-[11px] text-mute">
-        还有 {{ matches.length - rows.length }} 个，输入几个字缩小范围。
-      </p>
-      <p v-if="!count" class="px-2 py-2 text-xs text-mute">
-        {{ loading ? '正在取可选项…' : empty || '没有可选的，直接输入后按回车添加。' }}
-      </p>
-    </div>
+        <button
+          v-for="(o, i) in rows"
+          :key="o.value"
+          type="button"
+          class="flex w-full cursor-pointer items-baseline gap-2 rounded-md px-2 py-1 text-left hover:bg-sunken"
+          :class="{ 'bg-sunken': i === at }"
+          :data-active="i === at"
+          @click="toggle(o.value)"
+        >
+          <Check
+            :size="12"
+            class="shrink-0 self-center text-accent"
+            :class="{ invisible: !chosen.includes(o.value) }"
+          />
+          <span class="shrink-0 text-xs">{{ o.title || o.value }}</span>
+          <span class="truncate text-[11px] text-mute">{{ o.note }}</span>
+        </button>
+        <button
+          v-if="typed"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-sunken"
+          :class="{ 'bg-sunken': at === rows.length }"
+          :data-active="at === rows.length"
+          @click="toggle(typed)"
+        >
+          <Plus :size="12" class="shrink-0 text-accent" />添加「{{ typed }}」
+        </button>
+        <p v-if="matches.length > rows.length" class="px-2 py-1 text-[11px] text-mute">
+          还有 {{ matches.length - rows.length }} 个，输入几个字缩小范围。
+        </p>
+        <p v-if="!count" class="px-2 py-2 text-xs text-mute">
+          {{ loading ? '正在取可选项…' : empty || '没有可选的，直接输入后按回车添加。' }}
+        </p>
+      </div>
+    </Transition>
   </div>
 </template>

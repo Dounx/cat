@@ -205,118 +205,122 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape, true))
       <template v-else>亮起的是这次走过的路径，经过 {{ came }} 个节点 · 点节点看它用了什么、得到什么</template>
     </p>
 
-    <aside
-      v-if="node"
-      :key="node.id"
-      class="pop absolute top-3 right-3 bottom-3 max-w-[calc(100%-1.5rem)] overflow-y-auto p-5"
-      :style="{ width: PANEL_W - 24 + 'px', animation: 'row-slide 0.24s var(--ease-glide)' }"
-    >
-      <div class="mb-3 flex items-center gap-1">
-        <h3 class="mr-auto truncate text-sm font-semibold">{{ heading }}</h3>
-        <button class="btn btn-ghost px-1.5" title="收起（Esc）" aria-label="收起" @click="sel = null">
-          <X :size="14" />
-        </button>
-      </div>
-
-      <template v-if="node.kind === 'condition' && !node.ask">
-        <h4 class="label">条件</h4>
-        <p class="mb-1 text-sm">{{ editor.conditionTitle(node) }}</p>
-        <JsonView v-if="conditionOf(node) !== editor.conditionTitle(node)" :value="conditionOf(node)" />
-      </template>
-
-      <p v-if="!picked.length" class="mt-3 rounded-lg bg-sunken px-3 py-2 text-sm text-mute">这次没有走到这个节点。</p>
-
-      <template v-if="node.kind === 'trigger' && picked.length">
-        <p class="mb-3 text-sm text-mute">事件从这里进入规则。</p>
-        <dl class="mb-3 grid grid-cols-[4rem_1fr] gap-y-1.5 text-sm">
-          <dt class="text-mute">时间</dt>
-          <dd>{{ new Date(event.time).toLocaleString() }}</dd>
-          <dt class="text-mute">来自</dt>
-          <dd>{{ hub.instanceName(event.source) }}</dd>
-          <dt class="text-mute">事件</dt>
-          <dd>
-            {{ eventTitle(hub.plugins, event) }} <code class="chip ml-1">{{ event.type }}</code>
-          </dd>
-          <template v-if="event.actor"
-            ><dt class="text-mute">发送者</dt>
-            <dd>{{ event.actor.name || event.actor.id }}</dd></template
-          >
-          <template v-if="typeof event.payload.text === 'string' && summarize(event)"
-            ><dt class="text-mute">内容</dt>
-            <dd class="whitespace-pre-wrap">{{ event.payload.text }}</dd></template
-          >
-        </dl>
-        <h4 class="label">事件带的数据</h4>
-        <JsonView :value="event.payload" />
-      </template>
-
-      <template v-else>
-        <div v-for="(p, i) in picked" :key="i" class="mt-3 rounded-xl border border-line">
-          <div class="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-            <span class="min-w-0 truncate font-medium">
-              <template v-if="picked.length > 1">第 {{ i + 1 }} 次 · </template>
-              <template v-if="node.kind === 'condition'">{{ editor.verdict(node, p.visit) }}</template>
-              <template v-else>{{
-                p.step
-                  ? p.step.running
-                    ? '流式输出中…'
-                    : p.step.error
-                      ? '失败'
-                      : p.step.held
-                        ? heldTitle(p.step)
-                        : '完成'
-                  : going
-              }}</template>
-            </span>
-            <span class="flex shrink-0 items-center gap-1.5 font-mono text-xs text-mute">
-              <span
-                class="dot"
-                :class="
-                  failed(p) || (cut && !p.step)
-                    ? 'bad'
-                    : (p.step && !p.step.running) || node.kind === 'condition'
-                      ? 'ok'
-                      : 'warn'
-                "
-              />
-              <template v-if="p.step?.attempts">试了 {{ p.step.attempts }} 次 · </template>
-              <template v-if="p.step">{{ p.step.duration_ms }} ms</template>
-            </span>
-          </div>
-          <div v-if="failed(p) || p.step || p.visit.value !== undefined" class="border-t border-line px-3 py-2.5">
-            <p v-if="failed(p)" class="rounded-lg bg-bad/10 px-3 py-2 text-sm text-bad">
-              {{ p.step?.error || p.visit.error }}
-            </p>
-            <p
-              v-if="p.step?.held && typeof p.step.output?.note === 'string' && p.step.output.note"
-              class="mb-2 text-xs text-mute"
-            >
-              {{ p.step.output.note }}
-            </p>
-            <div
-              v-if="p.step && !p.step.error && typeof p.step.output?.text === 'string' && p.step.output.text"
-              class="mb-2 rounded-lg border border-line bg-sunken/60 px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words"
-            >
-              {{ p.step.output.text }}<span v-if="p.step.running" class="stream-caret" aria-hidden="true" />
-            </div>
-            <template v-if="node.kind === 'condition' && !node.ask && !p.visit.error">
-              <h4 class="label">表达式的结果</h4>
-              <JsonView :value="p.visit.value ?? null" />
-            </template>
-            <template v-if="p.step?.params">
-              <h4 class="label" :class="{ 'mt-3': failed(p) }">
-                {{ node.kind === 'condition' ? '问了什么' : '参数' }}
-              </h4>
-              <JsonView :value="p.step.params" />
-            </template>
-            <template v-if="p.step && !p.step.error">
-              <h4 class="label mt-3">{{ node.kind === 'condition' ? '模型的回答' : '输出' }}</h4>
-              <JsonView :value="p.step.output ?? null" />
-            </template>
-          </div>
+    <Transition name="panel" mode="out-in">
+      <aside
+        v-if="node"
+        :key="node.id"
+        class="pop absolute top-3 right-3 bottom-3 max-w-[calc(100%-1.5rem)] overflow-y-auto p-5"
+        :style="{ width: PANEL_W - 24 + 'px' }"
+      >
+        <div class="mb-3 flex items-center gap-1">
+          <h3 class="mr-auto truncate text-sm font-semibold">{{ heading }}</h3>
+          <button class="btn btn-ghost px-1.5" title="收起（Esc）" aria-label="收起" @click="sel = null">
+            <X :size="14" />
+          </button>
         </div>
-      </template>
-    </aside>
+
+        <template v-if="node.kind === 'condition' && !node.ask">
+          <h4 class="label">条件</h4>
+          <p class="mb-1 text-sm">{{ editor.conditionTitle(node) }}</p>
+          <JsonView v-if="conditionOf(node) !== editor.conditionTitle(node)" :value="conditionOf(node)" />
+        </template>
+
+        <p v-if="!picked.length" class="mt-3 rounded-lg bg-sunken px-3 py-2 text-sm text-mute">
+          这次没有走到这个节点。
+        </p>
+
+        <template v-if="node.kind === 'trigger' && picked.length">
+          <p class="mb-3 text-sm text-mute">事件从这里进入规则。</p>
+          <dl class="mb-3 grid grid-cols-[4rem_1fr] gap-y-1.5 text-sm">
+            <dt class="text-mute">时间</dt>
+            <dd>{{ new Date(event.time).toLocaleString() }}</dd>
+            <dt class="text-mute">来自</dt>
+            <dd>{{ hub.instanceName(event.source) }}</dd>
+            <dt class="text-mute">事件</dt>
+            <dd>
+              {{ eventTitle(hub.plugins, event) }} <code class="chip ml-1">{{ event.type }}</code>
+            </dd>
+            <template v-if="event.actor"
+              ><dt class="text-mute">发送者</dt>
+              <dd>{{ event.actor.name || event.actor.id }}</dd></template
+            >
+            <template v-if="typeof event.payload.text === 'string' && summarize(event)"
+              ><dt class="text-mute">内容</dt>
+              <dd class="whitespace-pre-wrap">{{ event.payload.text }}</dd></template
+            >
+          </dl>
+          <h4 class="label">事件带的数据</h4>
+          <JsonView :value="event.payload" />
+        </template>
+
+        <template v-else>
+          <div v-for="(p, i) in picked" :key="i" class="mt-3 rounded-xl border border-line">
+            <div class="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+              <span class="min-w-0 truncate font-medium">
+                <template v-if="picked.length > 1">第 {{ i + 1 }} 次 · </template>
+                <template v-if="node.kind === 'condition'">{{ editor.verdict(node, p.visit) }}</template>
+                <template v-else>{{
+                  p.step
+                    ? p.step.running
+                      ? '流式输出中…'
+                      : p.step.error
+                        ? '失败'
+                        : p.step.held
+                          ? heldTitle(p.step)
+                          : '完成'
+                    : going
+                }}</template>
+              </span>
+              <span class="flex shrink-0 items-center gap-1.5 font-mono text-xs text-mute">
+                <span
+                  class="dot"
+                  :class="
+                    failed(p) || (cut && !p.step)
+                      ? 'bad'
+                      : (p.step && !p.step.running) || node.kind === 'condition'
+                        ? 'ok'
+                        : 'warn'
+                  "
+                />
+                <template v-if="p.step?.attempts">试了 {{ p.step.attempts }} 次 · </template>
+                <template v-if="p.step">{{ p.step.duration_ms }} ms</template>
+              </span>
+            </div>
+            <div v-if="failed(p) || p.step || p.visit.value !== undefined" class="border-t border-line px-3 py-2.5">
+              <p v-if="failed(p)" class="rounded-lg bg-bad/10 px-3 py-2 text-sm text-bad">
+                {{ p.step?.error || p.visit.error }}
+              </p>
+              <p
+                v-if="p.step?.held && typeof p.step.output?.note === 'string' && p.step.output.note"
+                class="mb-2 text-xs text-mute"
+              >
+                {{ p.step.output.note }}
+              </p>
+              <div
+                v-if="p.step && !p.step.error && typeof p.step.output?.text === 'string' && p.step.output.text"
+                class="mb-2 rounded-lg border border-line bg-sunken/60 px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words"
+              >
+                {{ p.step.output.text }}<span v-if="p.step.running" class="stream-caret" aria-hidden="true" />
+              </div>
+              <template v-if="node.kind === 'condition' && !node.ask && !p.visit.error">
+                <h4 class="label">表达式的结果</h4>
+                <JsonView :value="p.visit.value ?? null" />
+              </template>
+              <template v-if="p.step?.params">
+                <h4 class="label" :class="{ 'mt-3': failed(p) }">
+                  {{ node.kind === 'condition' ? '问了什么' : '参数' }}
+                </h4>
+                <JsonView :value="p.step.params" />
+              </template>
+              <template v-if="p.step && !p.step.error">
+                <h4 class="label mt-3">{{ node.kind === 'condition' ? '模型的回答' : '输出' }}</h4>
+                <JsonView :value="p.step.output ?? null" />
+              </template>
+            </div>
+          </div>
+        </template>
+      </aside>
+    </Transition>
   </Drawer>
 </template>
 

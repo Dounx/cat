@@ -58,33 +58,31 @@ function step(e: KeyboardEvent, d: number) {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      ref="root"
-      role="menu"
-      class="pop fixed z-50 min-w-44 p-1"
-      :style="{ left: pos.left + 'px', top: pos.top + 'px', animation: 'item-in 0.14s var(--ease-glide)' }"
-      @contextmenu.prevent
-      @keydown.down.prevent="step($event, 1)"
-      @keydown.up.prevent="step($event, -1)"
-    >
-      <template v-for="item in items" :key="item.label">
-        <div v-if="item.divided" class="mx-1 my-1 border-t border-line" />
-        <button
-          type="button"
-          role="menuitem"
-          class="item"
-          :class="{ danger: item.danger }"
-          :disabled="item.disabled"
-          @click="choose(item)"
-        >
-          <component :is="item.icon" v-if="item.icon" :size="14" class="shrink-0" />
-          {{ item.label }}
-          <span v-if="item.hint" class="ml-auto pl-6 text-[11px] text-mute">{{ item.hint }}</span>
-        </button>
-      </template>
-    </div>
-  </Teleport>
+  <div
+    ref="root"
+    role="menu"
+    class="pop fixed z-50 min-w-44 p-1"
+    :style="{ left: pos.left + 'px', top: pos.top + 'px' }"
+    @contextmenu.prevent
+    @keydown.down.prevent="step($event, 1)"
+    @keydown.up.prevent="step($event, -1)"
+  >
+    <template v-for="item in items" :key="item.label">
+      <div v-if="item.divided" class="mx-1 my-1 border-t border-line" />
+      <button
+        type="button"
+        role="menuitem"
+        class="item"
+        :class="{ danger: item.danger }"
+        :disabled="item.disabled"
+        @click="choose(item)"
+      >
+        <component :is="item.icon" v-if="item.icon" :size="14" class="shrink-0" />
+        {{ item.label }}
+        <span v-if="item.hint" class="ml-auto pl-6 text-[11px] text-mute">{{ item.hint }}</span>
+      </button>
+    </template>
+  </div>
 </template>
 
 <style scoped>

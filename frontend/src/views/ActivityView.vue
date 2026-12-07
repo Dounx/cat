@@ -380,64 +380,66 @@ async function replay() {
     </PageHeader>
 
     <div class="gutter flex-1 overflow-y-auto pb-6">
-      <section v-if="hub.pendingApprovals.length" class="mb-4" data-testid="pending-approvals">
-        <div class="mb-2 flex items-center gap-2">
-          <ShieldCheck :size="15" class="text-warn" />
-          <h2 class="text-xs font-semibold tracking-wide text-ink">待人工确认</h2>
-          <span
-            class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1.5 text-[10px] font-semibold text-warn-fg tabular-nums"
-            >{{ hub.pendingApprovals.length }}</span
-          >
-        </div>
-        <TransitionGroup tag="div" name="item" class="space-y-2.5">
-          <div
-            v-for="req in hub.pendingApprovals"
-            :key="req.id"
-            class="card border-warn/45 px-4 py-3.5"
-            data-testid="approval-card"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-mute">
-              <span class="flex items-center gap-2">
-                <span class="dot warn" />
-                <span class="font-medium text-ink">{{ req.rule_name || req.rule_id }}</span>
-                <span class="font-mono tabular-nums">{{ clock(req.created_at) }}</span>
-                <span v-if="req.expires_at" class="chip"
-                  >超时：{{ clock(req.expires_at) }}（{{
-                    req.on_timeout === 'approve' ? '自动同意' : '自动拒绝'
-                  }}）</span
-                >
-              </span>
-              <button
-                v-if="req.event_id && !req.event_id.startsWith('mock-')"
-                class="btn btn-ghost !px-2 !py-0.5 !text-xs"
-                @click="openEventById(req.event_id)"
-              >
-                查看事件
-              </button>
-            </div>
-            <h3 class="mt-1.5 text-[14.5px] font-semibold text-ink">{{ req.title }}</h3>
-            <pre
-              v-if="req.detail"
-              class="mt-2 max-h-32 overflow-y-auto rounded-lg bg-sunken px-3 py-2 font-sans text-xs whitespace-pre-wrap text-ink/90"
-              >{{ req.detail }}</pre>
-            <div class="mt-3 flex flex-wrap items-center gap-2">
-              <input
-                v-model="approvalComments[req.id]"
-                class="input min-w-48 flex-1 text-xs"
-                placeholder="可选：填写审批备注…"
-                :disabled="deciding[req.id]"
-                @keydown="onApprovalKeydown($event, req)"
-              />
-              <button class="btn btn-danger" :disabled="deciding[req.id]" @click="decide(req, 'reject')">
-                <X :size="14" />拒绝
-              </button>
-              <button class="btn btn-primary" :disabled="deciding[req.id]" @click="decide(req, 'approve')">
-                <Check :size="14" />{{ deciding[req.id] ? '处理中…' : '同意继续' }}
-              </button>
-            </div>
+      <Transition name="item">
+        <section v-if="hub.pendingApprovals.length" class="mb-4" data-testid="pending-approvals">
+          <div class="mb-2 flex items-center gap-2">
+            <ShieldCheck :size="15" class="text-warn" />
+            <h2 class="text-xs font-semibold tracking-wide text-ink">待人工确认</h2>
+            <span
+              class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1.5 text-[10px] font-semibold text-warn-fg tabular-nums"
+              >{{ hub.pendingApprovals.length }}</span
+            >
           </div>
-        </TransitionGroup>
-      </section>
+          <TransitionGroup tag="div" name="item" class="space-y-2.5">
+            <div
+              v-for="req in hub.pendingApprovals"
+              :key="req.id"
+              class="card border-warn/45 px-4 py-3.5"
+              data-testid="approval-card"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-mute">
+                <span class="flex items-center gap-2">
+                  <span class="dot warn" />
+                  <span class="font-medium text-ink">{{ req.rule_name || req.rule_id }}</span>
+                  <span class="font-mono tabular-nums">{{ clock(req.created_at) }}</span>
+                  <span v-if="req.expires_at" class="chip"
+                    >超时：{{ clock(req.expires_at) }}（{{
+                      req.on_timeout === 'approve' ? '自动同意' : '自动拒绝'
+                    }}）</span
+                  >
+                </span>
+                <button
+                  v-if="req.event_id && !req.event_id.startsWith('mock-')"
+                  class="btn btn-ghost !px-2 !py-0.5 !text-xs"
+                  @click="openEventById(req.event_id)"
+                >
+                  查看事件
+                </button>
+              </div>
+              <h3 class="mt-1.5 text-[14.5px] font-semibold text-ink">{{ req.title }}</h3>
+              <pre
+                v-if="req.detail"
+                class="mt-2 max-h-32 overflow-y-auto rounded-lg bg-sunken px-3 py-2 font-sans text-xs whitespace-pre-wrap text-ink/90"
+                >{{ req.detail }}</pre>
+              <div class="mt-3 flex flex-wrap items-center gap-2">
+                <input
+                  v-model="approvalComments[req.id]"
+                  class="input min-w-48 flex-1 text-xs"
+                  placeholder="可选：填写审批备注…"
+                  :disabled="deciding[req.id]"
+                  @keydown="onApprovalKeydown($event, req)"
+                />
+                <button class="btn btn-danger" :disabled="deciding[req.id]" @click="decide(req, 'reject')">
+                  <X :size="14" />拒绝
+                </button>
+                <button class="btn btn-primary" :disabled="deciding[req.id]" @click="decide(req, 'approve')">
+                  <Check :size="14" />{{ deciding[req.id] ? '处理中…' : '同意继续' }}
+                </button>
+              </div>
+            </div>
+          </TransitionGroup>
+        </section>
+      </Transition>
 
       <div v-if="loading && !filtered.length" class="card empty">
         <RefreshCw :size="20" class="spin text-faint" />

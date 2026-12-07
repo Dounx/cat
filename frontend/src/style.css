@@ -513,6 +513,7 @@ body {
     transform 0.2s var(--ease-glide);
 }
 .popover-leave-active {
+  pointer-events: none;
   transition:
     opacity 0.12s,
     transform 0.12s ease-in;
@@ -521,6 +522,23 @@ body {
 .popover-leave-to {
   opacity: 0;
   transform: translateY(-4px) scale(0.98);
+}
+
+.panel-enter-active {
+  transition:
+    opacity 0.2s var(--ease-snap),
+    transform 0.24s var(--ease-glide);
+}
+.panel-leave-active {
+  pointer-events: none;
+  transition:
+    opacity 0.14s ease-out,
+    transform 0.16s ease-in;
+}
+.panel-enter-from,
+.panel-leave-to {
+  opacity: 0;
+  transform: translateX(18px);
 }
 
 tr.row-arrived {
@@ -532,6 +550,9 @@ tr.row-arrived > td {
 
 .item-enter-active {
   animation: item-in 0.24s var(--ease-glide);
+}
+.item-move {
+  transition: transform 0.24s var(--ease-glide);
 }
 .item-leave-active {
   transition:

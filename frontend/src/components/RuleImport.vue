@@ -69,61 +69,63 @@ function start() {
         <button class="btn btn-ghost px-1.5" aria-label="关闭" @click="emit('close')"><X :size="16" /></button>
       </header>
 
-      <div v-if="!shared" class="flex min-h-0 flex-1 flex-col gap-3 p-4">
-        <p class="text-sm text-mute">粘贴别人导出的规则，或选一个 .cat-rule.json 文件。</p>
-        <textarea
-          v-model="text"
-          autofocus
-          class="input min-h-40 flex-1 font-mono text-xs"
-          placeholder='{ "format": "cat-rule", … }'
-          spellcheck="false"
-        />
-        <p v-if="error" class="rounded-lg bg-bad/10 px-3 py-2 text-sm text-bad">{{ error }}</p>
-        <div class="flex justify-end gap-2">
-          <label class="btn cursor-pointer">
-            <FileUp :size="14" />选文件
-            <input type="file" accept=".json,application/json" class="hidden" @change="pick" />
-          </label>
-          <button class="btn btn-primary" :disabled="!text.trim()" @click="read">下一步</button>
-        </div>
-      </div>
-
-      <div v-else class="flex-1 space-y-4 overflow-y-auto p-5">
-        <p class="text-sm text-mute">这条规则用到下面这些接入。选这里的哪一个来顶替，没有的可以现在接入。</p>
-        <div v-for="n in needs" :key="n.id">
-          <label class="label flex items-center gap-2">
-            <span
-              class="flex h-4.5 w-4.5 items-center justify-center rounded-full"
-              :class="hub.instanceOf(chosen[n.id]) ? 'bg-ok text-ok-fg' : 'bg-sunken text-mute'"
-            >
-              <Check v-if="hub.instanceOf(chosen[n.id])" :size="11" :stroke-width="3" />
-            </span>
-            {{ n.name }}
-            <span class="chip !font-sans">{{ n.installed?.name || n.plugin }}</span>
-          </label>
-          <div class="flex items-center gap-2">
-            <select v-if="n.fits.length" v-model="chosen[n.id]" class="input min-w-0 flex-1">
-              <option value="">先不选</option>
-              <option v-for="inst in n.fits" :key="inst.id" :value="inst.id">{{ inst.name }}</option>
-            </select>
-            <span v-else-if="n.installed" class="min-w-0 flex-1 text-sm text-mute"
-              >这里还没有接入 {{ n.installed.name }}</span
-            >
-            <span v-else class="min-w-0 flex-1 text-sm text-warn">
-              这里没有装「{{ n.plugin }}」这个插件。到「接入」页点「添加」装上它，或导入后换成别的。
-            </span>
-            <button v-if="n.installed && !n.installed.singleton" class="btn shrink-0" @click="connecting = n">
-              <Plus :size="14" />{{ n.fits.length ? '接入别的' : '现在接入' }}
-            </button>
+      <Transition name="swap" mode="out-in">
+        <div v-if="!shared" key="paste" class="flex min-h-0 flex-1 flex-col gap-3 p-4">
+          <p class="text-sm text-mute">粘贴别人导出的规则，或选一个 .cat-rule.json 文件。</p>
+          <textarea
+            v-model="text"
+            autofocus
+            class="input min-h-40 flex-1 font-mono text-xs"
+            placeholder='{ "format": "cat-rule", … }'
+            spellcheck="false"
+          />
+          <p v-if="error" class="rounded-lg bg-bad/10 px-3 py-2 text-sm text-bad">{{ error }}</p>
+          <div class="flex justify-end gap-2">
+            <label class="btn cursor-pointer">
+              <FileUp :size="14" />选文件
+              <input type="file" accept=".json,application/json" class="hidden" @change="pick" />
+            </label>
+            <button class="btn btn-primary" :disabled="!text.trim()" @click="read">下一步</button>
           </div>
         </div>
-        <p v-if="missing.length" class="text-xs text-mute">
-          还有 {{ missing.length }} 个没选。可以先导入，用到它们的节点会标红，到编辑器里再换。
-        </p>
-        <div class="flex justify-end pt-1">
-          <button class="btn btn-primary" @click="start">下一步：看看这条规则</button>
+
+        <div v-else key="map" class="flex-1 space-y-4 overflow-y-auto p-5">
+          <p class="text-sm text-mute">这条规则用到下面这些接入。选这里的哪一个来顶替，没有的可以现在接入。</p>
+          <div v-for="n in needs" :key="n.id">
+            <label class="label flex items-center gap-2">
+              <span
+                class="flex h-4.5 w-4.5 items-center justify-center rounded-full"
+                :class="hub.instanceOf(chosen[n.id]) ? 'bg-ok text-ok-fg' : 'bg-sunken text-mute'"
+              >
+                <Check v-if="hub.instanceOf(chosen[n.id])" :size="11" :stroke-width="3" />
+              </span>
+              {{ n.name }}
+              <span class="chip !font-sans">{{ n.installed?.name || n.plugin }}</span>
+            </label>
+            <div class="flex items-center gap-2">
+              <select v-if="n.fits.length" v-model="chosen[n.id]" class="input min-w-0 flex-1">
+                <option value="">先不选</option>
+                <option v-for="inst in n.fits" :key="inst.id" :value="inst.id">{{ inst.name }}</option>
+              </select>
+              <span v-else-if="n.installed" class="min-w-0 flex-1 text-sm text-mute"
+                >这里还没有接入 {{ n.installed.name }}</span
+              >
+              <span v-else class="min-w-0 flex-1 text-sm text-warn">
+                这里没有装「{{ n.plugin }}」这个插件。到「接入」页点「添加」装上它，或导入后换成别的。
+              </span>
+              <button v-if="n.installed && !n.installed.singleton" class="btn shrink-0" @click="connecting = n">
+                <Plus :size="14" />{{ n.fits.length ? '接入别的' : '现在接入' }}
+              </button>
+            </div>
+          </div>
+          <p v-if="missing.length" class="text-xs text-mute">
+            还有 {{ missing.length }} 个没选。可以先导入，用到它们的节点会标红，到编辑器里再换。
+          </p>
+          <div class="flex justify-end pt-1">
+            <button class="btn btn-primary" @click="start">下一步：看看这条规则</button>
+          </div>
         </div>
-      </div>
+      </Transition>
     </section>
 
     <Teleport to="body">

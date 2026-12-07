@@ -82,70 +82,74 @@ function start() {
       </header>
 
       <div :class="inline ? '' : 'flex-1 overflow-y-auto p-3'">
-        <div v-if="!picked" class="grid gap-2.5" :class="inline ? 'sm:grid-cols-2' : ''">
-          <button
-            v-for="(t, idx) in templates"
-            :key="t.id"
-            class="card card-link flex items-center gap-3 px-4 py-3 text-left"
-            :class="{ 'sm:col-span-2': inline && templates.length % 2 === 1 && idx === templates.length - 1 }"
-            @click="pick(t)"
-          >
-            <span class="glyph"><component :is="t.icon" :size="16" /></span>
-            <span class="min-w-0 flex-1">
-              <span class="block text-sm font-medium">{{ t.title }}</span>
-              <span class="block text-xs text-mute">{{ t.about }}</span>
-            </span>
-            <ChevronRight :size="15" class="shrink-0 text-faint" />
-          </button>
-        </div>
-
-        <div v-else class="space-y-4" :class="inline ? '' : 'p-2'">
-          <p class="text-sm text-mute">{{ picked.about }}。它需要下面这几样，没有的可以现在接入。</p>
-          <div v-for="(n, i) in picked.needs" :key="n.key">
-            <label class="label flex items-center gap-2">
-              <span
-                class="flex h-4.5 w-4.5 items-center justify-center rounded-full text-[10.5px] tabular-nums"
-                :class="hub.instanceOf(chosen[n.key]) ? 'bg-ok text-ok-fg' : 'bg-sunken text-mute'"
-              >
-                <Check v-if="hub.instanceOf(chosen[n.key])" :size="11" :stroke-width="3" />
-                <template v-else>{{ i + 1 }}</template>
+        <Transition name="swap" mode="out-in">
+          <div v-if="!picked" key="grid" class="grid gap-2.5" :class="inline ? 'sm:grid-cols-2' : ''">
+            <button
+              v-for="(t, idx) in templates"
+              :key="t.id"
+              class="card card-link flex items-center gap-3 px-4 py-3 text-left"
+              :class="{ 'sm:col-span-2': inline && templates.length % 2 === 1 && idx === templates.length - 1 }"
+              @click="pick(t)"
+            >
+              <span class="glyph"><component :is="t.icon" :size="16" /></span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-sm font-medium">{{ t.title }}</span>
+                <span class="block text-xs text-mute">{{ t.about }}</span>
               </span>
-              {{ n.title }}
-            </label>
-            <div class="flex items-center gap-2">
-              <select v-if="fitting(n).length" v-model="chosen[n.key]" class="input min-w-0 flex-1">
-                <option v-for="inst in fitting(n)" :key="inst.id" :value="inst.id">
-                  {{ inst.name
-                  }}{{ hub.pluginOf(inst.plugin)?.name !== inst.name ? `（${hub.pluginOf(inst.plugin)?.name}）` : '' }}
-                </option>
-              </select>
-              <span v-else class="min-w-0 flex-1 text-sm text-mute">还没有接入</span>
-              <button class="btn shrink-0" @click="adding = adding === n.key ? '' : n.key">
-                <Plus :size="14" />{{ fitting(n).length ? '接入别的' : '现在接入' }}
-              </button>
-            </div>
-            <div v-if="adding === n.key" class="list mt-2">
-              <button
-                v-for="p in connectable(n)"
-                :key="p.id"
-                class="row link flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left"
-                @click="connect(n, p)"
-              >
-                <span class="min-w-0 flex-1">
-                  <span class="block text-sm font-medium">{{ p.name }}</span>
-                  <span class="block truncate text-xs text-mute">{{ p.description }}</span>
+              <ChevronRight :size="15" class="shrink-0 text-faint" />
+            </button>
+          </div>
+
+          <div v-else key="needs" class="space-y-4" :class="inline ? '' : 'p-2'">
+            <p class="text-sm text-mute">{{ picked.about }}。它需要下面这几样，没有的可以现在接入。</p>
+            <div v-for="(n, i) in picked.needs" :key="n.key">
+              <label class="label flex items-center gap-2">
+                <span
+                  class="flex h-4.5 w-4.5 items-center justify-center rounded-full text-[10.5px] tabular-nums"
+                  :class="hub.instanceOf(chosen[n.key]) ? 'bg-ok text-ok-fg' : 'bg-sunken text-mute'"
+                >
+                  <Check v-if="hub.instanceOf(chosen[n.key])" :size="11" :stroke-width="3" />
+                  <template v-else>{{ i + 1 }}</template>
                 </span>
-                <ChevronRight :size="15" class="shrink-0 text-faint" />
-              </button>
-              <p v-if="!connectable(n).length" class="px-3 py-2 text-xs text-mute">
-                没有能用的插件，可以到「接入」页点「添加」，从插件市场装一个。
-              </p>
+                {{ n.title }}
+              </label>
+              <div class="flex items-center gap-2">
+                <select v-if="fitting(n).length" v-model="chosen[n.key]" class="input min-w-0 flex-1">
+                  <option v-for="inst in fitting(n)" :key="inst.id" :value="inst.id">
+                    {{ inst.name
+                    }}{{
+                      hub.pluginOf(inst.plugin)?.name !== inst.name ? `（${hub.pluginOf(inst.plugin)?.name}）` : ''
+                    }}
+                  </option>
+                </select>
+                <span v-else class="min-w-0 flex-1 text-sm text-mute">还没有接入</span>
+                <button class="btn shrink-0" @click="adding = adding === n.key ? '' : n.key">
+                  <Plus :size="14" />{{ fitting(n).length ? '接入别的' : '现在接入' }}
+                </button>
+              </div>
+              <div v-if="adding === n.key" class="list mt-2">
+                <button
+                  v-for="p in connectable(n)"
+                  :key="p.id"
+                  class="row link flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left"
+                  @click="connect(n, p)"
+                >
+                  <span class="min-w-0 flex-1">
+                    <span class="block text-sm font-medium">{{ p.name }}</span>
+                    <span class="block truncate text-xs text-mute">{{ p.description }}</span>
+                  </span>
+                  <ChevronRight :size="15" class="shrink-0 text-faint" />
+                </button>
+                <p v-if="!connectable(n).length" class="px-3 py-2 text-xs text-mute">
+                  没有能用的插件，可以到「接入」页点「添加」，从插件市场装一个。
+                </p>
+              </div>
+            </div>
+            <div class="flex justify-end pt-1">
+              <button class="btn btn-primary" :disabled="!ready" @click="start">下一步：看看这条规则</button>
             </div>
           </div>
-          <div class="flex justify-end pt-1">
-            <button class="btn btn-primary" :disabled="!ready" @click="start">下一步：看看这条规则</button>
-          </div>
-        </div>
+        </Transition>
       </div>
     </section>
 

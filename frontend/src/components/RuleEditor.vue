@@ -552,9 +552,10 @@ async function remove() {
       拖动节点右侧的圆点连线，点一下圆点添加下一步 · 右键查看更多操作 · 滚轮平移，{{ mod === '⌘' ? '⌘' : 'Ctrl' }} +
       滚轮缩放
     </p>
-    <ContextMenu v-if="menu" v-bind="menu" @close="menu = null" />
-
     <Teleport to="body">
+      <Transition name="popover">
+        <ContextMenu v-if="menu" v-bind="menu" @close="menu = null" />
+      </Transition>
       <Transition name="modal">
         <RuleExport v-if="sharing" :rule="sharing" @close="sharing = null" />
       </Transition>
@@ -726,14 +727,16 @@ async function remove() {
       </Transition>
     </Teleport>
 
-    <aside
-      v-if="node"
-      :key="node.id"
-      class="pop absolute top-3 right-3 bottom-3 max-w-[calc(100%-1.5rem)] overflow-y-auto p-5"
-      :style="{ width: PANEL_W - 24 + 'px', animation: 'row-slide 0.24s var(--ease-glide)' }"
-    >
-      <component :is="panels[node.kind]" :node="node" @remove="removeNode(node.id)" />
-    </aside>
+    <Transition name="panel" mode="out-in">
+      <aside
+        v-if="node"
+        :key="node.id"
+        class="pop absolute top-3 right-3 bottom-3 max-w-[calc(100%-1.5rem)] overflow-y-auto p-5"
+        :style="{ width: PANEL_W - 24 + 'px' }"
+      >
+        <component :is="panels[node.kind]" :node="node" @remove="removeNode(node.id)" />
+      </aside>
+    </Transition>
   </Drawer>
 </template>
 

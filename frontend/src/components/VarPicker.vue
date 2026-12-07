@@ -48,30 +48,31 @@ function pick(expr: string) {
     >
       <component :is="icon || Braces" :size="11" />{{ text }}
     </button>
-    <div
-      v-if="open"
-      ref="popEl"
-      class="pop absolute right-0 z-10 mt-1 max-h-72 w-72 overflow-y-auto p-1.5"
-      style="animation: item-in 0.16s var(--ease-glide)"
-      @mousedown.prevent
-    >
-      <template v-for="g in groups" :key="g.title">
-        <template v-if="g.items.length">
-          <div class="px-2 pt-1.5 pb-1 text-[11px] font-medium text-mute">{{ g.title }}</div>
-          <button
-            v-for="v in g.items"
-            :key="v.expr"
-            type="button"
-            class="flex w-full cursor-pointer items-baseline gap-2 rounded-md px-2 py-1 text-left hover:bg-sunken"
-            :title="v.expr"
-            @click="pick(v.expr)"
-          >
-            <span class="shrink-0 text-xs" :class="{ 'font-mono': !v.label }">{{ v.label || v.expr }}</span>
-            <span class="truncate text-[11px] text-mute">{{ v.sample }}</span>
-          </button>
+    <Transition name="popover">
+      <div
+        v-if="open"
+        ref="popEl"
+        class="pop absolute right-0 z-10 mt-1 max-h-72 w-72 overflow-y-auto p-1.5"
+        @mousedown.prevent
+      >
+        <template v-for="g in groups" :key="g.title">
+          <template v-if="g.items.length">
+            <div class="px-2 pt-1.5 pb-1 text-[11px] font-medium text-mute">{{ g.title }}</div>
+            <button
+              v-for="v in g.items"
+              :key="v.expr"
+              type="button"
+              class="flex w-full cursor-pointer items-baseline gap-2 rounded-md px-2 py-1 text-left hover:bg-sunken"
+              :title="v.expr"
+              @click="pick(v.expr)"
+            >
+              <span class="shrink-0 text-xs" :class="{ 'font-mono': !v.label }">{{ v.label || v.expr }}</span>
+              <span class="truncate text-[11px] text-mute">{{ v.sample }}</span>
+            </button>
+          </template>
         </template>
-      </template>
-      <p v-if="!groups.some((g) => g.items.length)" class="px-2 py-2 text-xs text-mute">{{ empty }}</p>
-    </div>
+        <p v-if="!groups.some((g) => g.items.length)" class="px-2 py-2 text-xs text-mute">{{ empty }}</p>
+      </div>
+    </Transition>
   </span>
 </template>
