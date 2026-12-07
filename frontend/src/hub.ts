@@ -26,6 +26,8 @@ let toastRemaining = 0
 let toastStartedAt = 0
 let stream: EventSource | null = null
 let hadStreamOpen = false
+let pendingUpdateNotice = false
+let updateCheckEpoch = 0
 const eventListeners = new Set<(ev: HubEvent) => void>()
 const runListeners = new Set<(run: Run) => void>()
 const logListeners = new Set<(entry: LogEntry) => void>()
@@ -62,7 +64,7 @@ export const useHub = defineStore('hub', {
     publicURL: '',
     marketURL: '',
     update: { version: '', state: 'off' } as Update,
-    checkingUpdate: false,
+    checkPending: false,
     switchingChannel: false,
     applyingUpdate: false,
     connected: false,
@@ -72,6 +74,7 @@ export const useHub = defineStore('hub', {
     loadError: '',
     desktop: false,
     resyncSeq: 0,
+    updateCheckSeq: 0,
     toast: null as null | { text: string; bad: boolean },
     signals: {} as Record<string, unknown>,
     lastLog: null as LogEntry | null,
@@ -92,6 +95,8 @@ export const useHub = defineStore('hub', {
     rulesUsing: (s) => (id: string) => s.rules.filter((r) => named(r).has(id)),
     rulesHearingAll: (s) => s.rules.filter(hearsAll),
     pendingApprovals: (s) => s.approvals.filter((a) => a.status === 'pending'),
+    checkingUpdate: (s) =>
+      !!s.update.checking || (s.checkPending && s.update.state !== 'downloading' && s.update.state !== 'restarting'),
   },
   actions: {
     async init() {
@@ -181,6 +186,7 @@ export const useHub = defineStore('hub', {
         const reconnected = hadStreamOpen && !this.connected
         hadStreamOpen = true
         this.connected = true
+        pendingUpdateNotice = false
         if (reconnected) {
           if (this.update.version) {
             const was = this.update.version
@@ -196,6 +202,7 @@ export const useHub = defineStore('hub', {
       }
       es.onerror = () => {
         this.connected = false
+        pendingUpdateNotice = false
       }
       es.addEventListener('event', (m) => {
         const ev = parseJSON<HubEvent>((m as MessageEvent).data)
@@ -225,7 +232,25 @@ export const useHub = defineStore('hub', {
       es.addEventListener('rules', () => void this.reloadRules())
       es.addEventListener('update', (m) => {
         const u = parseJSON<Update>((m as MessageEvent).data)
-        if (u) this.update = u
+        if (!u) return
+        const startedDownloading = this.update.state !== 'downloading' && u.state === 'downloading'
+        this.update = u
+        if (startedDownloading && (pendingUpdateNotice || this.checkPending)) {
+          this.notify(`发现新版本 ${u.latest}，正在后台下载…`)
+        }
+      })
+      es.addEventListener('update_check', (m) => {
+        const notice = parseJSON<{ phase?: string; status?: Update }>((m as MessageEvent).data)
+        if (!notice) return
+        if (notice.status) this.update = notice.status
+        if (notice.phase === 'start') {
+          pendingUpdateNotice = true
+          this.notify('正在检查更新…')
+        } else if (notice.phase === 'done') {
+          pendingUpdateNotice = false
+          this.updateCheckSeq++
+          if (notice.status) this.notifyUpdateResult(notice.status)
+        }
       })
       es.addEventListener('log', (m) => {
         const log = parseJSON<LogEntry>((m as MessageEvent).data)
@@ -243,6 +268,15 @@ export const useHub = defineStore('hub', {
           if (sig !== null) this.signals[kind] = sig
         })
       }
+    },
+    notifyUpdateResult(u: Update) {
+      if (u.state === 'current') this.notify(`当前已是最新版本 ${u.version}`)
+      else if (u.state === 'ready') this.notify(`新版本 ${u.latest} 已就绪，可点击更新`)
+      else if (u.state === 'manual') this.notify(`发现新版本 ${u.latest}，请手动下载安装`)
+      else if (u.state === 'downloading') this.notify(`正在下载新版本 ${u.latest}`)
+      else if (u.state === 'restarting') this.notify('正在重新启动…')
+      else if (u.state === 'failed') this.notify(u.reason || '检查更新失败', true)
+      else if (u.state === 'off') this.notify('当前版本未启用自动更新')
     },
     notify(text: string, bad = false) {
       clearTimeout(toastTimer)
@@ -285,26 +319,32 @@ export const useHub = defineStore('hub', {
     },
     async checkUpdate() {
       if (this.checkingUpdate) return
+      const epoch = ++updateCheckEpoch
       const startChannel = this.update.channel
-      this.checkingUpdate = true
+      this.checkPending = true
       try {
         const u = await this.run(() => post<Update>('/update/check'))
-        if (!u) return
+        if (!u || epoch !== updateCheckEpoch) return
         if (startChannel && u.channel && u.channel !== startChannel) return
         this.update = u
-        if (u.state === 'current') this.notify(`当前已是最新版本 ${u.version}`)
-        else if (u.state === 'failed') this.notify(u.reason || '检查更新失败', true)
+        this.notifyUpdateResult(u)
       } finally {
-        this.checkingUpdate = false
+        this.checkPending = false
       }
     },
     async selectUpdateChannel(channel: UpdateChannel) {
       if (this.switchingChannel || this.update.channel_locked || this.update.channel === channel) return
       this.switchingChannel = true
+      updateCheckEpoch++
+      const seq = this.updateCheckSeq
       try {
         const label = channel === 'stable' ? '稳定版' : '最新版'
-        const u = await this.run(() => put<Update>('/update/channel', { channel }), `已切换到${label}，正在检查更新`)
-        if (u && (!this.connected || this.update.channel !== u.channel)) this.update = u
+        const u = await this.run(() => put<Update>('/update/channel', { channel }))
+        if (!u) return
+        if (!this.connected || this.update.channel !== u.channel) this.update = u
+        if (this.updateCheckSeq === seq) {
+          this.notify(u.state === 'off' ? `已切换到${label}` : `已切换到${label}，正在检查更新`)
+        }
       } finally {
         this.switchingChannel = false
       }

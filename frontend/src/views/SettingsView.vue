@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { Archive, ArrowUpCircle, ExternalLink, FolderOpen, RefreshCw } from 'lucide-vue-next'
-import { UPDATE_CHANNELS, useHub } from '../hub'
+import { UPDATE_CHANNELS, clock, useHub } from '../hub'
 import { get, post, put } from '../api'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
@@ -259,9 +259,14 @@ onMounted(() => {
                   有新版本 {{ hub.update.latest }}
                 </span>
                 <span v-else-if="hub.update.state === 'failed'" class="chip !font-sans text-bad">检查失败</span>
+                <span v-else-if="hub.checkingUpdate" class="chip !font-sans">正在检查…</span>
               </div>
-              <p class="mt-0.5 text-xs" :class="hub.update.state === 'failed' ? 'text-bad' : 'text-mute'">
-                <template v-if="hub.update.state === 'ready'">
+              <p
+                class="mt-0.5 text-xs"
+                :class="!hub.checkingUpdate && hub.update.state === 'failed' ? 'text-bad' : 'text-mute'"
+              >
+                <template v-if="hub.checkingUpdate && hub.update.state !== 'ready'"> 正在检查更新，请稍候… </template>
+                <template v-else-if="hub.update.state === 'ready'">
                   新版本已下载完成，安装时 Cat 会重新启动，正在执行的规则会中断。
                 </template>
                 <template v-else-if="hub.update.state === 'downloading'">
@@ -275,6 +280,9 @@ onMounted(() => {
                   {{ hub.update.reason || '检查更新失败，请稍后重试。' }}
                 </template>
                 <template v-else-if="hub.update.state === 'off'">当前构建已关闭自动更新。</template>
+                <template v-else-if="hub.update.checked_at">
+                  已是最新版本 · 上次检查 {{ clock(hub.update.checked_at) }}
+                </template>
                 <template v-else>Cat 会定期在后台检查更新，也可随时手动检查。</template>
               </p>
             </div>

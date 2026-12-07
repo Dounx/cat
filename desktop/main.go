@@ -43,6 +43,9 @@ func main() {
 	var window *application.WebviewWindow
 	show := func() {
 		if window != nil {
+			if window.IsMinimised() {
+				window.UnMinimise()
+			}
 			window.Show()
 			window.Focus()
 		}

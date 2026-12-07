@@ -160,6 +160,7 @@ export type UpdateChannel = 'latest' | 'stable'
 export interface Update {
   version: string
   state: 'off' | 'current' | 'downloading' | 'ready' | 'manual' | 'failed' | 'restarting'
+  checking?: boolean
   channel?: UpdateChannel
   channel_locked?: boolean
   latest?: string

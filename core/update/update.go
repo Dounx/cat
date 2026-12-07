@@ -77,6 +77,7 @@ const (
 type Status struct {
 	Version       string `json:"version"`
 	State         string `json:"state"`
+	Checking      bool   `json:"checking,omitempty"`
 	Channel       string `json:"channel,omitempty"`
 	ChannelLocked bool   `json:"channel_locked,omitempty"`
 	Latest        string `json:"latest,omitempty"`
@@ -85,6 +86,13 @@ type Status struct {
 	Done          int64  `json:"done,omitempty"`
 	Total         int64  `json:"total,omitempty"`
 	CheckedAt     string `json:"checked_at,omitempty"`
+}
+
+type checkWait struct {
+	done      chan struct{}
+	gen       uint64
+	status    Status
+	completed bool
 }
 
 type Updater struct {
@@ -105,6 +113,7 @@ type Updater struct {
 	status      Status
 	staged      string
 	checkCancel context.CancelFunc
+	inFlight    *checkWait
 }
 
 func New(url, version, kind, dir string) *Updater {
@@ -179,6 +188,7 @@ func (u *Updater) SetChannel(channel string) error {
 	if u.status.State != Off && u.status.State != Restarting {
 		u.staged = ""
 		u.status.State = Current
+		u.status.Checking = false
 		u.status.Latest = ""
 		u.status.Notes = ""
 		u.status.Reason = ""
@@ -198,9 +208,7 @@ func (u *Updater) SetChannel(channel string) error {
 	return nil
 }
 
-func (u *Updater) manifestTarget() (gen uint64, url, channel string) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
+func (u *Updater) manifestTargetLocked() (gen uint64, url, channel string) {
 	if u.customURL != "" {
 		return u.gen, u.customURL, ""
 	}
@@ -254,6 +262,7 @@ func (u *Updater) finishStagedIfGen(gen uint64, staged string) (Status, bool) {
 	}
 	u.staged = staged
 	u.status.State = Ready
+	u.status.Checking = false
 	u.status.Done = 0
 	u.status.Total = 0
 	s := u.status
@@ -294,38 +303,114 @@ func (u *Updater) Run(ctx context.Context) {
 }
 
 func (u *Updater) Check(ctx context.Context) Status {
+	s, _ := u.CheckCompleted(ctx)
+	return s
+}
+
+func (u *Updater) CheckCompleted(ctx context.Context) (Status, bool) {
+	for {
+		u.mu.Lock()
+		if u.status.State == Off || u.status.State == Restarting || u.status.State == Downloading {
+			s := u.status
+			u.mu.Unlock()
+			return s, true
+		}
+		if w := u.inFlight; w != nil && w.gen == u.gen {
+			u.mu.Unlock()
+			select {
+			case <-w.done:
+				if w.completed {
+					return w.status, true
+				}
+				if !u.genMatches(w.gen) {
+					return u.Status(), false
+				}
+				continue
+			case <-ctx.Done():
+				return u.Status(), false
+			}
+		}
+		u.mu.Unlock()
+		break
+	}
+
 	u.busy.Lock()
 	defer u.busy.Unlock()
-	was := u.Status()
-	if was.State == Off || was.State == Restarting {
-		return was
-	}
-	gen, targetURL, targetCh := u.manifestTarget()
-	checkCtx, cancel := context.WithCancel(ctx)
+
 	u.mu.Lock()
+	was := u.status
+	if was.State == Off || was.State == Restarting || was.State == Downloading {
+		u.mu.Unlock()
+		return was, true
+	}
+	gen, targetURL, targetCh := u.manifestTargetLocked()
+	wait := &checkWait{done: make(chan struct{}), gen: gen}
+	u.inFlight = wait
+	checkCtx, cancel := context.WithCancel(ctx)
 	u.checkCancel = cancel
+	u.status.Checking = true
+	startSnap := u.status
+	changed := u.Changed
 	u.mu.Unlock()
+
+	if changed != nil {
+		changed(startSnap)
+	}
+
+	var result Status
+	var completed bool
 	defer func() {
 		cancel()
 		u.mu.Lock()
 		u.checkCancel = nil
+		if u.inFlight == wait {
+			u.inFlight = nil
+		}
+		var notify func(Status)
+		var snap Status
+		if u.gen == gen {
+			if u.status.Checking {
+				u.status.Checking = false
+				snap = u.status
+				notify = u.Changed
+			}
+			if !completed && u.status.State == Downloading {
+				u.status = was
+				u.status.Checking = false
+				snap = u.status
+				notify = u.Changed
+			}
+		}
+		if !completed {
+			result = u.status
+		}
+		wait.status = result
+		wait.completed = completed
 		u.mu.Unlock()
+		close(wait.done)
+		if notify != nil {
+			notify(snap)
+		}
 	}()
 
 	m, err := u.fetch(checkCtx, targetURL)
-	if !u.genMatches(gen) {
-		return u.Status()
+	if !u.genMatches(gen) || ctx.Err() != nil {
+		return u.Status(), false
 	}
 	if err != nil {
 		if was.State == Ready {
-			return was
+			result, completed = u.setIfGen(gen, func(s *Status) { s.Checking = false })
+			return result, completed
 		}
-		s, _ := u.setIfGen(gen, func(s *Status) { s.State, s.Reason = Failed, err.Error() })
-		return s
+		result, completed = u.setIfGen(gen, func(s *Status) {
+			s.Checking = false
+			s.State, s.Reason = Failed, err.Error()
+		})
+		return result, completed
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	if !Newer(m.Version, was.Version) {
-		s, ok := u.setIfGen(gen, func(s *Status) {
+		result, completed = u.setIfGen(gen, func(s *Status) {
 			u.staged = ""
 			*s = Status{
 				Version:       s.Version,
@@ -335,10 +420,10 @@ func (u *Updater) Check(ctx context.Context) Status {
 				CheckedAt:     now,
 			}
 		})
-		if ok {
+		if completed {
 			_ = os.RemoveAll(filepath.Join(u.dir, "app"))
 		}
-		return s
+		return result, completed
 	}
 	found := Status{
 		Version:       was.Version,
@@ -349,39 +434,46 @@ func (u *Updater) Check(ctx context.Context) Status {
 		CheckedAt:     now,
 	}
 	if was.State == Ready && was.Latest == m.Version {
-		return was
+		result, completed = u.setIfGen(gen, func(s *Status) {
+			s.Checking = false
+			s.CheckedAt = now
+		})
+		return result, completed
 	}
 	art, ok := m.Packages[u.kind][runtime.GOOS+"/"+runtime.GOARCH]
 	if !ok {
 		found.State, found.Reason = Manual, "这一版没有给这个系统的安装包"
-		s, _ := u.setIfGen(gen, func(s *Status) { *s = found })
-		return s
+		result, completed = u.setIfGen(gen, func(s *Status) { *s = found })
+		return result, completed
 	}
 	if !writable(u.root) {
 		found.State, found.Reason = Manual, "Cat 装在 "+u.root+"，这里改不了它的文件"
-		s, _ := u.setIfGen(gen, func(s *Status) { *s = found })
-		return s
+		result, completed = u.setIfGen(gen, func(s *Status) { *s = found })
+		return result, completed
 	}
 	found.State = Downloading
 	if s, ok := u.setIfGen(gen, func(s *Status) { *s = found }); !ok {
-		return s
+		return s, false
 	}
 	staged, err := u.download(checkCtx, gen, m.Version, art)
-	if !u.genMatches(gen) {
+	if !u.genMatches(gen) || ctx.Err() != nil {
 		if staged != "" {
 			_ = os.RemoveAll(filepath.Join(u.dir, "app"))
 		}
-		return u.Status()
+		return u.Status(), false
 	}
 	if err != nil {
-		s, _ := u.setIfGen(gen, func(s *Status) { s.State, s.Reason, s.Done, s.Total = Failed, err.Error(), 0, 0 })
-		return s
+		result, completed = u.setIfGen(gen, func(s *Status) {
+			s.Checking = false
+			s.State, s.Reason, s.Done, s.Total = Failed, err.Error(), 0, 0
+		})
+		return result, completed
 	}
-	s, ok := u.finishStagedIfGen(gen, staged)
-	if !ok {
+	result, completed = u.finishStagedIfGen(gen, staged)
+	if !completed {
 		_ = os.RemoveAll(filepath.Join(u.dir, "app"))
 	}
-	return s
+	return result, completed
 }
 
 func (u *Updater) fetch(ctx context.Context, manifestURL string) (*Manifest, error) {

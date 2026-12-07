@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dounx/cat/core/update"
 )
@@ -298,5 +300,76 @@ func TestAutostartEndpoints(t *testing.T) {
 	headless.Server.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/autostart", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("headless GET /api/autostart status = %d, want 404", rec.Code)
+	}
+}
+
+func TestCheckUpdatePublishesStartAndDoneNotices(t *testing.T) {
+	prevVersion := Version
+	prevLogger := slog.Default()
+	Version = "0.2.0"
+	t.Cleanup(func() {
+		Version = prevVersion
+		slog.SetDefault(prevLogger)
+	})
+
+	manifestSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(update.Manifest{Version: "0.2.0"})
+	}))
+	t.Cleanup(manifestSrv.Close)
+
+	a, err := New(Options{
+		Addr:      "127.0.0.1:0",
+		DataDir:   t.TempDir(),
+		MarketURL: "off",
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = a.listener.Close()
+		_ = a.Store.Close()
+	})
+	a.Updater.ChannelURLs = map[string]string{
+		update.ChannelLatest: manifestSrv.URL + "/latest",
+		update.ChannelStable: manifestSrv.URL + "/stable",
+	}
+
+	ch, unsub := a.Engine.Subscribe()
+	defer unsub()
+
+	s := a.CheckUpdate(context.Background())
+	if s.State != update.Current || s.Checking || s.CheckedAt == "" {
+		t.Fatalf("CheckUpdate status = %+v", s)
+	}
+
+	var phases []string
+	deadline := time.After(time.Second)
+	for len(phases) < 2 {
+		select {
+		case m := <-ch:
+			if m.Kind != "update_check" {
+				continue
+			}
+			b, err := json.Marshal(m.Data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var n updateCheckNotice
+			if err := json.Unmarshal(b, &n); err != nil {
+				t.Fatal(err)
+			}
+			phases = append(phases, n.Phase)
+			if n.Phase == "start" && !n.Status.Checking {
+				t.Fatalf("start notice expected checking=true: %+v", n)
+			}
+			if n.Phase == "done" && (n.Status.State != update.Current || n.Status.Checking) {
+				t.Fatalf("done notice unexpected status: %+v", n)
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for update_check notices, got %v", phases)
+		}
+	}
+	if phases[0] != "start" || phases[1] != "done" {
+		t.Fatalf("phases = %v, want [start done]", phases)
 	}
 }

@@ -12,7 +12,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dounx/cat/core/pluginhost"
 )
@@ -140,7 +142,12 @@ func TestDownloadAndInstall(t *testing.T) {
 		"notes.txt":                  "not the app's",
 	}, release("0.2.0", archive), archive)
 	var seen []string
+	var sawChecking bool
 	u.Changed = func(s Status) {
+		if s.Checking {
+			sawChecking = true
+			return
+		}
 		if len(seen) == 0 || seen[len(seen)-1] != s.State {
 			seen = append(seen, s.State)
 		}
@@ -188,6 +195,9 @@ func TestDownloadAndInstall(t *testing.T) {
 		}
 		return nil
 	})
+	if !sawChecking {
+		t.Errorf("expected Checking=true notification before download")
+	}
 	if got, want := seen, []string{Downloading, Ready, Restarting}; len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
 		t.Errorf("states told: %v, want %v", got, want)
 	}
@@ -420,7 +430,69 @@ func TestChannelABASwitchDoesNotReportCanceledAsFailed(t *testing.T) {
 	if s := <-done; s.State == Failed {
 		t.Fatalf("cancelled check after ABA switch polluted state: %+v", s)
 	}
-	if s := u.Status(); s.State != Current || s.Channel != ChannelLatest {
+	if s := u.Status(); s.State != Current || s.Channel != ChannelLatest || s.Checking {
 		t.Fatalf("final status after ABA switch: %+v", s)
+	}
+}
+
+func TestCheckSetsCheckingAndDeduplicatesConcurrentCalls(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			close(started)
+		}
+		<-release
+		_ = json.NewEncoder(w).Encode(Manifest{Version: "0.2.0"})
+	}))
+	t.Cleanup(srv.Close)
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "catd"), []byte("cur"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	u := New(srv.URL+"/update.json", "0.2.0", Catd, t.TempDir())
+	u.Exe, u.root, u.rel = filepath.Join(root, "catd"), root, "catd"
+
+	type res struct {
+		status    Status
+		completed bool
+	}
+	r1 := make(chan res, 1)
+	r2 := make(chan res, 1)
+	go func() {
+		s, ok := u.CheckCompleted(context.Background())
+		r1 <- res{s, ok}
+	}()
+	<-started
+
+	if !u.Status().Checking {
+		t.Fatalf("expected Checking=true during in-flight check")
+	}
+
+	go func() {
+		s, ok := u.CheckCompleted(context.Background())
+		r2 <- res{s, ok}
+	}()
+	time.Sleep(25 * time.Millisecond)
+	close(release)
+
+	got1 := <-r1
+	got2 := <-r2
+	if hits.Load() != 1 {
+		t.Fatalf("manifest fetches = %d, want 1", hits.Load())
+	}
+	if !got1.completed || !got2.completed {
+		t.Fatalf("expected both callers to complete: %+v %+v", got1, got2)
+	}
+	if got1.status.State != Current || got2.status.State != Current || got1.status.Checking || got2.status.Checking {
+		t.Fatalf("unexpected statuses: %+v %+v", got1.status, got2.status)
+	}
+	if got1.status.CheckedAt == "" || got2.status.CheckedAt == "" {
+		t.Fatalf("expected checked_at to be populated: %+v %+v", got1.status, got2.status)
+	}
+	if u.Status().Checking {
+		t.Fatalf("Checking stayed true after completion")
 	}
 }

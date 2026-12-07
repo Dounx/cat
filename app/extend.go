@@ -134,9 +134,11 @@ func (a *App) extend() error {
 	}
 	var told string
 	a.Updater.Changed = func(s update.Status) {
-		if state := s.State + "|" + s.Channel + "|" + s.Latest; state != told {
-			told = state
-			slog.Info("update", "state", s.State, "channel", s.Channel, "running", s.Version, "latest", s.Latest, "reason", s.Reason)
+		if !s.Checking {
+			if state := s.State + "|" + s.Channel + "|" + s.Latest; state != told {
+				told = state
+				slog.Info("update", "state", s.State, "channel", s.Channel, "running", s.Version, "latest", s.Latest, "reason", s.Reason)
+			}
 		}
 		a.Engine.Publish("update", s)
 	}
@@ -283,6 +285,34 @@ func (a *App) SetUpdateChannel(channel string) (update.Status, error) {
 	return a.Updater.Status(), nil
 }
 
+type updateCheckNotice struct {
+	Phase  string        `json:"phase"`
+	Status update.Status `json:"status"`
+}
+
+func (a *App) CheckUpdate(ctx context.Context) update.Status {
+	return a.checkUpdate(ctx, true, true)
+}
+
+func (a *App) checkUpdate(ctx context.Context, announceStart, announceDone bool) update.Status {
+	cur := a.Updater.Status()
+	if cur.State == update.Off || cur.State == update.Restarting || cur.State == update.Downloading {
+		if announceDone {
+			a.Engine.Publish("update_check", updateCheckNotice{Phase: "done", Status: cur})
+		}
+		return cur
+	}
+	if announceStart {
+		cur.Checking = true
+		a.Engine.Publish("update_check", updateCheckNotice{Phase: "start", Status: cur})
+	}
+	s, completed := a.Updater.CheckCompleted(ctx)
+	if announceDone && completed {
+		a.Engine.Publish("update_check", updateCheckNotice{Phase: "done", Status: s})
+	}
+	return s
+}
+
 func (a *App) updateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/update", func(w http.ResponseWriter, r *http.Request) {
 		api.WriteJSON(w, 200, a.Updater.Status())
@@ -300,12 +330,12 @@ func (a *App) updateRoutes(mux *http.ServeMux) {
 			return
 		}
 		if s.State != update.Off {
-			go a.Updater.Check(context.Background())
+			go a.checkUpdate(context.Background(), false, true)
 		}
 		api.WriteJSON(w, 200, s)
 	})
 	mux.HandleFunc("POST /api/update/check", func(w http.ResponseWriter, r *http.Request) {
-		api.WriteJSON(w, 200, a.Updater.Check(context.Background()))
+		api.WriteJSON(w, 200, a.checkUpdate(context.Background(), false, false))
 	})
 	mux.HandleFunc("POST /api/update/apply", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.Updater.Apply(); err != nil {

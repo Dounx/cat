@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Activity, ArrowUpCircle, Check, ChevronDown, Plug, RefreshCw, Settings, Workflow, X } from 'lucide-vue-next'
-import { UPDATE_CHANNELS, useHub } from './hub'
+import { UPDATE_CHANNELS, clock, useHub } from './hub'
 import { post } from './api'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 
@@ -130,6 +130,7 @@ onMounted(() => {
                   </div>
                 </div>
                 <button
+                  type="button"
                   class="btn !px-2 !py-1 !text-xs"
                   :disabled="
                     hub.checkingUpdate || hub.update.state === 'downloading' || hub.update.state === 'restarting'
@@ -168,16 +169,22 @@ onMounted(() => {
               </div>
               <div
                 v-if="
+                  hub.checkingUpdate ||
                   hub.update.state === 'ready' ||
                   hub.update.state === 'downloading' ||
                   hub.update.state === 'restarting' ||
                   hub.update.state === 'failed' ||
-                  hub.update.state === 'manual'
+                  hub.update.state === 'manual' ||
+                  (hub.update.state === 'current' && hub.update.checked_at)
                 "
                 class="mt-2.5 border-t border-line pt-2.5"
               >
+                <p v-if="hub.checkingUpdate && hub.update.state !== 'ready'" class="text-[11px] text-mute">
+                  正在检查更新…
+                </p>
                 <button
-                  v-if="hub.update.state === 'ready'"
+                  v-else-if="hub.update.state === 'ready'"
+                  type="button"
                   class="btn btn-primary w-full !py-1.5 !text-xs"
                   :disabled="hub.applyingUpdate"
                   @click="applyUpdate"
@@ -198,6 +205,12 @@ onMounted(() => {
                 </a>
                 <p v-else-if="hub.update.state === 'failed'" class="text-[11px] text-bad">
                   {{ hub.update.reason || '检查更新失败' }}
+                </p>
+                <p v-else-if="hub.update.state === 'current' && hub.update.checked_at" class="text-[11px] text-mute">
+                  已是最新版本 · 上次检查 {{ clock(hub.update.checked_at) }}
+                </p>
+                <p v-if="hub.checkingUpdate && hub.update.state === 'ready'" class="mt-1.5 text-[11px] text-mute">
+                  正在检查更新…
                 </p>
               </div>
             </div>
