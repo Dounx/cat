@@ -149,6 +149,11 @@ const approvalStatusText: Record<ApprovalRequest['status'], string> = {
   rejected: '已拒绝',
   expired: '已超时',
 }
+function onApprovalKeydown(e: KeyboardEvent, req: ApprovalRequest) {
+  if (e.isComposing || e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return
+  e.preventDefault()
+  void decide(req, 'approve')
+}
 async function decide(req: ApprovalRequest, decision: 'approve' | 'reject') {
   if (deciding.value[req.id]) return
   deciding.value = { ...deciding.value, [req.id]: true }
@@ -364,7 +369,7 @@ async function replay() {
                 class="input min-w-48 flex-1 text-xs"
                 placeholder="可选：填写审批备注…"
                 :disabled="deciding[req.id]"
-                @keydown.enter="decide(req, 'approve')"
+                @keydown="onApprovalKeydown($event, req)"
               />
               <button class="btn btn-danger" :disabled="deciding[req.id]" @click="decide(req, 'reject')">
                 <X :size="14" />拒绝
@@ -587,6 +592,7 @@ async function replay() {
                     class="input min-w-36 flex-1 bg-surface text-xs"
                     placeholder="可选：填写审批备注…"
                     :disabled="deciding[approvalOfStep(s)!.id]"
+                    @keydown="onApprovalKeydown($event, approvalOfStep(s)!)"
                   />
                   <button
                     class="btn btn-danger !px-2.5 !py-1 !text-xs"
