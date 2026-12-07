@@ -30,6 +30,7 @@ watch(flatChoices, (list) => {
 })
 
 function onSearchKey(e: KeyboardEvent) {
+  if (e.isComposing || e.keyCode === 229) return
   const n = flatChoices.value.length
   if (!n) return
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

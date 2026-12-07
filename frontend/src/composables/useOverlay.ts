@@ -10,19 +10,47 @@ interface OverlayEntry {
 }
 
 const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])'
 
 const stack: OverlayEntry[] = []
 let listening = false
 
+function isHiddenInDetails(el: HTMLElement): boolean {
+  let details = el.closest('details:not([open])')
+  while (details) {
+    const isDirectSummary =
+      el.tagName === 'SUMMARY' && el.parentElement === details && details.querySelector(':scope > summary') === el
+    if (!isDirectSummary) return true
+    details = details.parentElement?.closest('details:not([open])') ?? null
+  }
+  return false
+}
+
 function visibleFocusables(root: HTMLElement): HTMLElement[] {
-  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-    (el) => el.offsetParent !== null || el === document.activeElement,
-  )
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => {
+    if (isHiddenInDetails(el)) return false
+    if (el.offsetParent === null && el !== document.activeElement) return false
+    const style = getComputedStyle(el)
+    return style.visibility !== 'hidden' && style.display !== 'none'
+  })
+}
+
+function isInteractiveOverlay(entry: OverlayEntry): boolean {
+  const el = entry.el.value
+  if (!el || !el.isConnected) return false
+  return getComputedStyle(el).pointerEvents !== 'none'
+}
+
+function topOverlay(): OverlayEntry | undefined {
+  for (let i = stack.length - 1; i >= 0; i--) {
+    if (isInteractiveOverlay(stack[i])) return stack[i]
+  }
+  return undefined
 }
 
 function onGlobalKeydown(e: KeyboardEvent) {
-  const top = stack[stack.length - 1]
+  if (e.isComposing || e.keyCode === 229) return
+  const top = topOverlay()
   if (!top) return
   if (e.key === 'Escape') {
     e.preventDefault()
@@ -105,7 +133,8 @@ export function useOverlay(el: Ref<HTMLElement | null | undefined>, onEscape: ()
     if (removed.restoreFocus && removed.prevFocus?.isConnected) {
       const target = removed.prevFocus
       void nextTick(() => {
-        if (!stack.length || stack[stack.length - 1].el.value?.contains(target)) {
+        const current = topOverlay()
+        if (!current || current.el.value?.contains(target)) {
           target.focus?.({ preventScroll: true })
         }
       })
