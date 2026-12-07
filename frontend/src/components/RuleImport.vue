@@ -83,7 +83,7 @@ function start() {
           <div class="flex justify-end gap-2">
             <label class="btn cursor-pointer">
               <FileUp :size="14" />选文件
-              <input type="file" accept=".json,application/json" class="hidden" @change="pick" />
+              <input type="file" accept=".json,application/json" class="sr-only" @change="pick" />
             </label>
             <button class="btn btn-primary" :disabled="!text.trim()" @click="read">下一步</button>
           </div>

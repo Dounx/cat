@@ -197,6 +197,10 @@ body {
   .btn:active {
     transform: scale(0.96);
   }
+  label.btn:has(input:focus-visible) {
+    outline: 2px solid color-mix(in srgb, var(--color-accent) 60%, transparent);
+    outline-offset: 2px;
+  }
   .btn-primary {
     @apply border-transparent bg-accent text-accent-fg;
   }
@@ -263,6 +267,10 @@ body {
   .list > .row.link:hover,
   .list tr:hover {
     background: color-mix(in srgb, var(--color-sunken) 70%, transparent);
+  }
+  .list > .row:focus-visible,
+  .list tr:focus-visible {
+    outline-offset: -2px;
   }
   .row .reveal {
     opacity: 0.55;

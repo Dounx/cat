@@ -242,7 +242,7 @@ async function runImport() {
             <label class="label !mb-0">备份内容</label>
             <label class="btn cursor-pointer !py-1 text-xs">
               <FileUp :size="13" />选择备份文件
-              <input type="file" accept=".json,.cat-backup.json,application/json" class="hidden" @change="pickFile" />
+              <input type="file" accept=".json,.cat-backup.json,application/json" class="sr-only" @change="pickFile" />
             </label>
           </div>
           <textarea
