@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { History, List } from 'lucide-vue-next'
 import { get } from '../api'
 import type { Schema } from '../types'
@@ -20,6 +20,16 @@ const props = defineProps<{
   optionsFrom?: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: Record<string, any>] }>()
+const formId = useId()
+const jsonDrafts = ref<Record<string, string>>({})
+const jsonErrors = ref<Record<string, string>>({})
+watch(
+  () => props.schema,
+  () => {
+    jsonDrafts.value = {}
+    jsonErrors.value = {}
+  },
+)
 
 const fields = computed(() => {
   const entries = Object.entries(props.schema?.properties || {})
@@ -92,8 +102,9 @@ watch(
     if (!from) return
     let current = true
     stale(() => (current = false))
+    const sep = from.includes('?') ? '&' : '?'
     for (const key of asking.value) {
-      get<{ value: string; title?: string; note?: string }[]>(`${from}&field=${encodeURIComponent(key)}`)
+      get<{ value: string; title?: string; note?: string }[]>(`${from}${sep}field=${encodeURIComponent(key)}`)
         .then((list) => [
           { title: '可以选的', items: list.map((o) => ({ expr: o.value, label: o.title || o.value, sample: o.note })) },
         ])
@@ -130,12 +141,41 @@ function pick(key: string, s: Schema, value: string) {
   else set(key, next)
 }
 
+function showJSON(key: string, s: Schema): string {
+  if (key in jsonDrafts.value) return jsonDrafts.value[key]
+  return show(key, s)
+}
 function setJSON(key: string, raw: string) {
-  if (raw.trim() === '') return set(key, undefined)
+  jsonDrafts.value = { ...jsonDrafts.value, [key]: raw }
+  const trimmed = raw.trim()
+  if (trimmed === '') {
+    const nextErr = { ...jsonErrors.value }
+    delete nextErr[key]
+    jsonErrors.value = nextErr
+    return set(key, undefined)
+  }
   try {
-    set(key, JSON.parse(raw))
+    const parsed = JSON.parse(raw)
+    const nextErr = { ...jsonErrors.value }
+    delete nextErr[key]
+    jsonErrors.value = nextErr
+    set(key, parsed)
   } catch {
+    if (props.templated && raw.includes('{{')) {
+      const nextErr = { ...jsonErrors.value }
+      delete nextErr[key]
+      jsonErrors.value = nextErr
+    } else {
+      jsonErrors.value = { ...jsonErrors.value, [key]: 'JSON 格式有误，请检查引号与括号' }
+    }
     set(key, raw)
+  }
+}
+function blurJSON(key: string) {
+  if (!jsonErrors.value[key]) {
+    const next = { ...jsonDrafts.value }
+    delete next[key]
+    jsonDrafts.value = next
   }
 }
 </script>
@@ -181,7 +221,7 @@ function setJSON(key: string, raw: string) {
           <input
             type="radio"
             class="mt-1"
-            :name="key"
+            :name="`${formId}-${key}`"
             :checked="(modelValue[key] ?? s.default) === o"
             @change="set(key, o)"
           />
@@ -222,14 +262,18 @@ function setJSON(key: string, raw: string) {
           )
         "
       />
-      <textarea
-        v-else-if="kind(s) === 'json'"
-        class="input font-mono text-xs"
-        rows="3"
-        :value="show(key, s)"
-        placeholder="{ }"
-        @change="setJSON(key, ($event.target as HTMLTextAreaElement).value)"
-      />
+      <template v-else-if="kind(s) === 'json'">
+        <textarea
+          class="input font-mono text-xs"
+          :class="{ '!border-bad': jsonErrors[key] }"
+          rows="3"
+          :value="showJSON(key, s)"
+          placeholder="{ }"
+          @input="setJSON(key, ($event.target as HTMLTextAreaElement).value)"
+          @blur="blurJSON(key)"
+        />
+        <p v-if="jsonErrors[key]" class="mt-1 text-xs text-bad">{{ jsonErrors[key] }}</p>
+      </template>
       <TemplateInput
         v-else-if="pickable(s)"
         :ref="bind(key)"
