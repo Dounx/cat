@@ -149,10 +149,10 @@ function describe(r: Rule): string {
           </template>
         </div>
         <TransitionGroup tag="div" name="item" class="list">
-          <div v-for="r in hub.rules" :key="r.id" class="row link flex items-center gap-2 pr-4">
+          <div v-for="r in hub.rules" :key="r.id" class="row link relative flex items-center gap-2 pr-4">
             <button
               type="button"
-              class="flex min-w-0 flex-1 cursor-pointer items-center gap-4 py-3 pl-4 text-left !outline-none"
+              class="flex min-w-0 flex-1 cursor-pointer items-center gap-4 py-3 pl-4 text-left !outline-none after:absolute after:inset-0"
               @click="openRule(JSON.parse(JSON.stringify(r)))"
             >
               <div class="min-w-0 flex-1 transition-opacity duration-200" :class="{ 'opacity-50': !r.enabled }">
@@ -188,7 +188,7 @@ function describe(r: Rule): string {
             </button>
             <input
               type="checkbox"
-              class="mr-2"
+              class="relative z-1 mr-2"
               :checked="r.enabled"
               :disabled="toggling[r.id]"
               :title="r.enabled ? '已启用' : '已停用'"
