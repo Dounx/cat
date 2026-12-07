@@ -350,7 +350,7 @@ function onMenu(target: { node?: string; edge?: string } | null, at: Point, e: M
 }
 
 function onKey(e: KeyboardEvent) {
-  if (connecting.value || picker.value || trying.value) return
+  if (connecting.value || picker.value || trying.value || sharing.value) return
   const cmd = e.metaKey || e.ctrlKey
   const key = e.key.toLowerCase()
   if (cmd && key === 's') {
@@ -369,6 +369,11 @@ function onKey(e: KeyboardEvent) {
   e.preventDefault()
 }
 function onEscape(e: KeyboardEvent) {
+  if (e.key === 'Escape' && sharing.value) {
+    e.stopPropagation()
+    sharing.value = null
+    return
+  }
   if (e.key === 'Escape' && (connecting.value || picker.value || trying.value)) {
     e.stopPropagation()
     picker.value = null
