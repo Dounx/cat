@@ -65,9 +65,25 @@ watch(
   { immediate: true },
 )
 
-async function toggle(r: Rule) {
-  await hub.run(() => put(`/rules/${r.id}`, { ...r, enabled: !r.enabled, error: undefined, stats: undefined }))
-  hub.reloadRules()
+const toggling = ref<Record<string, boolean>>({})
+async function toggle(r: Rule, e: Event) {
+  const input = e.target as HTMLInputElement
+  if (toggling.value[r.id]) {
+    input.checked = r.enabled
+    return
+  }
+  toggling.value = { ...toggling.value, [r.id]: true }
+  try {
+    const ok = await hub.run(() =>
+      put(`/rules/${r.id}`, { ...r, enabled: !r.enabled, error: undefined, stats: undefined }),
+    )
+    if (ok) await hub.reloadRules()
+    else input.checked = r.enabled
+  } finally {
+    const next = { ...toggling.value }
+    delete next[r.id]
+    toggling.value = next
+  }
 }
 function actionTitle(instance: string, action: string): string {
   const plugins = instance === '$source' ? hub.plugins : [hub.pluginOf(hub.instanceOf(instance)?.plugin || '')]
@@ -176,10 +192,11 @@ function describe(r: Rule): string {
             <input
               type="checkbox"
               :checked="r.enabled"
+              :disabled="toggling[r.id]"
               :title="r.enabled ? '已启用' : '已停用'"
               :aria-label="`${r.enabled ? '停用' : '启用'}规则 ${r.name || '未命名规则'}`"
               @click.stop
-              @change="toggle(r)"
+              @change="toggle(r, $event)"
             />
             <ChevronRight :size="15" class="text-faint" />
           </div>

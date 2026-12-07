@@ -239,9 +239,23 @@ async function save() {
     saving.value = false
   }
 }
-async function toggle(i: Instance) {
-  await hub.run(() => put(`/instances/${i.id}`, { name: i.name, enabled: !i.enabled, config: i.config }))
-  hub.reloadInstances()
+const toggling = ref<Record<string, boolean>>({})
+async function toggle(i: Instance, e: Event) {
+  const input = e.target as HTMLInputElement
+  if (toggling.value[i.id]) {
+    input.checked = i.enabled
+    return
+  }
+  toggling.value = { ...toggling.value, [i.id]: true }
+  try {
+    const ok = await hub.run(() => put(`/instances/${i.id}`, { name: i.name, enabled: !i.enabled, config: i.config }))
+    if (ok) await hub.reloadInstances()
+    else input.checked = i.enabled
+  } finally {
+    const next = { ...toggling.value }
+    delete next[i.id]
+    toggling.value = next
+  }
 }
 async function restart(i: Instance) {
   if (restarting.value[i.id]) return
@@ -393,9 +407,10 @@ const levelClass = (lvl: string) => {
           <input
             type="checkbox"
             :checked="i.enabled"
+            :disabled="toggling[i.id]"
             :title="i.enabled ? '停用' : '启用'"
             :aria-label="`${i.enabled ? '停用' : '启用'} ${i.name}`"
-            @change="toggle(i)"
+            @change="toggle(i, $event)"
           />
         </div>
       </TransitionGroup>

@@ -264,7 +264,9 @@ function share() {
   settle()
   sharing.value = toRule(doc, props.rule, (t) => !!triggerSchema(t))
 }
+const removing = ref(false)
 async function remove() {
+  if (removing.value) return
   if (
     !(await confirmAction({
       title: '删除规则',
@@ -275,8 +277,13 @@ async function remove() {
   ) {
     return
   }
-  await hub.run(() => del(`/rules/${props.rule.id}`), '已删除')
-  emit('saved')
+  removing.value = true
+  try {
+    const ok = await hub.run(() => del(`/rules/${props.rule.id}`), '已删除')
+    if (ok) emit('saved')
+  } finally {
+    removing.value = false
+  }
 }
 </script>
 
@@ -343,6 +350,7 @@ async function remove() {
           <button
             v-if="rule.id"
             class="btn btn-ghost btn-danger px-1.5"
+            :disabled="removing"
             title="删除规则"
             aria-label="删除规则"
             @click="remove"
