@@ -153,7 +153,7 @@ func main() {
 	var latestChannelItem *application.MenuItem
 	if st := hub.Updater.Status(); st.State != update.Off {
 		menu.Add("检查更新").OnClick(func(*application.Context) {
-			go hub.Updater.Check(context.Background())
+			go hub.Updater.Check(ctx)
 			show()
 		})
 		if !st.ChannelLocked && st.Channel != "" {
@@ -167,7 +167,7 @@ func main() {
 					slog.Error("switch update channel", "err", err)
 					return
 				}
-				go hub.Updater.Check(context.Background())
+				go hub.Updater.Check(ctx)
 			})
 		}
 	}

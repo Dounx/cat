@@ -218,7 +218,10 @@ func (s *Server) Handler() http.Handler {
 		var body struct {
 			RuleID string `json:"rule_id"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxIngressBody)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
 		n, err := e.Replay(r.PathValue("id"), body.RuleID)
 		respond(w, map[string]int{"matched": n}, err)
 	})
