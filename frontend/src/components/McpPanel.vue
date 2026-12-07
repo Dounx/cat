@@ -4,6 +4,7 @@ import { Check, Copy, Download, LoaderCircle, Trash2 } from 'lucide-vue-next'
 import { useHub } from '../hub'
 import { del, get, post } from '../api'
 import { confirmAction } from '../confirm'
+import { useClipboard } from '../composables/useClipboard'
 
 interface Harness {
   id: string
@@ -31,7 +32,7 @@ interface BatchResponse extends State {
 const hub = useHub()
 const state = ref<State | null>(null)
 const busy = ref('')
-const copied = ref(false)
+const { copied, copy: copyText } = useClipboard(1200)
 
 onMounted(async () => (state.value = await get<State>('/mcp/harnesses').catch(() => null)))
 
@@ -107,11 +108,7 @@ async function uninstallAll() {
   busy.value = ''
 }
 
-async function copy() {
-  await navigator.clipboard.writeText(state.value!.url)
-  copied.value = true
-  setTimeout(() => (copied.value = false), 1200)
-}
+const copy = () => copyText(state.value!.url, 'mcp')
 </script>
 
 <template>

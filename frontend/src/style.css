@@ -370,6 +370,15 @@ body {
   .tick {
     animation: tick-pop 0.4s var(--ease-glide);
   }
+  .stream-caret {
+    display: inline-block;
+    width: 2px;
+    height: 1em;
+    margin-left: 2px;
+    vertical-align: -0.15em;
+    background: var(--color-accent);
+    animation: stream-blink 0.9s steps(2, start) infinite;
+  }
 }
 
 @keyframes view-in {
@@ -397,6 +406,11 @@ body {
 @keyframes dot-blink {
   to {
     opacity: 0.3;
+  }
+}
+@keyframes stream-blink {
+  to {
+    opacity: 0;
   }
 }
 @keyframes bar-sweep {

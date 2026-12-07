@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { Zap } from 'lucide-vue-next'
-import { useHub, summarize, timeAgo } from '../../hub'
+import { useHub, summarize } from '../../hub'
+import { relativeTime } from '../../metrics'
 import { useEditor } from '../../editor/context'
 import { typesOf, type ENode } from '../../graph'
 import SchemaForm from '../SchemaForm.vue'
@@ -125,7 +126,9 @@ const several = ref(props.node.sources.length > 1)
             <div class="truncate text-xs text-mute">来自 {{ e.from.join('、') }}</div>
             <div class="truncate text-xs text-mute">
               <template v-if="e.last"
-                >最近一次（{{ timeAgo(e.last.time) }}）：{{ summarize(e.last).slice(0, 80) || '（无内容）' }}</template
+                >最近一次（{{ relativeTime(e.last.time) }}）：{{
+                  summarize(e.last).slice(0, 80) || '（无内容）'
+                }}</template
               >
               <template v-else>还没收到过</template>
             </div>

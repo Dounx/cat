@@ -5,6 +5,7 @@ import { useHub } from '../hub'
 import { exportRule, fileName } from '../share'
 import type { Rule } from '../types'
 import { useOverlay } from '../composables/useOverlay'
+import { useClipboard } from '../composables/useClipboard'
 
 const props = defineProps<{ rule: Rule }>()
 const emit = defineEmits<{ close: [] }>()
@@ -14,12 +15,8 @@ const titleId = useId()
 useOverlay(panelEl, () => emit('close'))
 
 const text = computed(() => JSON.stringify(exportRule(props.rule, hub.instances), null, 2))
-const copied = ref(false)
-async function copy() {
-  await navigator.clipboard.writeText(text.value)
-  copied.value = true
-  setTimeout(() => (copied.value = false), 1500)
-}
+const { copied, copy: copyText } = useClipboard(1500)
+const copy = () => copyText(text.value, 'rule')
 function download() {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([text.value], { type: 'application/json' }))

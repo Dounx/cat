@@ -17,6 +17,7 @@ import {
 import { useHub, clock, subscribeLog } from '../hub'
 import { del, get, post, put } from '../api'
 import { confirmAction } from '../confirm'
+import { useClipboard } from '../composables/useClipboard'
 import type { Instance, LogEntry, Plugin } from '../types'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
@@ -105,14 +106,12 @@ const takesCalls = computed(() => configured.value.some((i) => hub.pluginOf(i.pl
 const localOnly = computed(
   () => !hub.publicURL && /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|.*\.localhost)$/.test(location.hostname),
 )
-const copied = ref('')
-async function copy(text: string) {
-  await navigator.clipboard.writeText(text)
-  copied.value = text
-  setTimeout(() => {
-    if (copied.value === text) copied.value = ''
-  }, 1400)
-}
+const { copied, copy } = useClipboard(1400)
+const rulesByInstance = computed(() => {
+  const m = new Map<string, ReturnType<typeof hub.rulesUsing>>()
+  for (const i of configured.value) m.set(i.id, hub.rulesUsing(i.id))
+  return m
+})
 const restarting = ref<Record<string, boolean>>({})
 const saving = ref(false)
 
@@ -350,9 +349,9 @@ const levelClass = (lvl: string) => {
             </div>
           </div>
           <div class="max-w-[40%] min-w-0 truncate text-xs text-mute">
-            <template v-if="hub.rulesUsing(i.id).length">
+            <template v-if="rulesByInstance.get(i.id)?.length">
               用于
-              <template v-for="(r, n) in hub.rulesUsing(i.id)" :key="r.id">
+              <template v-for="(r, n) in rulesByInstance.get(i.id)" :key="r.id">
                 <template v-if="n">、</template>
                 <RouterLink :to="{ path: '/rules', query: { rule: r.id } }" class="text-ink hover:text-accent">{{
                   r.name || '未命名规则'

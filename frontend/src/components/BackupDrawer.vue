@@ -13,6 +13,7 @@ import {
 } from 'lucide-vue-next'
 import { get, post } from '../api'
 import { confirmAction } from '../confirm'
+import { useClipboard } from '../composables/useClipboard'
 import { useHub } from '../hub'
 import type { BackupImportResult, WorkspaceBackup } from '../types'
 import Drawer from './Drawer.vue'
@@ -24,7 +25,7 @@ const tab = ref<'export' | 'import'>('export')
 
 const backup = ref<WorkspaceBackup | null>(null)
 const loadingExport = ref(false)
-const copied = ref(false)
+const { copied, copy: copyText } = useClipboard(1500)
 
 const exportedText = computed(() => (backup.value ? JSON.stringify(backup.value, null, 2) : ''))
 const maskedInstances = computed(() =>
@@ -44,12 +45,7 @@ async function loadBackup() {
 
 onMounted(loadBackup)
 
-async function copyBackup() {
-  if (!exportedText.value) return
-  await navigator.clipboard.writeText(exportedText.value)
-  copied.value = true
-  setTimeout(() => (copied.value = false), 1500)
-}
+const copyBackup = () => copyText(exportedText.value, 'backup')
 
 function downloadBackup() {
   if (!exportedText.value) return

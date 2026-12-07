@@ -273,15 +273,6 @@ function hearsAll(r: Rule): boolean {
   return triggers.length ? triggers.some((t) => !t.sources?.length) : !r.sources?.length
 }
 
-export function timeAgo(iso: string): string {
-  const d = new Date(iso)
-  const s = (Date.now() - d.getTime()) / 1000
-  if (s < 60) return '刚刚'
-  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`
-  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`
-  return d.toLocaleDateString()
-}
-
 export function clock(iso: string): string {
   const d = new Date(iso)
   const today = new Date().toDateString() === d.toDateString()

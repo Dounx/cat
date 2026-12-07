@@ -6,6 +6,7 @@ import { useHub, summarize } from '../hub'
 import { post } from '../api'
 import type { HubEvent, Rule, Run, StepResult, Visit } from '../types'
 import { eventTitle } from '../labels'
+import { resumedLabel, runDuration, runStatusDot as statusDot, runStatusText as statusText } from '../runMeta'
 import { conditionOf, fromRule, type Doc, type ENode } from '../graph'
 import { createEditor, provideEditor } from '../editor/context'
 import Drawer from './Drawer.vue'
@@ -53,13 +54,7 @@ function heldTitle(s: StepResult): string {
   return typeof s.output?.note === 'string' && s.output.note ? '已跳过' : '已收下，先停在这里'
 }
 
-const resumedTitle = computed(() => {
-  const first = props.run.steps?.[0]
-  if (first?.instance === 'delay') return '延时后接着运行'
-  if (first?.instance === 'approval') return '人工确认后接着运行'
-  if (first?.instance === 'collect') return '攒够后接着运行'
-  return '恢复后接着运行'
-})
+const resumedTitle = computed(() => resumedLabel(props.run))
 
 const cut = computed(() => props.run.status === 'interrupted')
 const going = computed(() =>
@@ -98,20 +93,6 @@ const nodes = computed<CanvasNode[]>(() =>
   }),
 )
 
-const statusText: Record<string, string> = {
-  ok: '成功',
-  error: '失败',
-  running: '运行中',
-  interrupted: '被打断',
-  cancelled: '已停止',
-}
-const statusDot: Record<string, string> = {
-  ok: 'ok',
-  error: 'bad',
-  running: 'warn',
-  interrupted: 'bad',
-  cancelled: '',
-}
 const cancelling = ref(false)
 async function cancelRun() {
   if (cancelling.value) return
@@ -124,11 +105,7 @@ async function cancelRun() {
     cancelling.value = false
   }
 }
-const duration = computed(() => {
-  if (!props.run.finished_at) return ''
-  const ms = new Date(props.run.finished_at).getTime() - new Date(props.run.started_at).getTime()
-  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`
-})
+const duration = computed(() => runDuration(props.run))
 const stopped = computed(() => props.run.steps.find((s) => s.action === 'loop' && !s.instance)?.error)
 const came = computed(() => new Set(trialPath.value.visits.map((v) => v.node)).size)
 const current = computed(() => hub.rules.find((r) => r.id === props.run.rule_id))
@@ -346,19 +323,5 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape, true))
 }
 .hint.bad {
   color: var(--color-bad);
-}
-.stream-caret {
-  display: inline-block;
-  width: 2px;
-  height: 1em;
-  margin-left: 2px;
-  vertical-align: -0.15em;
-  background: var(--color-accent);
-  animation: stream-blink 0.9s steps(2, start) infinite;
-}
-@keyframes stream-blink {
-  to {
-    opacity: 0;
-  }
 }
 </style>

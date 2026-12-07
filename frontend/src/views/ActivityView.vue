@@ -19,6 +19,14 @@ import { get, post } from '../api'
 import type { ApprovalRequest, HubEvent, Rule, Run, StepResult } from '../types'
 import { eventTitle } from '../labels'
 import { formatTokens, stepTokens, tokenBreakdown } from '../metrics'
+import {
+  blobURL,
+  formatBytes,
+  resumedLabel,
+  runDuration as duration,
+  runStatusDot as statusDot,
+  runStatusText as statusText,
+} from '../runMeta'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
 import JsonView from '../components/JsonView.vue'
@@ -163,20 +171,6 @@ watch(keyword, () => {
   searchTimer = window.setTimeout(() => loadPage(false), 180)
 })
 
-const statusText: Record<string, string> = {
-  ok: '成功',
-  error: '失败',
-  running: '运行中',
-  interrupted: '被打断',
-  cancelled: '已停止',
-}
-const statusDot: Record<string, string> = {
-  ok: 'ok',
-  error: 'bad',
-  running: 'warn',
-  interrupted: 'bad',
-  cancelled: '',
-}
 const cancelling = ref<Record<string, boolean>>({})
 async function cancelRun(r: Run) {
   if (cancelling.value[r.id]) return
@@ -234,13 +228,6 @@ async function openEventById(id: string) {
   }
   selected.value = ev
 }
-function resumedLabel(r: Run): string {
-  const first = r.steps?.[0]
-  if (first?.instance === 'delay') return '延时后接着运行'
-  if (first?.instance === 'approval') return '人工确认后接着运行'
-  if (first?.instance === 'collect') return '攒够后接着运行'
-  return '恢复后接着运行'
-}
 function approvalOfStep(s: StepResult): ApprovalRequest | undefined {
   const id = typeof s.output?.approval_id === 'string' ? s.output.approval_id : ''
   return id ? approvalById.value.get(id) : undefined
@@ -281,11 +268,14 @@ function outcome(e: HubEvent): { dot: string; text: string } | null {
   }
   return { dot: statusDot[worst.status], text: `${names.join('、')} · ${statusText[worst.status]}` }
 }
-function duration(r: Run): string {
-  if (!r.finished_at) return ''
-  const ms = new Date(r.finished_at).getTime() - new Date(r.started_at).getTime()
-  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`
-}
+const outcomeByEvent = computed(() => {
+  const m = new Map<string, { dot: string; text: string }>()
+  for (const e of filtered.value) {
+    const out = outcome(e)
+    if (out) m.set(e.id, out)
+  }
+  return m
+})
 function stepTitle(s: StepResult): string {
   if (s.action === 'condition' && !s.instance) return '条件'
   if (s.action === 'loop' && !s.instance) return '循环'
@@ -319,14 +309,6 @@ async function view(r: Run) {
 
 function stepText(s: StepResult): string {
   return typeof s.output?.text === 'string' ? s.output.text : ''
-}
-function stepUsage(s: StepResult): { prompt: number; completion: number } | null {
-  const u = s.output?.usage as Record<string, unknown> | undefined
-  if (!u || typeof u !== 'object') return null
-  const prompt = Number(u.prompt_tokens || 0)
-  const completion = Number(u.completion_tokens || 0)
-  if (!prompt && !completion) return null
-  return { prompt, completion }
 }
 watch(
   () => route.query,
@@ -480,9 +462,9 @@ async function replay() {
                 <span v-if="e.actor?.name" class="mr-1.5 text-mute">{{ e.actor.name }}：</span>{{ summarize(e) }}
               </td>
               <td class="w-40 truncate py-2.5 pr-3 text-xs lg:w-52">
-                <span v-if="outcome(e)" class="flex min-w-0 items-center gap-1.5">
-                  <span class="dot shrink-0" :class="outcome(e)!.dot" />
-                  <span class="truncate">{{ outcome(e)!.text }}</span>
+                <span v-if="outcomeByEvent.get(e.id)" class="flex min-w-0 items-center gap-1.5">
+                  <span class="dot shrink-0" :class="outcomeByEvent.get(e.id)!.dot" />
+                  <span class="truncate">{{ outcomeByEvent.get(e.id)!.text }}</span>
                 </span>
                 <span v-else class="text-faint">没有触发规则</span>
               </td>
@@ -535,48 +517,28 @@ async function replay() {
               >
                 <a
                   v-if="att?.rel && (att.kind === 'image' || String(att.mime || att.type || '').startsWith('image/'))"
-                  :href="`/api/blobs/${String(att.rel).split('/').map(encodeURIComponent).join('/')}`"
+                  :href="blobURL(att.rel)"
                   target="_blank"
                   rel="noopener"
                   class="inline-block w-fit overflow-hidden rounded border border-line bg-black/20"
                 >
-                  <img
-                    :src="`/api/blobs/${String(att.rel).split('/').map(encodeURIComponent).join('/')}`"
-                    :alt="att.name || 'image'"
-                    class="max-h-48 max-w-full object-contain"
-                  />
+                  <img :src="blobURL(att.rel)" :alt="att.name || 'image'" class="max-h-48 max-w-full object-contain" />
                 </a>
                 <div class="flex flex-wrap items-center gap-2 text-xs">
                   <a
                     v-if="att?.rel"
-                    :href="`/api/blobs/${String(att.rel).split('/').map(encodeURIComponent).join('/')}`"
+                    :href="blobURL(att.rel)"
                     :download="att.name || undefined"
                     target="_blank"
                     rel="noopener"
                     class="inline-flex items-center gap-1.5 rounded border border-line px-2 py-0.5 text-ink hover:border-mute"
                   >
                     <span>{{ att.name || '附件' }}</span>
-                    <span v-if="att.size" class="text-mute"
-                      >({{
-                        att.size < 1024
-                          ? `${att.size} B`
-                          : att.size < 1048576
-                            ? `${(att.size / 1024).toFixed(1)} KB`
-                            : `${(att.size / 1048576).toFixed(1)} MB`
-                      }})</span
-                    >
+                    <span v-if="att.size" class="text-mute">({{ formatBytes(att.size) }})</span>
                   </a>
                   <span v-else class="inline-flex items-center gap-1.5 rounded border border-line px-2 py-0.5 text-ink">
                     <span>{{ att?.name || att?.path || '附件' }}</span>
-                    <span v-if="att?.size" class="text-mute"
-                      >({{
-                        att.size < 1024
-                          ? `${att.size} B`
-                          : att.size < 1048576
-                            ? `${(att.size / 1024).toFixed(1)} KB`
-                            : `${(att.size / 1048576).toFixed(1)} MB`
-                      }})</span
-                    >
+                    <span v-if="att?.size" class="text-mute">({{ formatBytes(att.size) }})</span>
                   </span>
                   <span v-if="att?.mime || att?.type" class="text-mute">{{ att.mime || att.type }}</span>
                 </div>
@@ -644,8 +606,10 @@ async function replay() {
               <div class="max-h-60 overflow-y-auto whitespace-pre-wrap break-words">
                 {{ stepText(s) }}<span v-if="s.running" class="stream-caret" aria-hidden="true" />
               </div>
-              <div v-if="!s.running && stepUsage(s)" class="mt-1.5 flex items-center gap-2 text-[11px] text-mute">
-                <span class="chip">Token：输入 {{ stepUsage(s)!.prompt }} · 输出 {{ stepUsage(s)!.completion }}</span>
+              <div v-if="!s.running && stepTokens(s)" class="mt-1.5 flex items-center gap-2 text-[11px] text-mute">
+                <span class="chip">
+                  Token：输入 {{ stepTokens(s)!.prompt }} · 输出 {{ stepTokens(s)!.completion }}
+                </span>
                 <span v-if="s.output?.streamed_message_id" class="chip">已流式更新回复</span>
               </div>
             </div>
@@ -749,20 +713,3 @@ async function replay() {
     </Transition>
   </div>
 </template>
-
-<style scoped>
-.stream-caret {
-  display: inline-block;
-  width: 2px;
-  height: 1em;
-  margin-left: 2px;
-  vertical-align: -0.15em;
-  background: var(--color-accent);
-  animation: stream-blink 0.9s steps(2, start) infinite;
-}
-@keyframes stream-blink {
-  to {
-    opacity: 0;
-  }
-}
-</style>
