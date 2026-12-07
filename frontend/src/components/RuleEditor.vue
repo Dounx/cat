@@ -458,7 +458,7 @@ async function remove() {
           <span v-if="state.dirty" class="shrink-0 text-xs text-mute">未保存</span>
         </div>
 
-        <div class="tools">
+        <div class="tools shrink-0">
           <button :disabled="!state.undo" :title="`撤销（${mod}Z）`" aria-label="撤销" @click="undo">
             <Undo2 :size="15" />
           </button>
@@ -466,28 +466,42 @@ async function remove() {
             <Redo2 :size="15" />
           </button>
           <i />
-          <button title="再添加一个触发节点：另一批来源和事件，走自己的流程" @click="add('trigger')">
-            <Zap :size="14" />触发
+          <button
+            title="再添加一个触发节点：另一批来源和事件，走自己的流程"
+            aria-label="添加触发节点"
+            @click="add('trigger')"
+          >
+            <Zap :size="14" /><span class="hidden lg:inline">触发</span>
           </button>
           <i />
-          <button title="添加一个动作节点：交给 AI、发消息、发请求、跑脚本…" @click="add('action')">
-            <Play :size="14" />动作
+          <button
+            title="添加一个动作节点：交给 AI、发消息、发请求、跑脚本…"
+            aria-label="添加动作节点"
+            @click="add('action')"
+          >
+            <Play :size="14" /><span class="hidden lg:inline">动作</span>
           </button>
           <i />
-          <button title="添加一个条件节点：按字段、按表达式，或者交给模型判断" @click="add('condition')">
-            <Filter :size="14" />条件
+          <button
+            title="添加一个条件节点：按字段、按表达式，或者交给模型判断"
+            aria-label="添加条件节点"
+            @click="add('condition')"
+          >
+            <Filter :size="14" /><span class="hidden lg:inline">条件</span>
           </button>
           <i />
-          <button title="自动排列所有节点" @click="tidy"><LayoutGrid :size="14" />整理</button>
+          <button title="自动排列所有节点" aria-label="整理布局" @click="tidy">
+            <LayoutGrid :size="14" /><span class="hidden lg:inline">整理</span>
+          </button>
           <i />
-          <button title="不用保存，拿历史事件或模拟事件把这条规则跑一遍" @click="openTry">
-            <FlaskConical :size="14" />试运行
+          <button title="不用保存，拿历史事件或模拟事件把这条规则跑一遍" aria-label="试运行" @click="openTry">
+            <FlaskConical :size="14" /><span class="hidden lg:inline">试运行</span>
           </button>
         </div>
 
-        <div class="flex flex-1 items-center justify-end gap-2">
-          <label class="mr-1 flex cursor-pointer items-center gap-2 text-sm text-mute"
-            ><input v-model="doc.enabled" type="checkbox" />启用</label
+        <div class="flex shrink-0 items-center justify-end gap-2 lg:flex-1">
+          <label class="mr-1 flex cursor-pointer items-center gap-2 text-sm whitespace-nowrap text-mute"
+            ><input v-model="doc.enabled" type="checkbox" /><span class="hidden sm:inline">启用</span></label
           >
           <button class="btn btn-ghost px-1.5" title="导出规则，发给别人" aria-label="导出规则" @click="share">
             <Share2 :size="15" />
@@ -715,7 +729,7 @@ async function remove() {
     <aside
       v-if="node"
       :key="node.id"
-      class="pop absolute top-3 right-3 bottom-3 overflow-y-auto p-5"
+      class="pop absolute top-3 right-3 bottom-3 max-w-[calc(100%-1.5rem)] overflow-y-auto p-5"
       :style="{ width: PANEL_W - 24 + 'px', animation: 'row-slide 0.24s var(--ease-glide)' }"
     >
       <component :is="panels[node.kind]" :node="node" @remove="removeNode(node.id)" />
@@ -783,6 +797,7 @@ async function remove() {
 }
 .tools > button:disabled {
   opacity: 0.35;
+  cursor: default;
   pointer-events: none;
 }
 .tools > i {
@@ -809,7 +824,7 @@ async function remove() {
   position: absolute;
   bottom: 14px;
   left: 50%;
-  max-width: calc(100% - 26rem);
+  max-width: min(calc(100% - 14rem), 42rem);
   overflow: hidden;
   font-size: 11.5px;
   text-overflow: ellipsis;

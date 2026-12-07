@@ -208,7 +208,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape, true))
     <aside
       v-if="node"
       :key="node.id"
-      class="pop absolute top-3 right-3 bottom-3 overflow-y-auto p-5"
+      class="pop absolute top-3 right-3 bottom-3 max-w-[calc(100%-1.5rem)] overflow-y-auto p-5"
       :style="{ width: PANEL_W - 24 + 'px', animation: 'row-slide 0.24s var(--ease-glide)' }"
     >
       <div class="mb-3 flex items-center gap-1">
@@ -326,7 +326,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape, true))
   bottom: 14px;
   left: 50%;
   display: flex;
-  max-width: calc(100% - 26rem);
+  max-width: min(calc(100% - 14rem), 42rem);
   align-items: center;
   gap: 8px;
   padding: 6px 12px;

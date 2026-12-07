@@ -124,11 +124,13 @@ onMounted(() => {
 
 <template>
   <div class="flex h-full flex-col">
-    <header class="gutter grid h-13 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4">
-      <div class="flex items-center gap-2 justify-self-start">
-        <RouterLink to="/rules" class="flex items-center gap-2">
+    <header
+      class="gutter grid h-13 shrink-0 grid-cols-[auto_1fr_auto] items-center gap-2 sm:grid-cols-[1fr_auto_1fr] sm:gap-4"
+    >
+      <div class="flex min-w-0 items-center gap-2 justify-self-start">
+        <RouterLink to="/rules" class="flex shrink-0 items-center gap-2">
           <img src="/cat.svg" class="h-6 w-6 transition-transform duration-300 ease-glide hover:-rotate-8" alt="" />
-          <span class="text-[15px] font-semibold tracking-tight">Cat</span>
+          <span class="hidden text-[15px] font-semibold tracking-tight sm:inline">Cat</span>
         </RouterLink>
         <div v-if="hub.update.state !== 'off'" ref="updateMenuEl" class="relative">
           <button
@@ -226,13 +228,13 @@ onMounted(() => {
           {{ hub.update.version }}
         </span>
       </div>
-      <nav ref="navEl" class="seg">
+      <nav ref="navEl" class="seg justify-self-center">
         <span
           class="thumb"
           :class="{ moving: thumb.moving }"
           :style="{ width: thumb.w + 'px', transform: `translateX(${thumb.x}px)` }"
         />
-        <RouterLink v-for="n in nav" :key="n.to" :to="n.to" active-class="on">
+        <RouterLink v-for="n in nav" :key="n.to" :to="n.to" active-class="on" class="!px-2 sm:!px-3">
           <component :is="n.icon" :size="14" />{{ n.label }}
           <span
             v-if="n.to === '/connections' && hub.troubled.length"
@@ -247,14 +249,14 @@ onMounted(() => {
           >
         </RouterLink>
       </nav>
-      <div class="flex items-center gap-3 justify-self-end text-xs text-mute">
+      <div class="flex shrink-0 items-center gap-3 justify-self-end text-xs whitespace-nowrap text-mute">
         <button
           v-if="hub.update.state === 'ready'"
           class="btn btn-primary !rounded-full !px-2.5 !py-1 !text-xs"
           :title="`新版本已经下载好。安装时 Cat 会重新启动，正在执行的规则会中断`"
           @click="applyUpdate"
         >
-          <ArrowUpCircle :size="13" />更新到 {{ hub.update.latest }}
+          <ArrowUpCircle :size="13" /><span class="hidden sm:inline">更新到 {{ hub.update.latest }}</span>
         </button>
         <a
           v-else-if="hub.update.state === 'manual'"
@@ -263,16 +265,19 @@ onMounted(() => {
           target="_blank"
           :title="`${hub.update.reason}，需要手动下载安装`"
         >
-          <ArrowUpCircle :size="13" />有新版本 {{ hub.update.latest }}
+          <ArrowUpCircle :size="13" /><span class="hidden sm:inline">有新版本 {{ hub.update.latest }}</span>
         </a>
-        <span v-else-if="hub.update.state === 'downloading'">正在下载 {{ hub.update.latest }}{{ downloaded }}</span>
-        <span v-else-if="hub.update.state === 'restarting'">正在重新启动…</span>
+        <span v-else-if="hub.update.state === 'downloading'" class="hidden sm:inline"
+          >正在下载 {{ hub.update.latest }}{{ downloaded }}</span
+        >
+        <span v-else-if="hub.update.state === 'restarting'" class="hidden sm:inline">正在重新启动…</span>
         <span
-          class="flex items-center gap-2"
+          class="flex items-center gap-2 whitespace-nowrap"
           :title="hub.connected ? '收到的事件和规则的执行结果会实时出现' : '正在尝试重新连接'"
         >
           <span class="dot" :class="hub.connected ? 'ok live' : 'bad'" />
-          {{ hub.connected ? '实时连接中' : '连接已断开' }}
+          <span class="hidden md:inline">{{ hub.connected ? '实时连接中' : '连接已断开' }}</span>
+          <span class="sr-only md:hidden">{{ hub.connected ? '实时连接中' : '连接已断开' }}</span>
         </span>
       </div>
     </header>

@@ -84,9 +84,10 @@ function start() {
       <div :class="inline ? '' : 'flex-1 overflow-y-auto p-3'">
         <div v-if="!picked" class="grid gap-2.5" :class="inline ? 'sm:grid-cols-2' : ''">
           <button
-            v-for="t in templates"
+            v-for="(t, idx) in templates"
             :key="t.id"
             class="card card-link flex items-center gap-3 px-4 py-3 text-left"
+            :class="{ 'sm:col-span-2': inline && templates.length % 2 === 1 && idx === templates.length - 1 }"
             @click="pick(t)"
           >
             <span class="glyph"><component :is="t.icon" :size="16" /></span>

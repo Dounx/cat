@@ -454,8 +454,8 @@ async function replay() {
           <p class="text-xs">接入一个渠道或监控之后，它收到的每条消息、发现的每次变化都会出现在这里。</p>
         </template>
       </div>
-      <div v-else class="list">
-        <table class="w-full table-fixed text-left">
+      <div v-else class="list overflow-x-auto">
+        <table class="w-full min-w-[34rem] table-fixed text-left">
           <tbody>
             <tr
               v-for="e in filtered"
@@ -467,24 +467,24 @@ async function replay() {
               @keydown.enter="selected = e"
               @keydown.space.prevent="selected = e"
             >
-              <td class="w-36 py-2.5 pr-3 pl-4 font-mono text-xs whitespace-nowrap text-mute tabular-nums">
+              <td class="w-28 py-2.5 pr-3 pl-4 font-mono text-xs whitespace-nowrap text-mute tabular-nums lg:w-36">
                 {{ clock(e.time) }}
               </td>
-              <td class="w-32 truncate py-2.5 pr-3 text-sm font-medium">{{ hub.instanceName(e.source) }}</td>
-              <td class="w-28 truncate py-2.5 pr-3 text-xs text-mute" :title="e.type">
+              <td class="w-28 truncate py-2.5 pr-3 text-sm font-medium lg:w-32">{{ hub.instanceName(e.source) }}</td>
+              <td class="hidden w-28 truncate py-2.5 pr-3 text-xs text-mute md:table-cell" :title="e.type">
                 {{ eventTitle(hub.plugins, e) }}
               </td>
               <td class="truncate py-2.5 pr-3 text-sm">
                 <span v-if="e.actor?.name" class="mr-1.5 text-mute">{{ e.actor.name }}：</span>{{ summarize(e) }}
               </td>
-              <td class="w-56 truncate py-2.5 pr-3 text-xs">
+              <td class="w-40 truncate py-2.5 pr-3 text-xs lg:w-52">
                 <span v-if="outcome(e)" class="flex min-w-0 items-center gap-1.5">
                   <span class="dot shrink-0" :class="outcome(e)!.dot" />
                   <span class="truncate">{{ outcome(e)!.text }}</span>
                 </span>
                 <span v-else class="text-faint">没有触发规则</span>
               </td>
-              <td class="w-9 pr-3 text-faint"><ChevronRight :size="15" /></td>
+              <td class="w-8 pr-3 text-faint"><ChevronRight :size="15" /></td>
             </tr>
           </tbody>
         </table>
