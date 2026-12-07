@@ -149,56 +149,53 @@ function describe(r: Rule): string {
           </template>
         </div>
         <TransitionGroup tag="div" name="item" class="list">
-          <div
-            v-for="r in hub.rules"
-            :key="r.id"
-            role="button"
-            tabindex="0"
-            class="row link flex cursor-pointer items-center gap-4 px-4 py-3"
-            @click="openRule(JSON.parse(JSON.stringify(r)))"
-            @keydown.enter="openRule(JSON.parse(JSON.stringify(r)))"
-            @keydown.space.prevent="openRule(JSON.parse(JSON.stringify(r)))"
-          >
-            <div class="min-w-0 flex-1 transition-opacity duration-200" :class="{ 'opacity-50': !r.enabled }">
-              <div class="text-sm font-medium">{{ r.name || '未命名规则' }}</div>
-              <div class="truncate text-xs text-mute">{{ describe(r) }}</div>
-              <div
-                v-if="r.stats && (r.stats.runs_24h > 0 || r.stats.running > 0 || r.stats.last_run_at)"
-                class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-mute tabular-nums"
-              >
-                <span class="dot !h-1.5 !w-1.5" :class="statsDot(r.stats)" />
-                <span v-if="r.stats.running > 0" class="text-warn">{{ r.stats.running }} 运行中</span>
-                <span>{{ r.stats.runs_24h > 0 ? `近 24h ${r.stats.runs_24h} 次` : '近 24h 无运行' }}</span>
-                <template v-if="r.stats.failed_24h > 0">
-                  <span class="text-faint">·</span>
-                  <span class="font-medium text-bad">{{ r.stats.failed_24h }} 失败</span>
-                </template>
-                <template v-if="r.stats.last_run_at">
-                  <span class="text-faint">·</span>
-                  <span :title="new Date(r.stats.last_run_at).toLocaleString()"
-                    >上次 {{ relativeTime(r.stats.last_run_at) }}</span
-                  >
-                </template>
-                <template v-if="r.stats.tokens_24h.total > 0">
-                  <span class="text-faint">·</span>
-                  <span class="chip tabular-nums" :title="tokenBreakdown(r.stats.tokens_24h)"
-                    >{{ formatTokens(r.stats.tokens_24h.total) }} tokens</span
-                  >
-                </template>
+          <div v-for="r in hub.rules" :key="r.id" class="row link flex items-center gap-2 pr-4">
+            <button
+              type="button"
+              class="flex min-w-0 flex-1 cursor-pointer items-center gap-4 py-3 pl-4 text-left !outline-none"
+              @click="openRule(JSON.parse(JSON.stringify(r)))"
+            >
+              <div class="min-w-0 flex-1 transition-opacity duration-200" :class="{ 'opacity-50': !r.enabled }">
+                <div class="text-sm font-medium">{{ r.name || '未命名规则' }}</div>
+                <div class="truncate text-xs text-mute">{{ describe(r) }}</div>
+                <div
+                  v-if="r.stats && (r.stats.runs_24h > 0 || r.stats.running > 0 || r.stats.last_run_at)"
+                  class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-mute tabular-nums"
+                >
+                  <span class="dot !h-1.5 !w-1.5" :class="statsDot(r.stats)" />
+                  <span v-if="r.stats.running > 0" class="text-warn">{{ r.stats.running }} 运行中</span>
+                  <span>{{ r.stats.runs_24h > 0 ? `近 24h ${r.stats.runs_24h} 次` : '近 24h 无运行' }}</span>
+                  <template v-if="r.stats.failed_24h > 0">
+                    <span class="text-faint">·</span>
+                    <span class="font-medium text-bad">{{ r.stats.failed_24h }} 失败</span>
+                  </template>
+                  <template v-if="r.stats.last_run_at">
+                    <span class="text-faint">·</span>
+                    <span :title="new Date(r.stats.last_run_at).toLocaleString()"
+                      >上次 {{ relativeTime(r.stats.last_run_at) }}</span
+                    >
+                  </template>
+                  <template v-if="r.stats.tokens_24h.total > 0">
+                    <span class="text-faint">·</span>
+                    <span class="chip tabular-nums" :title="tokenBreakdown(r.stats.tokens_24h)"
+                      >{{ formatTokens(r.stats.tokens_24h.total) }} tokens</span
+                    >
+                  </template>
+                </div>
+                <div v-else class="mt-1 text-xs text-faint">暂无运行记录</div>
+                <div v-if="r.error" class="mt-1 text-xs text-bad">{{ r.error }}</div>
               </div>
-              <div v-else class="mt-1 text-xs text-faint">暂无运行记录</div>
-              <div v-if="r.error" class="mt-1 text-xs text-bad">{{ r.error }}</div>
-            </div>
+            </button>
             <input
               type="checkbox"
+              class="mr-2"
               :checked="r.enabled"
               :disabled="toggling[r.id]"
               :title="r.enabled ? '已启用' : '已停用'"
               :aria-label="`${r.enabled ? '停用' : '启用'}规则 ${r.name || '未命名规则'}`"
-              @click.stop
               @change="toggle(r, $event)"
             />
-            <ChevronRight :size="15" class="text-faint" />
+            <ChevronRight :size="15" class="pointer-events-none shrink-0 text-faint" />
           </div>
         </TransitionGroup>
       </template>

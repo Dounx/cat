@@ -272,6 +272,10 @@ body {
   .list tr:focus-visible {
     outline-offset: -2px;
   }
+  .list > .row:has(> button:focus-visible) {
+    outline: 2px solid color-mix(in srgb, var(--color-accent) 60%, transparent);
+    outline-offset: -2px;
+  }
   .row .reveal {
     opacity: 0.55;
     transition: opacity 0.15s;
