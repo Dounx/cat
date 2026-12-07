@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dounx/cat/core/blob"
@@ -303,6 +304,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, 200, map[string]any{"run": run})
 	})
+	mux.HandleFunc("POST /api/rules/assist", s.assistRule)
 
 	mux.HandleFunc("GET /api/runs", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -445,6 +447,49 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: "cat_token", Value: body.Token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 365})
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) assistRule(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		engine.AssistRequest
+		Stream bool `json:"stream"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if !body.Stream {
+		res, err := s.Engine.AssistRule(r.Context(), body.AssistRequest, nil)
+		respondBad(w, res, err)
+		return
+	}
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		res, err := s.Engine.AssistRule(r.Context(), body.AssistRequest, nil)
+		respondBad(w, res, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	var mu sync.Mutex
+	send := func(name string, payload any) {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, b)
+		fl.Flush()
+	}
+	res, err := s.Engine.AssistRule(r.Context(), body.AssistRequest, func(ev engine.AssistEvent) {
+		send("progress", ev)
+	})
+	if err != nil {
+		send("error", map[string]string{"error": err.Error()})
+		return
+	}
+	send("done", res)
 }
 
 func (s *Server) stream(w http.ResponseWriter, r *http.Request) {

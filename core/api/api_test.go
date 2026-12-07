@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -694,5 +695,100 @@ func TestBackupAPI(t *testing.T) {
 	impRes.Body.Close()
 	if impRes.StatusCode != 200 || out.InstancesImported != 1 || out.RulesImported != 1 || len(out.NeedsSecrets) != 1 || out.NeedsSecrets[0] != "MyHook" {
 		t.Fatalf("unexpected import response (%d): %+v", impRes.StatusCode, out)
+	}
+}
+
+type assistMockAI struct {
+	plugin.Base
+	reply string
+}
+
+func (m *assistMockAI) Invoke(_ context.Context, action string, _ map[string]any, ictx plugin.InvokeContext) (map[string]any, error) {
+	if action != "chat" {
+		return nil, plugin.ErrUnknownAction(action)
+	}
+	if ictx.Progress != nil {
+		ictx.Progress(map[string]any{"text": m.reply, "delta": m.reply})
+	}
+	return map[string]any{"text": m.reply}, nil
+}
+
+func TestAssistRuleEndpoint(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	eng := engine.New(st, t.TempDir(), nil)
+	for _, b := range builtin.All() {
+		eng.RegisterPlugin(b.Manifest, b.Factory)
+	}
+	mock := &assistMockAI{
+		reply: "已生成规则。\n\n```cat-rule\n" +
+			`{"name":"测试转发","enabled":true,"graph":{"nodes":[{"id":"t1","kind":"trigger"},{"id":"s1","kind":"action","instance":"http","action":"request","params":{"url":"https://example.com"}}],"edges":[{"from":"t1","to":"s1"}]}}` +
+			"\n```",
+	}
+	eng.RegisterPlugin(plugin.Manifest{
+		ID:           "mock-ai",
+		Name:         "Mock AI",
+		Category:     plugin.CategoryProcessor,
+		Capabilities: []string{plugin.CapAction},
+		Actions:      []plugin.ActionSpec{{Name: "chat", Title: "对话"}},
+	}, func(map[string]any) (plugin.Instance, error) { return mock, nil })
+	if err := eng.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(eng.Stop)
+
+	aiInst, err := eng.SaveInstance(store.Instance{Plugin: "mock-ai", Name: "AI", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		v, ok := eng.Instance(aiInst.ID)
+		if ok && v.Status == engine.StatusRunning {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	srv := httptest.NewServer((&Server{Engine: eng}).Handler())
+	defer srv.Close()
+
+	reqBody, _ := json.Marshal(map[string]any{
+		"instance": aiInst.ID,
+		"messages": []map[string]string{{"role": "user", "content": "发 HTTP 请求"}},
+	})
+	res, err := http.Post(srv.URL+"/api/rules/assist", "application/json", strings.NewReader(string(reqBody)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out engine.AssistResult
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 || out.Rule == nil || out.Rule.Name != "测试转发" {
+		t.Fatalf("unexpected JSON assist response (%d): %+v", res.StatusCode, out)
+	}
+
+	streamBody, _ := json.Marshal(map[string]any{
+		"instance": aiInst.ID,
+		"messages": []map[string]string{{"role": "user", "content": "发 HTTP 请求"}},
+		"stream":   true,
+	})
+	sres, err := http.Post(srv.URL+"/api/rules/assist", "application/json", strings.NewReader(string(streamBody)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawSSE, _ := io.ReadAll(sres.Body)
+	sres.Body.Close()
+	sseText := string(rawSSE)
+	if sres.StatusCode != 200 || !strings.HasPrefix(sres.Header.Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("unexpected SSE headers (%d): %s", sres.StatusCode, sres.Header.Get("Content-Type"))
+	}
+	if !strings.Contains(sseText, "event: progress") || !strings.Contains(sseText, "event: done") || !strings.Contains(sseText, `"测试转发"`) {
+		t.Fatalf("unexpected SSE body: %s", sseText)
 	}
 }

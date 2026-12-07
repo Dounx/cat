@@ -16,10 +16,10 @@ import {
   writeMockPayloadText,
 } from '../../mockEvent'
 import { useEditor } from '../../editor/context'
-import type { Rule, Run } from '../../types'
+import type { Rule, Run, TrialOutcome } from '../../types'
 
 const props = defineProps<{ buildRule: () => Rule }>()
-const emit = defineEmits<{ done: [result: { run: Run | null; error?: string }]; close: [] }>()
+const emit = defineEmits<{ done: [result: TrialOutcome]; close: [] }>()
 
 const hub = useHub()
 const { sourceInstances, triggers, allListening, eventsOf, scopedEvents, testEventId } = useEditor()
@@ -145,20 +145,24 @@ async function tryOut() {
     rule: props.buildRule(),
     dry_run: dryRun.value,
   }
+  let testedEventId: string | undefined
+  let testedEvent: TrialOutcome['event']
   if (tryMode.value === 'history') {
     const id = testEventId.value || scopedEvents.value[0]?.id
     if (!id) return hub.notify('还没有收到过可以用来试的事件', true)
     payload.event_id = id
+    testedEventId = id
   } else {
     if (mockParsed.value.error || !mockParsed.value.event) {
       return hub.notify(mockParsed.value.error || '模拟事件格式不正确', true)
     }
     payload.event = mockParsed.value.event
+    testedEvent = mockParsed.value.event
   }
   tryBusy.value = true
   try {
     const out = await hub.run(() => post<{ run: Run | null; error?: string }>('/rules/try', payload))
-    if (out) emit('done', out)
+    if (out) emit('done', { ...out, event_id: testedEventId, event: testedEvent })
   } finally {
     tryBusy.value = false
   }

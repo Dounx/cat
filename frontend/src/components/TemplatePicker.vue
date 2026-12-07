@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId } from 'vue'
-import { ArrowLeft, Check, ChevronRight, Plus, X } from 'lucide-vue-next'
+import { ArrowLeft, Check, ChevronRight, Plus, Sparkles, X } from 'lucide-vue-next'
 import { useHub } from '../hub'
 import type { Plugin, Rule } from '../types'
 import { templates, type Need, type Template } from '../templates'
@@ -8,7 +8,10 @@ import { useOverlay } from '../composables/useOverlay'
 import ConnectDialog from './ConnectDialog.vue'
 
 const props = defineProps<{ inline?: boolean }>()
-const emit = defineEmits<{ start: [rule: Rule]; close: [] }>()
+const emit = defineEmits<{
+  start: [rule: Rule, options?: { openAssist?: boolean; assistPrompt?: string }]
+  close: []
+}>()
 const hub = useHub()
 const panelEl = ref<HTMLElement | null>(null)
 const titleId = useId()
@@ -19,6 +22,16 @@ const picked = ref<Template | null>(null)
 const chosen = reactive<Record<string, string>>({})
 const connecting = ref<null | { need: Need; plugin: Plugin }>(null)
 const adding = ref('')
+const aiPrompt = ref('')
+function startWithAI() {
+  const prompt = aiPrompt.value.trim()
+  aiPrompt.value = ''
+  emit(
+    'start',
+    { id: '', name: '', enabled: true, sources: [], types: [], condition: '', steps: [] },
+    { openAssist: true, assistPrompt: prompt || undefined },
+  )
+}
 
 const fitting = (n: Need) =>
   hub.instances
@@ -83,21 +96,35 @@ function start() {
 
       <div :class="inline ? '' : 'flex-1 overflow-y-auto p-3'">
         <Transition name="swap" mode="out-in">
-          <div v-if="!picked" key="grid" class="grid gap-2.5" :class="inline ? 'sm:grid-cols-2' : ''">
-            <button
-              v-for="(t, idx) in templates"
-              :key="t.id"
-              class="card card-link flex items-center gap-3 px-4 py-3 text-left"
-              :class="{ 'sm:col-span-2': inline && templates.length % 2 === 1 && idx === templates.length - 1 }"
-              @click="pick(t)"
-            >
-              <span class="glyph"><component :is="t.icon" :size="16" /></span>
-              <span class="min-w-0 flex-1">
-                <span class="block text-sm font-medium">{{ t.title }}</span>
-                <span class="block text-xs text-mute">{{ t.about }}</span>
-              </span>
-              <ChevronRight :size="15" class="shrink-0 text-faint" />
-            </button>
+          <div v-if="!picked" key="grid" class="space-y-3">
+            <form class="card ai-box flex items-center gap-2.5 px-3.5 py-2.5" @submit.prevent="startWithAI">
+              <span class="glyph"><Sparkles :size="16" /></span>
+              <input
+                v-model="aiPrompt"
+                class="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-mute/75"
+                placeholder="用一句话描述你想做什么，让 AI 帮你搭好规则…"
+                aria-label="描述你想创建的规则"
+              />
+              <button type="submit" class="btn btn-primary shrink-0 !px-3 !py-1.5 text-xs">
+                <Sparkles :size="13" />AI 编写
+              </button>
+            </form>
+            <div class="grid gap-2.5" :class="inline ? 'sm:grid-cols-2' : ''">
+              <button
+                v-for="(t, idx) in templates"
+                :key="t.id"
+                class="card card-link flex items-center gap-3 px-4 py-3 text-left"
+                :class="{ 'sm:col-span-2': inline && templates.length % 2 === 1 && idx === templates.length - 1 }"
+                @click="pick(t)"
+              >
+                <span class="glyph"><component :is="t.icon" :size="16" /></span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-sm font-medium">{{ t.title }}</span>
+                  <span class="block text-xs text-mute">{{ t.about }}</span>
+                </span>
+                <ChevronRight :size="15" class="shrink-0 text-faint" />
+              </button>
+            </div>
           </div>
 
           <div v-else key="needs" class="space-y-4" :class="inline ? '' : 'p-2'">
@@ -179,5 +206,15 @@ function start() {
   border-radius: 9px;
   background: var(--color-accent-soft);
   color: var(--color-accent);
+}
+.ai-box {
+  border-color: color-mix(in srgb, var(--color-accent) 26%, var(--color-line));
+  transition:
+    border-color 0.14s,
+    box-shadow 0.14s;
+}
+.ai-box:focus-within {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 16%, transparent);
 }
 </style>

@@ -148,6 +148,13 @@ export interface Run {
   rule?: Rule
 }
 
+export interface TrialOutcome {
+  run: Run | null
+  error?: string
+  event_id?: string
+  event?: Partial<HubEvent>
+}
+
 export type UpdateChannel = 'latest' | 'stable'
 
 export interface Update {

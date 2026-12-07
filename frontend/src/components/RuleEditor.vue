@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
   ArrowLeft,
   ClipboardPaste,
@@ -13,6 +13,7 @@ import {
   Redo2,
   Settings2,
   Share2,
+  Sparkles,
   Trash2,
   Undo2,
   Unlink,
@@ -22,7 +23,7 @@ import {
 import { useHub } from '../hub'
 import { del, post, put } from '../api'
 import { activeConfirm, confirmAction } from '../confirm'
-import type { Rule, Run } from '../types'
+import type { Plugin, Rule, TrialOutcome } from '../types'
 import { picksFor } from '../picks'
 import { ELSE, NODE_H, NODE_W, choicesOf, clipboard, fromRule, outcomes, toRule, type Doc, type ENode } from '../graph'
 import { createEditor, provideEditor } from '../editor/context'
@@ -34,12 +35,13 @@ import FlowCanvas, { type CanvasNode, type Point } from './FlowCanvas.vue'
 import ConnectDialog from './ConnectDialog.vue'
 import RuleExport from './RuleExport.vue'
 import ActionPanel from './rule/ActionPanel.vue'
+import AssistPanel from './rule/AssistPanel.vue'
 import ConditionPanel from './rule/ConditionPanel.vue'
 import NodePicker from './rule/NodePicker.vue'
 import TriggerPanel from './rule/TriggerPanel.vue'
 import TryRuleModal from './rule/TryRuleModal.vue'
 
-const props = defineProps<{ rule: Rule }>()
+const props = defineProps<{ rule: Rule; openAssist?: boolean; assistPrompt?: string }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const hub = useHub()
 
@@ -48,7 +50,9 @@ const declared = new Set(hub.plugins.flatMap((p) => p.events?.map((e) => e.type)
 const doc = reactive<Doc>(fromRule(props.rule, declared))
 const canvas = ref<InstanceType<typeof FlowCanvas>>()
 
-const sel = ref<string | null>(props.rule.id ? null : (doc.nodes[0]?.id ?? null))
+const assisting = ref(!!props.openAssist)
+const assistRef = ref<InstanceType<typeof AssistPanel>>()
+const sel = ref<string | null>(props.openAssist || props.rule.id ? null : (doc.nodes[0]?.id ?? null))
 const PANEL_W = 468
 const panels = { trigger: TriggerPanel, condition: ConditionPanel, action: ActionPanel }
 
@@ -78,7 +82,7 @@ function buildCurrentRule(): Rule {
   settle()
   return toRule(doc, props.rule, (t) => !!triggerSchema(t))
 }
-function onTrialDone(out: { run: Run | null; error?: string }) {
+function onTrialDone(out: TrialOutcome) {
   trying.value = false
   trial.value = out
   sel.value = null
@@ -98,6 +102,50 @@ const trialText = computed(() => {
     ? `试运行完成：${t.run.steps.length} 步里有 ${failed} 步失败，点红色的节点看原因`
     : `试运行成功：执行了 ${t.run.steps.length} 步，亮起的连线是走过的路径，点节点看结果`
 })
+
+const trialHasProblem = computed(
+  () =>
+    !!trial.value &&
+    (!!trial.value.error ||
+      !trial.value.run ||
+      trial.value.run.status === 'error' ||
+      trial.value.run.steps.some((s) => !!s.error)),
+)
+const hasMeaningfulNodes = computed(
+  () =>
+    doc.nodes.length > 1 ||
+    doc.nodes.some((n) => n.kind !== 'trigger' || n.sources.length > 0 || n.pickedTypes.length > 0 || !!n.otherTypes),
+)
+function toggleAssist() {
+  if (assisting.value && !node.value) {
+    assisting.value = false
+    return
+  }
+  sel.value = null
+  assisting.value = true
+  nextTick(() => assistRef.value?.focusInput())
+}
+function askAssistAboutTrial() {
+  sel.value = null
+  assisting.value = true
+  nextTick(() => assistRef.value?.send('分析刚才试运行为什么没通过，并帮我修好'))
+}
+function applyAssistRule(nextRule: Rule) {
+  settle()
+  const nextDoc = fromRule(nextRule, declared)
+  doc.name = nextDoc.name
+  doc.enabled = nextDoc.enabled
+  doc.nodes.splice(0, doc.nodes.length, ...nextDoc.nodes)
+  doc.edges.splice(0, doc.edges.length, ...nextDoc.edges)
+  if (sel.value && !doc.nodes.some((n) => n.id === sel.value)) sel.value = null
+  trial.value = null
+  settle()
+  nextTick(() => canvas.value?.fit())
+  hub.notify('已应用到草稿，可随时撤销或试运行')
+}
+function connectAssistPlugin(p: Plugin) {
+  editor.connect(p, () => {})
+}
 
 const nodes = computed<CanvasNode[]>(() => doc.nodes.map(editor.canvasNode))
 
@@ -216,6 +264,11 @@ function interceptEscape(): boolean {
   if (sel.value) {
     ;(document.activeElement as HTMLElement | null)?.blur?.()
     sel.value = null
+    return true
+  }
+  if (assisting.value) {
+    ;(document.activeElement as HTMLElement | null)?.blur?.()
+    assisting.value = false
     return true
   }
   return false
@@ -338,6 +391,15 @@ async function remove() {
           <button title="不用保存，拿历史事件或模拟事件把这条规则跑一遍" aria-label="试运行" @click="openTry">
             <FlaskConical :size="14" /><span class="hidden lg:inline">试运行</span>
           </button>
+          <i />
+          <button
+            :class="{ on: assisting && !node }"
+            title="用自然语言让 AI 帮忙起草、修改或排查当前规则"
+            aria-label="AI 助手"
+            @click="toggleAssist"
+          >
+            <Sparkles :size="14" /><span class="hidden lg:inline">AI 助手</span>
+          </button>
         </div>
 
         <div class="flex shrink-0 items-center justify-end gap-2 lg:flex-1">
@@ -371,14 +433,18 @@ async function remove() {
       :edges="doc.edges"
       :selected="sel"
       :lit="editor.trialPath.value.lit"
-      :pad-right="node ? PANEL_W : 0"
+      :pad-right="node || assisting ? PANEL_W : 0"
       @select="sel = $event"
       @move="onMove"
       @connect="connect"
       @spawn="onSpawn"
       @menu="onMenu"
     />
-    <p v-if="trial && !node" class="hint trial" :class="{ bad: trial.error || trial.run?.status === 'error' }">
+    <p
+      v-if="trial && !node && !assisting"
+      class="hint trial"
+      :class="{ bad: trial.error || trial.run?.status === 'error' }"
+    >
       <span
         class="dot"
         :class="
@@ -386,11 +452,18 @@ async function remove() {
         "
       />
       {{ trialText }}
+      <button
+        v-if="trialHasProblem"
+        class="ml-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent hover:opacity-85"
+        @click="askAssistAboutTrial"
+      >
+        <Sparkles :size="11" />问 AI 排查
+      </button>
       <button class="ml-1 cursor-pointer text-mute hover:text-ink" aria-label="清除试运行结果" @click="trial = null">
         <X :size="13" />
       </button>
     </p>
-    <p v-else-if="!node" class="hint">
+    <p v-else-if="!node && !assisting" class="hint">
       拖动节点右侧的圆点连线，点一下圆点添加下一步 · 右键查看更多操作 · 滚轮平移，{{ mod === '⌘' ? '⌘' : 'Ctrl' }} +
       滚轮缩放
     </p>
@@ -430,6 +503,27 @@ async function remove() {
         :style="{ width: PANEL_W - 24 + 'px' }"
       >
         <component :is="panels[node.kind]" :node="node" @remove="removeNode(node.id)" />
+      </aside>
+    </Transition>
+    <Transition name="panel">
+      <aside
+        v-show="assisting && !node"
+        class="pop absolute top-3 right-3 bottom-3 flex max-w-[calc(100%-1.5rem)] flex-col overflow-hidden p-4"
+        :style="{ width: PANEL_W - 24 + 'px' }"
+      >
+        <AssistPanel
+          ref="assistRef"
+          :build-rule="buildCurrentRule"
+          :trial="trial"
+          :trial-text="trialText"
+          :initial-prompt="props.assistPrompt"
+          :has-nodes="hasMeaningfulNodes"
+          @close="assisting = false"
+          @apply="applyAssistRule"
+          @try-rule="openTry"
+          @clear-trial="trial = null"
+          @connect="connectAssistPlugin"
+        />
       </aside>
     </Transition>
   </Drawer>
@@ -489,6 +583,10 @@ async function remove() {
   background: var(--seg-thumb);
   box-shadow: var(--seg-edge);
   color: var(--color-ink);
+}
+.tools > button.on {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
 }
 .tools > button:active {
   transform: scale(0.95);

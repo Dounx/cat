@@ -16,12 +16,14 @@ const hub = useHub()
 const route = useRoute()
 const router = useRouter()
 const editing = ref<Rule | null>(null)
+const editingOptions = ref<{ openAssist?: boolean; assistPrompt?: string }>({})
 const editingKey = ref(0)
 const choosing = ref(false)
 const importing = ref(false)
 
-function openRule(rule: Rule) {
+function openRule(rule: Rule, options: { openAssist?: boolean; assistPrompt?: string } = {}) {
   editingKey.value++
+  editingOptions.value = options
   editing.value = rule
 }
 
@@ -43,9 +45,9 @@ function onSaved() {
   editing.value = null
   hub.reloadRules()
 }
-function start(rule: Rule) {
+function start(rule: Rule, options?: { openAssist?: boolean; assistPrompt?: string }) {
   choosing.value = importing.value = false
-  openRule(rule)
+  openRule(rule, options)
 }
 
 watch(
@@ -207,7 +209,15 @@ function describe(r: Rule): string {
       <RuleImport v-if="importing" @start="start" @close="importing = false" />
     </Transition>
     <Transition name="drawer">
-      <RuleEditor v-if="editing" :key="editingKey" :rule="editing" @close="editing = null" @saved="onSaved" />
+      <RuleEditor
+        v-if="editing"
+        :key="editingKey"
+        :rule="editing"
+        :open-assist="editingOptions.openAssist"
+        :assist-prompt="editingOptions.assistPrompt"
+        @close="editing = null"
+        @saved="onSaved"
+      />
     </Transition>
   </div>
 </template>

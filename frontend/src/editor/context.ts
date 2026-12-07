@@ -22,7 +22,7 @@ import { useHub } from '../hub'
 import { commonFields, operators } from '../condition'
 import { ELSE, outcomes, tracePath, typesOf, upstreamActions, type Doc, type ENode } from '../graph'
 import { fieldLabel, isKnownField } from '../labels'
-import type { ActionSpec, Run, Visit } from '../types'
+import type { ActionSpec, TrialOutcome, Visit } from '../types'
 import type { CanvasNode } from '../components/FlowCanvas.vue'
 import type { VarGroup } from '../components/VarPicker.vue'
 import { SELF, SOURCE, kindIcon, usePicking } from './picking'
@@ -172,7 +172,7 @@ export function createEditor(doc: Doc, sel: Ref<string | null>) {
     return p.singleton ? Wrench : kindIcon[p.category]
   }
 
-  const trial = ref<null | { run: Run | null; error?: string }>(null)
+  const trial = ref<null | TrialOutcome>(null)
   const trialSteps = (id: string) => trial.value?.run?.steps.filter((s) => s.id === id) || []
   const trialStep = (id: string) => trialSteps(id).pop()
   const trialPath = computed(() => tracePath(doc, trial.value?.run?.trace))
