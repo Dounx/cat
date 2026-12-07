@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Activity, ArrowUpCircle, Check, ChevronDown, Plug, RefreshCw, Settings, Workflow, X } from 'lucide-vue-next'
 import { useHub } from './hub'
-import { get, post, put } from './api'
+import { post, put } from './api'
 import type { Update, UpdateChannel } from './types'
 
 const hub = useHub()
@@ -31,10 +31,18 @@ watch(
   () => [hub.troubled.length > 0, hub.pendingApprovals.length],
   () => nextTick(placeThumb),
 )
+function onDesktopLinkClick(e: MouseEvent) {
+  if (!hub.desktop) return
+  const link = (e.target as HTMLElement | null)?.closest?.('a[target="_blank"]') as HTMLAnchorElement | null
+  if (!link) return
+  e.preventDefault()
+  post('/open-url', { url: link.href }).catch((err) => hub.notify(err.message, true))
+}
 onBeforeUnmount(() => {
   window.removeEventListener('resize', placeThumb)
   document.removeEventListener('pointerdown', onOutsidePointer)
   document.removeEventListener('keydown', onEscape)
+  document.removeEventListener('click', onDesktopLinkClick)
 })
 
 const nav = [
@@ -102,21 +110,14 @@ async function login() {
   }
 }
 
-onMounted(async () => {
-  hub.init()
+onMounted(() => {
+  void hub.init()
   window.addEventListener('resize', placeThumb)
   document.addEventListener('pointerdown', onOutsidePointer)
   document.addEventListener('keydown', onEscape)
+  document.addEventListener('click', onDesktopLinkClick)
   router.isReady().then(() => nextTick(placeThumb))
   document.fonts?.ready.then(placeThumb)
-  const status = await get<{ desktop?: boolean }>('/status').catch(() => ({ desktop: false }))
-  if (!status.desktop) return
-  document.addEventListener('click', (e) => {
-    const link = (e.target as HTMLElement).closest?.('a[target="_blank"]') as HTMLAnchorElement | null
-    if (!link) return
-    e.preventDefault()
-    post('/open-url', { url: link.href }).catch((err) => hub.notify(err.message, true))
-  })
 })
 </script>
 
@@ -279,6 +280,18 @@ onMounted(async () => {
           <component :is="Component" />
         </Transition>
       </RouterView>
+      <div v-else-if="hub.loadError" class="flex h-full items-center justify-center p-6">
+        <div class="card flex max-w-sm flex-col items-center gap-3 px-6 py-7 text-center">
+          <p class="text-sm font-medium text-ink">加载失败</p>
+          <p class="text-xs text-mute">{{ hub.loadError }}</p>
+          <button class="btn btn-primary mt-1" :disabled="hub.loading" @click="hub.reload()">
+            <RefreshCw :size="14" :class="{ spin: hub.loading }" />重新加载
+          </button>
+        </div>
+      </div>
+      <div v-else-if="!hub.needAuth" class="flex h-full items-center justify-center gap-2 text-sm text-mute">
+        <RefreshCw :size="15" class="spin text-faint" />正在加载…
+      </div>
     </main>
 
     <Transition name="toast">

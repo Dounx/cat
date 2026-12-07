@@ -10,5 +10,6 @@ export const router = createRouter({
     { path: '/settings', component: () => import('./views/SettingsView.vue') },
     { path: '/events', redirect: '/activity' },
     { path: '/runs', redirect: (to) => ({ path: '/activity', query: to.query.id ? { run: to.query.id } : {} }) },
+    { path: '/:pathMatch(.*)*', redirect: '/rules' },
   ],
 })

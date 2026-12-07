@@ -10,7 +10,6 @@ import BackupDrawer from '../components/BackupDrawer.vue'
 
 const hub = useHub()
 const origin = location.origin
-const isDesktop = ref(false)
 const backupOpen = ref(false)
 
 const publicURL = ref<string | null>(null)
@@ -48,16 +47,21 @@ async function openLogs() {
   await hub.run(() => post('/open-logs'))
 }
 
-onMounted(async () => {
-  loadMarketInfo()
-  const st = await get<{ desktop?: boolean }>('/status').catch(() => ({ desktop: false }))
-  isDesktop.value = !!st.desktop
+onMounted(() => {
+  void loadMarketInfo()
 })
 </script>
 
 <template>
   <div class="flex h-full flex-col">
-    <PageHeader title="设置" hint="把 Cat 接入外部 AI 应用，以及对外地址、插件市场、备份迁移与日志" />
+    <PageHeader
+      title="设置"
+      :hint="
+        hub.desktop
+          ? '把 Cat 接入外部 AI 应用，以及对外地址、插件市场、备份迁移与日志'
+          : '把 Cat 接入外部 AI 应用，以及对外地址、插件市场与备份迁移'
+      "
+    />
 
     <div class="gutter flex-1 space-y-8 overflow-y-auto pb-10">
       <McpPanel />
@@ -107,7 +111,7 @@ onMounted(async () => {
       </section>
 
       <section>
-        <h2 class="mb-3 text-sm font-semibold">数据与日志</h2>
+        <h2 class="mb-3 text-sm font-semibold">{{ hub.desktop ? '数据与日志' : '数据与备份' }}</h2>
         <div class="list">
           <div class="row flex items-center gap-4 px-4 py-3">
             <div class="min-w-0 flex-1">
@@ -119,7 +123,7 @@ onMounted(async () => {
             <button class="btn shrink-0" @click="backupOpen = true"><Archive :size="14" />备份与迁移</button>
           </div>
 
-          <div v-if="isDesktop" class="row flex items-center gap-4 px-4 py-3">
+          <div v-if="hub.desktop" class="row flex items-center gap-4 px-4 py-3">
             <div class="min-w-0 flex-1">
               <div class="text-sm font-medium">本地日志目录</div>
               <p class="mt-0.5 text-xs text-mute">在系统文件管理器中打开 Cat 的本地运行日志文件夹，便于排查问题。</p>

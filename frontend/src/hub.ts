@@ -8,6 +8,16 @@ let statsRefreshTimer: ReturnType<typeof setTimeout> | undefined
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 let toastRemaining = 0
 let toastStartedAt = 0
+let stream: EventSource | null = null
+let hadStreamOpen = false
+
+function parseJSON<T>(raw: string): T | null {
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    return null
+  }
+}
 
 export const useHub = defineStore('hub', {
   state: () => ({
@@ -23,6 +33,9 @@ export const useHub = defineStore('hub', {
     connected: false,
     needAuth: false,
     loaded: false,
+    loading: false,
+    loadError: '',
+    desktop: false,
     toast: null as null | { text: string; bad: boolean },
     signals: {} as Record<string, unknown>,
     lastLog: null as LogEntry | null,
@@ -53,8 +66,10 @@ export const useHub = defineStore('hub', {
       this.listen()
     },
     async reload() {
+      this.loading = true
+      this.loadError = ''
       try {
-        const [plugins, instances, rules, events, runs, settings, approvals] = await Promise.all([
+        const [plugins, instances, rules, events, runs, settings, approvals, status] = await Promise.all([
           get<Plugin[]>('/plugins'),
           get<Instance[]>('/instances'),
           get<Rule[]>('/rules'),
@@ -62,12 +77,27 @@ export const useHub = defineStore('hub', {
           get<Run[]>('/runs?limit=200'),
           get<{ public_url: string; market_url?: string }>('/settings'),
           get<ApprovalRequest[]>('/approvals').catch(() => [] as ApprovalRequest[]),
+          get<{ desktop?: boolean }>('/status').catch(() => ({ desktop: false })),
         ])
-        Object.assign(this, { plugins, instances, rules, events, runs, approvals, loaded: true, needAuth: false })
+        Object.assign(this, {
+          plugins,
+          instances,
+          rules,
+          events,
+          runs,
+          approvals,
+          desktop: !!status.desktop,
+          loaded: true,
+          needAuth: false,
+        })
         this.publicURL = settings.public_url
         this.marketURL = settings.market_url || ''
         this.update = await get<Update>('/update')
-      } catch {}
+      } catch (e: any) {
+        if (!this.needAuth) this.loadError = e?.message || '无法连接到 Cat 服务'
+      } finally {
+        this.loading = false
+      }
     },
     upsertApproval(req: ApprovalRequest) {
       const i = this.approvals.findIndex((a) => a.id === req.id)
@@ -108,25 +138,35 @@ export const useHub = defineStore('hub', {
       this.instances = await get<Instance[]>('/instances')
     },
     listen() {
+      stream?.close()
       const es = new EventSource('/api/stream')
+      stream = es
       es.onopen = () => {
-        if (!this.connected && this.update.version) {
-          const was = this.update.version
-          get<Update>('/update')
-            .then((u) => (u.version === was ? (this.update = u) : location.reload()))
-            .catch(() => {})
-        }
+        const reconnected = hadStreamOpen && !this.connected
+        hadStreamOpen = true
         this.connected = true
+        if (reconnected) {
+          if (this.update.version) {
+            const was = this.update.version
+            get<Update>('/update')
+              .then((u) => (u.version === was ? (this.update = u) : location.reload()))
+              .catch(() => {})
+          }
+          void this.reload()
+        }
       }
       es.onerror = () => {
         this.connected = false
       }
       es.addEventListener('event', (m) => {
-        this.events.unshift(JSON.parse((m as MessageEvent).data))
+        const ev = parseJSON<HubEvent>((m as MessageEvent).data)
+        if (!ev) return
+        this.events.unshift(ev)
         if (this.events.length > MAX_EVENTS) this.events.length = MAX_EVENTS
       })
       es.addEventListener('run', (m) => {
-        const run: Run = JSON.parse((m as MessageEvent).data)
+        const run = parseJSON<Run>((m as MessageEvent).data)
+        if (!run) return
         const i = this.runs.findIndex((r) => r.id === run.id)
         if (i >= 0) this.runs[i] = run
         else this.runs.unshift(run)
@@ -135,24 +175,29 @@ export const useHub = defineStore('hub', {
         this.scheduleRuleStatsRefresh()
       })
       es.addEventListener('instance', (m) => {
-        const inst: Instance = JSON.parse((m as MessageEvent).data)
+        const inst = parseJSON<Instance>((m as MessageEvent).data)
+        if (!inst) return
         const i = this.instances.findIndex((x) => x.id === inst.id)
         if (i >= 0) this.instances[i] = inst
         else this.instances.push(inst)
       })
       es.addEventListener('rules', () => void this.reloadRules())
       es.addEventListener('update', (m) => {
-        this.update = JSON.parse((m as MessageEvent).data)
+        const u = parseJSON<Update>((m as MessageEvent).data)
+        if (u) this.update = u
       })
       es.addEventListener('log', (m) => {
-        this.lastLog = JSON.parse((m as MessageEvent).data)
+        const log = parseJSON<LogEntry>((m as MessageEvent).data)
+        if (log) this.lastLog = log
       })
       es.addEventListener('approval', (m) => {
-        this.upsertApproval(JSON.parse((m as MessageEvent).data))
+        const ap = parseJSON<ApprovalRequest>((m as MessageEvent).data)
+        if (ap) this.upsertApproval(ap)
       })
       for (const kind of ['setup', 'download', 'plugins']) {
         es.addEventListener(kind, (m) => {
-          this.signals[kind] = JSON.parse((m as MessageEvent).data)
+          const sig = parseJSON<unknown>((m as MessageEvent).data)
+          if (sig !== null) this.signals[kind] = sig
         })
       }
     },
