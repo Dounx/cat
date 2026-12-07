@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, ref, toRaw, useId, watch } from 'vue'
 import { History, List } from 'lucide-vue-next'
 import { get } from '../api'
 import type { Schema } from '../types'
@@ -40,7 +40,7 @@ watch(
     const nextDrafts = { ...jsonDrafts.value }
     const nextErrors = { ...jsonErrors.value }
     for (const key of new Set([...Object.keys(nextDrafts), ...Object.keys(nextErrors)])) {
-      const external = val?.[key]
+      const external = toRaw(val?.[key])
       if (!lastEmittedJSON.has(key) || lastEmittedJSON.get(key) !== external) {
         if (key in nextDrafts) {
           delete nextDrafts[key]
