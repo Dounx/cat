@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, type Component } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, useId, watch, type Component } from 'vue'
 import { Maximize, Minus, Plus } from 'lucide-vue-next'
 import { ELSE, NODE_H as H, NODE_W as W, edgeKey } from '../graph'
 import type { GraphEdge } from '../types'
@@ -41,9 +41,25 @@ const emit = defineEmits<{
 }>()
 
 const root = ref<HTMLElement>()
+const markerId = `wire-tip-${useId()}`
 const view = reactive({ x: 0, y: 0, k: 1 })
 const MIN = 0.3
 const MAX = 2
+const gliding = ref(false)
+let glideTimer: number | undefined
+
+function startGlide() {
+  gliding.value = true
+  clearTimeout(glideTimer)
+  glideTimer = window.setTimeout(() => {
+    gliding.value = false
+  }, 240)
+}
+function stopGlide() {
+  if (!gliding.value) return
+  clearTimeout(glideTimer)
+  gliding.value = false
+}
 
 const outsOf = (n: CanvasNode) => (n.outs?.length ? n.outs : [{ branch: '' }])
 const heightOf = (n: CanvasNode) => Math.max(H, outsOf(n).length * 20 + 16)
@@ -84,20 +100,30 @@ function point(e: { clientX: number; clientY: number }): Point {
 }
 
 const pulling = ref<null | { from: string; branch: string; a: Point; b: Point }>(null)
+const hoverTarget = ref('')
 const dragging = ref('')
 const busy = ref(false)
 let gesture: null | { move: (e: PointerEvent) => void; up: (e: PointerEvent, moved: boolean) => void } = null
 let start = { x: 0, y: 0 }
 let moved = false
 
+function clearPointerListeners() {
+  window.removeEventListener('pointermove', onMove)
+  window.removeEventListener('pointerup', onUp)
+  window.removeEventListener('pointercancel', onCancel)
+  window.removeEventListener('blur', onCancel)
+}
 function begin(e: PointerEvent, g: NonNullable<typeof gesture>) {
   if (e.button !== 0) return
+  stopGlide()
   gesture = g
   busy.value = true
   start = { x: e.clientX, y: e.clientY }
   moved = false
   window.addEventListener('pointermove', onMove)
   window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onCancel)
+  window.addEventListener('blur', onCancel)
 }
 function onMove(e: PointerEvent) {
   if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return
@@ -105,16 +131,23 @@ function onMove(e: PointerEvent) {
   gesture?.move(e)
 }
 function onUp(e: PointerEvent) {
-  window.removeEventListener('pointermove', onMove)
-  window.removeEventListener('pointerup', onUp)
+  clearPointerListeners()
   const g = gesture
   gesture = null
   busy.value = false
   g?.up(e, moved)
 }
+function onCancel() {
+  clearPointerListeners()
+  gesture = null
+  busy.value = false
+  dragging.value = ''
+  pulling.value = null
+  hoverTarget.value = ''
+}
 onBeforeUnmount(() => {
-  window.removeEventListener('pointermove', onMove)
-  window.removeEventListener('pointerup', onUp)
+  clearPointerListeners()
+  clearTimeout(glideTimer)
 })
 
 function downNode(e: PointerEvent, n: CanvasNode) {
@@ -143,10 +176,16 @@ function downPort(e: PointerEvent, n: CanvasNode, port: { branch: string; y: num
   const a = { x: n.x + W, y: n.y + port.y }
   begin(e, {
     move(ev) {
-      pulling.value = { from: n.id, branch: port.branch, a, b: point(ev) }
+      const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-node]')
+      const to = over?.dataset.node
+      const target = to && to !== n.id ? byId.value.get(to) : undefined
+      hoverTarget.value = target ? target.id : ''
+      const b = target ? { x: target.x - 2, y: target.y + heightOf(target) / 2 } : point(ev)
+      pulling.value = { from: n.id, branch: port.branch, a, b }
     },
     up(ev, wasMoved) {
       pulling.value = null
+      hoverTarget.value = ''
       if (!wasMoved) return emit('spawn', n.id, port.branch, { x: n.x + W + 88, y: n.y + port.y - H / 2 }, ev)
       const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-node]')
       const to = over?.dataset.node
@@ -177,20 +216,28 @@ function zoomAt(k: number, cx: number, cy: number) {
   view.k = k
 }
 function onWheel(e: WheelEvent) {
+  stopGlide()
   const r = root.value!.getBoundingClientRect()
-  if (e.ctrlKey || e.metaKey) zoomAt(view.k * Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top)
-  else {
+  if (e.ctrlKey || e.metaKey) {
+    let dy = e.deltaY
+    if (e.deltaMode === 1) dy *= 16
+    else if (e.deltaMode === 2) dy *= 100
+    const clamped = Math.max(-40, Math.min(40, dy))
+    zoomAt(view.k * Math.exp(-clamped * 0.006), e.clientX - r.left, e.clientY - r.top)
+  } else {
     view.x -= e.deltaX
     view.y -= e.deltaY
   }
 }
 function zoom(factor: number) {
   const el = root.value!
+  startGlide()
   zoomAt(view.k * factor, (el.clientWidth - (props.padRight || 0)) / 2, el.clientHeight / 2)
 }
-function fit() {
+function fit(animate = true) {
   const el = root.value
   if (!el || !props.nodes.length) return
+  if (animate) startGlide()
   const pad = 56
   const w = Math.max(200, el.clientWidth - (props.padRight || 0))
   const h = el.clientHeight
@@ -220,15 +267,22 @@ watch(
     const right = el.clientWidth - (props.padRight || 0) - gap
     const x0 = n.x * view.k + view.x
     const y0 = n.y * view.k + view.y
-    if (x0 + W * view.k > right) view.x -= x0 + W * view.k - right
-    else if (x0 < gap) view.x += gap - x0
+    let dx = 0
+    let dy = 0
+    if (x0 + W * view.k > right) dx = -(x0 + W * view.k - right)
+    else if (x0 < gap) dx = gap - x0
     const h = heightOf(n) * view.k
-    if (y0 + h > el.clientHeight - gap) view.y -= y0 + h - (el.clientHeight - gap)
-    else if (y0 < gap) view.y += gap - y0
+    if (y0 + h > el.clientHeight - gap) dy = -(y0 + h - (el.clientHeight - gap))
+    else if (y0 < gap) dy = gap - y0
+    if (dx || dy) {
+      startGlide()
+      view.x += dx
+      view.y += dy
+    }
   },
   { flush: 'post' },
 )
-onMounted(fit)
+onMounted(() => fit(false))
 defineExpose({ fit, zoom, center })
 </script>
 
@@ -247,11 +301,12 @@ defineExpose({ fit, zoom, center })
   >
     <div
       class="absolute top-0 left-0 origin-top-left"
+      :class="{ gliding }"
       :style="{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }"
     >
       <svg class="pointer-events-none absolute overflow-visible" width="1" height="1">
         <defs>
-          <marker id="wire-tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+          <marker :id="markerId" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
             <path d="M 1 1 L 7 4 L 1 7" fill="none" stroke="context-stroke" stroke-width="1.5" />
           </marker>
         </defs>
@@ -261,7 +316,7 @@ defineExpose({ fit, zoom, center })
           class="wire"
           :class="{ on: selected === w.key, no: w.no, lit: lit?.has(w.key) }"
         >
-          <path class="line" :d="w.d" marker-end="url(#wire-tip)" />
+          <path class="line" :d="w.d" :marker-end="`url(#${markerId})`" />
           <path
             v-if="!readonly"
             class="hit"
@@ -280,6 +335,7 @@ defineExpose({ fit, zoom, center })
         class="node"
         :class="{
           on: selected === n.id,
+          target: hoverTarget === n.id,
           bad: n.bad,
           dim: n.dim,
           drag: dragging === n.id,
@@ -335,7 +391,7 @@ defineExpose({ fit, zoom, center })
       <button class="btn btn-ghost px-1.5" title="放大" aria-label="放大" @click="zoom(1.2)">
         <Plus :size="14" />
       </button>
-      <button class="btn btn-ghost px-1.5" title="适应窗口" aria-label="适应窗口" @click="fit">
+      <button class="btn btn-ghost px-1.5" title="适应窗口" aria-label="适应窗口" @click="fit()">
         <Maximize :size="14" />
       </button>
     </div>
@@ -352,6 +408,9 @@ defineExpose({ fit, zoom, center })
 }
 .canvas.panning {
   cursor: grabbing;
+}
+.gliding {
+  transition: transform 0.22s var(--ease-glide);
 }
 
 .wire .line {
@@ -412,6 +471,15 @@ defineExpose({ fit, zoom, center })
 .node.on {
   border-color: var(--color-accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 20%, transparent);
+}
+.node.target {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 28%, transparent);
+}
+.node.target .inlet {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  transform: translateY(-50%) scale(1.35);
 }
 .node.dim:not(.on) {
   opacity: 0.5;
@@ -485,6 +553,10 @@ defineExpose({ fit, zoom, center })
   border-radius: 50%;
   background: var(--color-surface);
   transform: translateY(-50%);
+  transition:
+    transform 0.14s var(--ease-snap),
+    border-color 0.12s,
+    background-color 0.12s;
 }
 .port {
   position: absolute;
