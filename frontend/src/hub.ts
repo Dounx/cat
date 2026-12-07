@@ -5,6 +5,9 @@ import type { ApprovalRequest, HubEvent, Instance, LogEntry, Plugin, Rule, RuleS
 const MAX_EVENTS = 500
 const MAX_RUNS = 300
 let statsRefreshTimer: ReturnType<typeof setTimeout> | undefined
+let toastTimer: ReturnType<typeof setTimeout> | undefined
+let toastRemaining = 0
+let toastStartedAt = 0
 
 export const useHub = defineStore('hub', {
   state: () => ({
@@ -154,13 +157,34 @@ export const useHub = defineStore('hub', {
       }
     },
     notify(text: string, bad = false) {
+      clearTimeout(toastTimer)
       this.toast = { text, bad }
-      setTimeout(
-        () => {
-          if (this.toast?.text === text) this.toast = null
-        },
-        bad ? 6000 : 2500,
-      )
+      toastRemaining = bad ? 6000 : 2500
+      toastStartedAt = Date.now()
+      toastTimer = setTimeout(() => {
+        this.toast = null
+        toastRemaining = 0
+      }, toastRemaining)
+    },
+    pauseToast() {
+      if (!this.toast || !toastTimer) return
+      clearTimeout(toastTimer)
+      toastTimer = undefined
+      toastRemaining = Math.max(400, toastRemaining - (Date.now() - toastStartedAt))
+    },
+    resumeToast() {
+      if (!this.toast || toastTimer) return
+      toastStartedAt = Date.now()
+      toastTimer = setTimeout(() => {
+        this.toast = null
+        toastRemaining = 0
+      }, toastRemaining || 1500)
+    },
+    dismissToast() {
+      clearTimeout(toastTimer)
+      toastTimer = undefined
+      toastRemaining = 0
+      this.toast = null
     },
     async run<T>(fn: () => Promise<T>, okText?: string): Promise<T | undefined> {
       try {

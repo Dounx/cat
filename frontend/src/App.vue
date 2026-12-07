@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Activity, ArrowUpCircle, Check, ChevronDown, Plug, RefreshCw, Settings, Workflow } from 'lucide-vue-next'
+import { Activity, ArrowUpCircle, Check, ChevronDown, Plug, RefreshCw, Settings, Workflow, X } from 'lucide-vue-next'
 import { useHub } from './hub'
 import { get, post, put } from './api'
 import type { Update, UpdateChannel } from './types'
@@ -284,9 +284,22 @@ onMounted(async () => {
     <Transition name="toast">
       <div
         v-if="hub.toast"
-        class="pop fixed bottom-6 left-1/2 z-50 flex max-w-[80vw] -translate-x-1/2 items-center gap-2 !rounded-full px-4 py-2 text-sm"
+        :role="hub.toast.bad ? 'alert' : 'status'"
+        :aria-live="hub.toast.bad ? 'assertive' : 'polite'"
+        class="pop fixed bottom-6 left-1/2 z-50 flex max-w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-2 rounded-xl px-3.5 py-2 text-sm"
+        @mouseenter="hub.pauseToast()"
+        @mouseleave="hub.resumeToast()"
       >
-        <span class="dot" :class="hub.toast.bad ? 'bad' : 'ok'" />{{ hub.toast.text }}
+        <span class="dot shrink-0" :class="hub.toast.bad ? 'bad' : 'ok'" />
+        <span class="min-w-0 break-words">{{ hub.toast.text }}</span>
+        <button
+          type="button"
+          class="-mr-1 inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-mute transition-colors hover:bg-[var(--hover)] hover:text-ink"
+          aria-label="关闭提示"
+          @click="hub.dismissToast()"
+        >
+          <X :size="13" />
+        </button>
       </div>
     </Transition>
 
