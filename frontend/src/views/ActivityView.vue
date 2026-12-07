@@ -1,35 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  Check,
-  ChevronRight,
-  Inbox,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  Search,
-  ShieldCheck,
-  Square,
-  Workflow,
-  X,
-} from 'lucide-vue-next'
+import { Check, ChevronRight, Inbox, RefreshCw, Search, ShieldCheck, X } from 'lucide-vue-next'
 import { useHub, clock, summarize, subscribeEvent, subscribeRun } from '../hub'
-import { get, post } from '../api'
+import { get } from '../api'
 import type { ApprovalRequest, HubEvent, Rule, Run, StepResult } from '../types'
 import { eventTitle } from '../labels'
-import { formatTokens, stepTokens, tokenBreakdown } from '../metrics'
-import {
-  blobURL,
-  formatBytes,
-  resumedLabel,
-  runDuration as duration,
-  runStatusDot as statusDot,
-  runStatusText as statusText,
-} from '../runMeta'
+import { runStatusDot as statusDot, runStatusText as statusText } from '../runMeta'
 import PageHeader from '../components/PageHeader.vue'
-import Drawer from '../components/Drawer.vue'
-import JsonView from '../components/JsonView.vue'
+import EventDetailDrawer from '../components/EventDetailDrawer.vue'
 import RunView from '../components/RunView.vue'
 
 const hub = useHub()
@@ -171,30 +150,9 @@ watch(keyword, () => {
   searchTimer = window.setTimeout(() => loadPage(false), 180)
 })
 
-const cancelling = ref<Record<string, boolean>>({})
-async function cancelRun(r: Run) {
-  if (cancelling.value[r.id]) return
-  cancelling.value = { ...cancelling.value, [r.id]: true }
-  try {
-    await post(`/runs/${encodeURIComponent(r.id)}/cancel`)
-  } catch (e: any) {
-    hub.notify(e.message || '停止失败', true)
-  } finally {
-    const next = { ...cancelling.value }
-    delete next[r.id]
-    cancelling.value = next
-  }
-}
-
 const approvalComments = ref<Record<string, string>>({})
 const deciding = ref<Record<string, boolean>>({})
 const approvalById = computed(() => new Map(hub.approvals.map((a) => [a.id, a])))
-const approvalStatusText: Record<ApprovalRequest['status'], string> = {
-  pending: '待人工确认',
-  approved: '已同意',
-  rejected: '已拒绝',
-  expired: '已超时',
-}
 function onApprovalKeydown(e: KeyboardEvent, req: ApprovalRequest) {
   if (e.isComposing || e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return
   e.preventDefault()
@@ -232,18 +190,6 @@ function approvalOfStep(s: StepResult): ApprovalRequest | undefined {
   const id = typeof s.output?.approval_id === 'string' ? s.output.approval_id : ''
   return id ? approvalById.value.get(id) : undefined
 }
-function heldDot(s: StepResult): string {
-  if (s.error) return 'bad'
-  if (s.held) {
-    if (s.instance === 'approval') {
-      const ap = approvalOfStep(s)
-      if (!ap || ap.status === 'pending') return 'warn'
-      return ap.status === 'approved' ? 'ok' : ''
-    }
-    if (s.instance === 'delay' || s.instance === 'collect') return 'warn'
-  }
-  return 'ok'
-}
 
 function outcome(e: HubEvent): { dot: string; text: string } | null {
   const runs = runsOf.value.get(e.id)
@@ -276,12 +222,6 @@ const outcomeByEvent = computed(() => {
   }
   return m
 })
-function stepTitle(s: StepResult): string {
-  if (s.action === 'condition' && !s.instance) return '条件'
-  if (s.action === 'loop' && !s.instance) return '循环'
-  const action = hub.pluginOf(hub.instanceOf(s.instance)?.plugin || '')?.actions?.find((a) => a.name === s.action)
-  return `${hub.instanceName(s.instance)} · ${action?.title || s.action}`
-}
 
 watch(selected, async (ev) => {
   viewing.value = null
@@ -307,9 +247,6 @@ async function view(r: Run) {
   if (full?.rule) viewing.value = { id: r.id, rule: full.rule }
 }
 
-function stepText(s: StepResult): string {
-  return typeof s.output?.text === 'string' ? s.output.text : ''
-}
 watch(
   () => route.query,
   async (q) => {
@@ -325,11 +262,6 @@ watch(
   },
   { immediate: true },
 )
-
-async function replay() {
-  const out = await hub.run(() => post<{ matched: number }>(`/events/${selected.value!.id}/replay`))
-  if (out) hub.notify(out.matched ? `已重放，触发了 ${out.matched} 条规则` : '已重放，没有规则被触发')
-}
 </script>
 
 <template>
@@ -481,225 +413,16 @@ async function replay() {
     </div>
 
     <Transition name="drawer">
-      <Drawer v-if="selected" :title="eventTitle(hub.plugins, selected)" wide @close="selected = null">
-        <template #actions>
-          <button class="btn" title="把这个事件再交给规则处理一遍" @click="replay"><RotateCcw :size="14" />重放</button>
-        </template>
-        <dl class="mb-4 grid grid-cols-[5rem_1fr] gap-y-1.5 text-sm">
-          <dt class="text-mute">时间</dt>
-          <dd>{{ new Date(selected.time).toLocaleString() }}</dd>
-          <dt class="text-mute">来自</dt>
-          <dd>{{ hub.instanceName(selected.source) }}</dd>
-          <template v-if="selected.actor"
-            ><dt class="text-mute">发送者</dt>
-            <dd>
-              {{ selected.actor.name || selected.actor.id }} <span class="chip ml-1">{{ selected.actor.id }}</span>
-            </dd></template
-          >
-          <template v-if="selected.conversation"
-            ><dt class="text-mute">会话</dt>
-            <dd>
-              {{ selected.conversation.name || selected.conversation.id }}
-              <span v-if="selected.conversation.name" class="chip ml-1">{{ selected.conversation.id }}</span>
-            </dd></template
-          >
-          <template v-if="summarize(selected) && typeof selected.payload.text === 'string'"
-            ><dt class="text-mute">内容</dt>
-            <dd class="whitespace-pre-wrap">{{ selected.payload.text }}</dd></template
-          >
-          <template v-if="Array.isArray(selected.payload?.attachments) && selected.payload.attachments.length">
-            <dt class="text-mute">附件</dt>
-            <dd class="flex flex-col gap-2">
-              <div
-                v-for="(att, idx) in selected.payload.attachments"
-                :key="att?.rel || att?.path || idx"
-                class="flex flex-col gap-1"
-              >
-                <a
-                  v-if="att?.rel && (att.kind === 'image' || String(att.mime || att.type || '').startsWith('image/'))"
-                  :href="blobURL(att.rel)"
-                  target="_blank"
-                  rel="noopener"
-                  class="inline-block w-fit overflow-hidden rounded border border-line bg-black/20"
-                >
-                  <img :src="blobURL(att.rel)" :alt="att.name || 'image'" class="max-h-48 max-w-full object-contain" />
-                </a>
-                <div class="flex flex-wrap items-center gap-2 text-xs">
-                  <a
-                    v-if="att?.rel"
-                    :href="blobURL(att.rel)"
-                    :download="att.name || undefined"
-                    target="_blank"
-                    rel="noopener"
-                    class="inline-flex items-center gap-1.5 rounded border border-line px-2 py-0.5 text-ink hover:border-mute"
-                  >
-                    <span>{{ att.name || '附件' }}</span>
-                    <span v-if="att.size" class="text-mute">({{ formatBytes(att.size) }})</span>
-                  </a>
-                  <span v-else class="inline-flex items-center gap-1.5 rounded border border-line px-2 py-0.5 text-ink">
-                    <span>{{ att?.name || att?.path || '附件' }}</span>
-                    <span v-if="att?.size" class="text-mute">({{ formatBytes(att.size) }})</span>
-                  </span>
-                  <span v-if="att?.mime || att?.type" class="text-mute">{{ att.mime || att.type }}</span>
-                </div>
-              </div>
-            </dd>
-          </template>
-        </dl>
-
-        <h3 class="label">规则对它做了什么</h3>
-        <div v-if="!selectedRuns.length" class="card flex items-center gap-3 px-4 py-3 text-sm">
-          <span class="min-w-0 flex-1 text-mute">没有规则被它触发。</span>
-          <RouterLink :to="{ path: '/rules', query: { event: selected.id } }" class="btn shrink-0">
-            <Plus :size="14" />用它建一条规则
-          </RouterLink>
-        </div>
-        <div v-for="r in selectedRuns" :key="r.id" class="mb-3 rounded-xl border border-line">
-          <div class="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-            <span class="min-w-0 truncate font-medium"
-              >{{ r.rule_name }}<span v-if="r.replay" class="chip ml-2">重放 / 试运行</span
-              ><span v-if="r.resumed" class="chip ml-2">{{ resumedLabel(r) }}</span></span
-            >
-            <span class="flex shrink-0 items-center gap-1.5 text-xs text-mute"
-              ><span class="dot" :class="statusDot[r.status]" />{{ statusText[r.status] }}
-              <template v-if="duration(r)">· {{ duration(r) }}</template>
-              <button
-                v-if="r.trace?.length"
-                class="btn ml-2"
-                title="在规则的图上看这次走过的路径和每个节点的结果"
-                @click="view(r)"
-              >
-                <Workflow :size="14" />看流程
-              </button></span
-            >
-          </div>
-          <div v-for="(s, i) in r.steps" :key="s.id + i" class="border-t border-line px-4 py-2.5">
-            <div class="flex items-center justify-between gap-3 text-sm">
-              <span class="flex min-w-0 items-center gap-2">
-                <span
-                  class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sunken text-[11px] text-mute tabular-nums"
-                  >{{ i + 1 }}</span
-                >
-                <span class="truncate">{{ stepTitle(s) }}</span>
-              </span>
-              <span class="flex shrink-0 items-center gap-1.5 font-mono text-xs text-mute">
-                <span class="dot" :class="s.running ? 'warn' : heldDot(s)" />
-                <template v-if="s.running">流式输出中 · {{ s.duration_ms }} ms</template>
-                <template v-else
-                  ><template v-if="s.attempts">试了 {{ s.attempts }} 次 · </template
-                  ><template v-if="stepTokens(s)"
-                    ><span :title="tokenBreakdown(stepTokens(s)!, '本步')"
-                      >{{ formatTokens(stepTokens(s)!.total) }} tokens</span
-                    >
-                    · </template
-                  >{{ s.duration_ms }} ms</template
-                >
-              </span>
-            </div>
-            <div v-if="s.error" class="mt-2 rounded-lg bg-bad/10 px-3 py-2 text-sm text-bad">
-              {{ s.error }}
-            </div>
-            <div
-              v-else-if="stepText(s)"
-              class="mt-2 rounded-lg border border-line bg-sunken/60 px-3 py-2 text-sm leading-relaxed text-ink"
-            >
-              <div class="max-h-60 overflow-y-auto whitespace-pre-wrap break-words">
-                {{ stepText(s) }}<span v-if="s.running" class="stream-caret" aria-hidden="true" />
-              </div>
-              <div v-if="!s.running && stepTokens(s)" class="mt-1.5 flex items-center gap-2 text-[11px] text-mute">
-                <span class="chip">
-                  Token：输入 {{ stepTokens(s)!.prompt }} · 输出 {{ stepTokens(s)!.completion }}
-                </span>
-                <span v-if="s.output?.streamed_message_id" class="chip">已流式更新回复</span>
-              </div>
-            </div>
-            <p v-if="s.held" class="mt-1.5 text-xs text-mute">
-              {{
-                typeof s.output?.note === 'string' && s.output.note
-                  ? s.output.note
-                  : `已收下，现在攒了 ${s.output?.count ?? '?'} 条。规则先停在这里，后面的等这一批发出时再运行。`
-              }}
-            </p>
-            <div
-              v-if="s.held && s.instance === 'approval' && approvalOfStep(s)"
-              class="mt-2 rounded-lg border border-line bg-sunken/60 px-3 py-2 text-xs"
-            >
-              <template v-if="approvalOfStep(s)!.status === 'pending'">
-                <div class="flex flex-wrap items-center gap-2">
-                  <input
-                    v-model="approvalComments[approvalOfStep(s)!.id]"
-                    class="input min-w-36 flex-1 bg-surface text-xs"
-                    placeholder="可选：填写审批备注…"
-                    :disabled="deciding[approvalOfStep(s)!.id]"
-                    @keydown="onApprovalKeydown($event, approvalOfStep(s)!)"
-                  />
-                  <button
-                    class="btn btn-danger !px-2.5 !py-1 !text-xs"
-                    :disabled="deciding[approvalOfStep(s)!.id]"
-                    @click="decide(approvalOfStep(s)!, 'reject')"
-                  >
-                    <X :size="13" />拒绝
-                  </button>
-                  <button
-                    class="btn btn-primary !px-2.5 !py-1 !text-xs"
-                    :disabled="deciding[approvalOfStep(s)!.id]"
-                    @click="decide(approvalOfStep(s)!, 'approve')"
-                  >
-                    <Check :size="13" />同意继续
-                  </button>
-                </div>
-              </template>
-              <div v-else class="flex flex-wrap items-center gap-2 text-mute">
-                <span class="chip">{{ approvalStatusText[approvalOfStep(s)!.status] }}</span>
-                <span v-if="approvalOfStep(s)!.comment">{{ approvalOfStep(s)!.comment }}</span>
-                <span v-if="approvalOfStep(s)!.decided_at" class="font-mono tabular-nums">{{
-                  clock(approvalOfStep(s)!.decided_at!)
-                }}</span>
-              </div>
-            </div>
-            <p
-              v-if="r.resumed === s.id && s.instance === 'approval' && s.output"
-              class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-mute"
-            >
-              <span class="chip">{{ s.output.approved ? '人工确认：已同意' : '人工确认：已拒绝' }}</span>
-              <span v-if="typeof s.output.comment === 'string' && s.output.comment">备注：{{ s.output.comment }}</span>
-            </p>
-            <details class="mt-1.5 text-xs text-mute">
-              <summary class="cursor-pointer">用了什么、得到什么</summary>
-              <h4 class="label mt-2">参数</h4>
-              <JsonView :value="s.params ?? {}" />
-              <h4 class="label mt-3">输出</h4>
-              <JsonView :value="s.output ?? null" />
-            </details>
-          </div>
-          <div
-            v-if="r.status === 'running'"
-            class="flex items-center justify-between gap-2 border-t border-line px-4 py-2.5 text-sm text-mute"
-          >
-            <span class="flex items-center gap-2"><span class="dot warn" />运行中…</span>
-            <button class="btn btn-danger" :disabled="cancelling[r.id]" title="停止这次运行" @click="cancelRun(r)">
-              <Square :size="12" />{{ cancelling[r.id] ? '正在停止…' : '停止' }}
-            </button>
-          </div>
-          <p v-if="r.status === 'cancelled'" class="border-t border-line px-4 py-2.5 text-sm text-mute">
-            已手动停止这次运行。
-          </p>
-          <p v-if="r.status === 'interrupted'" class="border-t border-line px-4 py-2.5 text-sm text-bad">
-            Cat 在这次运行跑完之前退出了，后面的没有再执行。
-          </p>
-        </div>
-
-        <details class="mt-4">
-          <summary class="label cursor-pointer">完整数据</summary>
-          <p class="mb-2 text-xs text-mute">
-            规则里能用到的全部字段。事件类型 <code class="chip">{{ selected.type }}</code
-            >，事件 ID <code class="chip">{{ selected.id }}</code>
-          </p>
-          <JsonView :value="selected.payload" />
-          <h4 class="label mt-3">平台发来的原始数据</h4>
-          <JsonView :value="selected.raw ?? null" />
-        </details>
-      </Drawer>
+      <EventDetailDrawer
+        v-if="selected"
+        :event="selected"
+        :runs="selectedRuns"
+        :approval-comments="approvalComments"
+        :deciding="deciding"
+        @close="selected = null"
+        @view="view"
+        @decide="decide"
+      />
     </Transition>
     <Transition name="drawer">
       <RunView
