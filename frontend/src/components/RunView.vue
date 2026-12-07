@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watchEffect } from 'vue'
+import { computed, reactive, ref, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowLeft, Pencil, Square, X } from 'lucide-vue-next'
 import { useHub, summarize } from '../hub'
@@ -119,18 +119,15 @@ const heading = computed(() => {
   return `${editor.targetName(n)} · ${editor.actionTitle(n)}`
 })
 
-function onEscape(e: KeyboardEvent) {
-  if (e.key !== 'Escape') return
-  e.stopPropagation()
-  if (sel.value) sel.value = null
-  else emit('close')
+function interceptEscape(): boolean {
+  if (!sel.value) return false
+  sel.value = null
+  return true
 }
-onMounted(() => window.addEventListener('keydown', onEscape, true))
-onBeforeUnmount(() => window.removeEventListener('keydown', onEscape, true))
 </script>
 
 <template>
-  <Drawer title="" full @close="emit('close')">
+  <Drawer title="" full :intercept-escape="interceptEscape" @close="emit('close')">
     <template #header>
       <header class="flex items-center gap-3 border-b border-line px-3 py-2">
         <button class="btn btn-ghost px-1.5" title="返回记录" aria-label="返回记录" @click="emit('close')">
