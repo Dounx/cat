@@ -77,6 +77,8 @@ func main() {
 			}
 			return openPath(logDir)
 		},
+		Autostart:    autostart.Enabled,
+		SetAutostart: autostart.Set,
 	})
 	if err != nil {
 		slog.Error("cat cannot start", "err", err)
@@ -126,51 +128,18 @@ func main() {
 		tray.SetIcon(trayIcon)
 	}
 	tray.SetTooltip("Cat 事件中心")
+	openAt := func(path string) {
+		if window != nil {
+			window.SetURL(hub.URL() + path)
+		}
+		show()
+	}
 	menu := wails.NewMenu()
 	troubleItem := menu.Add("")
 	troubleItem.SetHidden(true)
-	troubleItem.OnClick(func(*application.Context) {
-		if window != nil {
-			window.SetURL(hub.URL() + "/connections")
-		}
-		show()
-	})
+	troubleItem.OnClick(func(*application.Context) { openAt("/connections") })
 	menu.Add("打开 Cat").OnClick(func(*application.Context) { show() })
-	menu.Add("在浏览器中打开").OnClick(func(*application.Context) { _ = wails.Browser.OpenURL(hub.URL()) })
-	if logDir != "" {
-		menu.Add("打开日志目录").OnClick(func(*application.Context) {
-			if err := openPath(logDir); err != nil {
-				slog.Error("open logs", "err", err)
-			}
-		})
-	}
-	menu.AddSeparator()
-	menu.AddCheckbox("登录时启动", autostart.Enabled()).OnClick(func(c *application.Context) {
-		if err := autostart.Set(c.ClickedMenuItem().Checked()); err != nil {
-			slog.Error("autostart", "err", err)
-		}
-	})
-	var latestChannelItem *application.MenuItem
-	if st := hub.Updater.Status(); st.State != update.Off {
-		menu.Add("检查更新").OnClick(func(*application.Context) {
-			go hub.Updater.Check(ctx)
-			show()
-		})
-		if !st.ChannelLocked && st.Channel != "" {
-			latestChannelItem = menu.AddCheckbox("接收 main 最新版", st.Channel == update.ChannelLatest)
-			latestChannelItem.OnClick(func(c *application.Context) {
-				ch := update.ChannelStable
-				if c.ClickedMenuItem().Checked() {
-					ch = update.ChannelLatest
-				}
-				if _, err := hub.SetUpdateChannel(ch); err != nil {
-					slog.Error("switch update channel", "err", err)
-					return
-				}
-				go hub.Updater.Check(ctx)
-			})
-		}
-	}
+	menu.Add("设置…").OnClick(func(*application.Context) { openAt("/settings") })
 	menu.AddSeparator()
 	menu.Add("退出").OnClick(func(*application.Context) { wails.Quit() })
 	tray.SetMenu(menu)
@@ -203,12 +172,6 @@ func main() {
 			case m := <-ch:
 				if m.Kind == "instance" || m.Kind == "plugins" {
 					refresh()
-				} else if m.Kind == "update" && latestChannelItem != nil {
-					want := hub.Updater.Status().Channel == update.ChannelLatest
-					if latestChannelItem.Checked() != want {
-						latestChannelItem.SetChecked(want)
-						menu.Update()
-					}
 				}
 			}
 		}

@@ -1,6 +1,22 @@
 import { defineStore } from 'pinia'
-import { auth, get, post } from './api'
-import type { ApprovalRequest, HubEvent, Instance, LogEntry, Plugin, Rule, RuleStats, Run, Update } from './types'
+import { auth, get, post, put } from './api'
+import type {
+  ApprovalRequest,
+  HubEvent,
+  Instance,
+  LogEntry,
+  Plugin,
+  Rule,
+  RuleStats,
+  Run,
+  Update,
+  UpdateChannel,
+} from './types'
+
+export const UPDATE_CHANNELS: { id: UpdateChannel; label: string; desc: string }[] = [
+  { id: 'latest', label: '最新版', desc: '跟随 main 分支最新提交' },
+  { id: 'stable', label: '稳定版', desc: '仅跟随正式发布标签（tag）' },
+]
 
 const MAX_EVENTS = 500
 const MAX_RUNS = 300
@@ -46,6 +62,9 @@ export const useHub = defineStore('hub', {
     publicURL: '',
     marketURL: '',
     update: { version: '', state: 'off' } as Update,
+    checkingUpdate: false,
+    switchingChannel: false,
+    applyingUpdate: false,
     connected: false,
     needAuth: false,
     loaded: false,
@@ -262,6 +281,42 @@ export const useHub = defineStore('hub', {
         return out
       } catch (e: any) {
         this.notify(e.message || String(e), true)
+      }
+    },
+    async checkUpdate() {
+      if (this.checkingUpdate) return
+      const startChannel = this.update.channel
+      this.checkingUpdate = true
+      try {
+        const u = await this.run(() => post<Update>('/update/check'))
+        if (!u) return
+        if (startChannel && u.channel && u.channel !== startChannel) return
+        this.update = u
+        if (u.state === 'current') this.notify(`当前已是最新版本 ${u.version}`)
+        else if (u.state === 'failed') this.notify(u.reason || '检查更新失败', true)
+      } finally {
+        this.checkingUpdate = false
+      }
+    },
+    async selectUpdateChannel(channel: UpdateChannel) {
+      if (this.switchingChannel || this.update.channel_locked || this.update.channel === channel) return
+      this.switchingChannel = true
+      try {
+        const label = channel === 'stable' ? '稳定版' : '最新版'
+        const u = await this.run(() => put<Update>('/update/channel', { channel }), `已切换到${label}，正在检查更新`)
+        if (u && (!this.connected || this.update.channel !== u.channel)) this.update = u
+      } finally {
+        this.switchingChannel = false
+      }
+    },
+    async applyUpdate() {
+      if (this.applyingUpdate) return
+      this.applyingUpdate = true
+      try {
+        const u = await this.run(() => post<Update>('/update/apply'))
+        if (u) this.update = u
+      } finally {
+        this.applyingUpdate = false
       }
     },
   },

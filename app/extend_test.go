@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -195,5 +196,107 @@ func TestUpdateChannelPersistenceAndLocking(t *testing.T) {
 	c.Server.Handler().ServeHTTP(lockRec, lockReq)
 	if lockRec.Code != http.StatusBadRequest {
 		t.Fatalf("locked channel switch status = %d, want 400", lockRec.Code)
+	}
+}
+
+func TestAutostartEndpoints(t *testing.T) {
+	prevLogger := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prevLogger) })
+
+	enabled := false
+	var setErr error
+	a, err := New(Options{
+		Addr:      "127.0.0.1:0",
+		DataDir:   t.TempDir(),
+		MarketURL: "off",
+		UpdateURL: "off",
+		Desktop:   true,
+		Autostart: func() bool { return enabled },
+		SetAutostart: func(v bool) error {
+			if setErr != nil {
+				return setErr
+			}
+			enabled = v
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = a.listener.Close()
+		_ = a.Store.Close()
+	})
+	h := a.Server.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/autostart", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/autostart status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.Enabled {
+		t.Fatalf("initial enabled = true, want false")
+	}
+
+	req := httptest.NewRequest(http.MethodPut, "/api/autostart", strings.NewReader(`{"enabled":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /api/autostart status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !resp.Enabled || !enabled {
+		t.Fatalf("after enable: resp=%v, enabled=%v", resp.Enabled, enabled)
+	}
+
+	req = httptest.NewRequest(http.MethodPut, "/api/autostart", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("missing enabled PUT /api/autostart status = %d, want 400", rec.Code)
+	}
+	if !enabled {
+		t.Fatalf("enabled changed on missing field")
+	}
+
+	setErr = errors.New("permission denied")
+	req = httptest.NewRequest(http.MethodPut, "/api/autostart", strings.NewReader(`{"enabled":false}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("failing PUT /api/autostart status = %d, want 500", rec.Code)
+	}
+	if !enabled {
+		t.Fatalf("enabled changed on error")
+	}
+
+	headless, err := New(Options{
+		Addr:      "127.0.0.1:0",
+		DataDir:   t.TempDir(),
+		MarketURL: "off",
+		UpdateURL: "off",
+	})
+	if err != nil {
+		t.Fatalf("headless New: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = headless.listener.Close()
+		_ = headless.Store.Close()
+	})
+	rec = httptest.NewRecorder()
+	headless.Server.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/autostart", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("headless GET /api/autostart status = %d, want 404", rec.Code)
 	}
 }

@@ -2,10 +2,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Activity, ArrowUpCircle, Check, ChevronDown, Plug, RefreshCw, Settings, Workflow, X } from 'lucide-vue-next'
-import { useHub } from './hub'
-import { post, put } from './api'
+import { UPDATE_CHANNELS, useHub } from './hub'
+import { post } from './api'
 import ConfirmDialog from './components/ConfirmDialog.vue'
-import type { Update, UpdateChannel } from './types'
 
 const hub = useHub()
 const token = ref('')
@@ -53,14 +52,8 @@ const nav = [
   { to: '/settings', label: '设置', icon: Settings },
 ]
 
-const checking = ref(false)
-const switchingChannel = ref(false)
 const updateMenuOpen = ref(false)
 const updateMenuEl = ref<HTMLElement | null>(null)
-const channels: { id: UpdateChannel; label: string; desc: string }[] = [
-  { id: 'latest', label: '最新版', desc: '跟随 main 分支最新提交' },
-  { id: 'stable', label: '稳定版', desc: '仅跟随正式发布标签（tag）' },
-]
 const downloaded = computed(() => {
   const { done = 0, total = 0 } = hub.update
   return total > 0 ? ` ${Math.floor((done / total) * 100)}%` : ''
@@ -76,29 +69,9 @@ function onOutsidePointer(e: PointerEvent) {
 function onEscape(e: KeyboardEvent) {
   if (e.key === 'Escape' && updateMenuOpen.value) updateMenuOpen.value = false
 }
-async function checkUpdate() {
-  const startChannel = hub.update.channel
-  checking.value = true
-  const u = await hub.run(() => post<Update>('/update/check'))
-  checking.value = false
-  if (!u) return
-  if (startChannel && u.channel && u.channel !== startChannel) return
-  hub.update = u
-  if (u.state === 'current') hub.notify(`当前已是最新版本 ${u.version}`)
-  else if (u.state === 'failed') hub.notify(u.reason || '检查更新失败', true)
-}
-async function selectChannel(channel: UpdateChannel) {
-  if (switchingChannel.value || hub.update.channel_locked || hub.update.channel === channel) return
-  switchingChannel.value = true
-  const label = channel === 'stable' ? '稳定版' : '最新版'
-  const u = await hub.run(() => put<Update>('/update/channel', { channel }), `已切换到${label}，正在检查更新`)
-  switchingChannel.value = false
-  if (u && (!hub.connected || hub.update.channel !== u.channel)) hub.update = u
-}
 async function applyUpdate() {
   updateMenuOpen.value = false
-  const u = await hub.run(() => post<Update>('/update/apply'))
-  if (u) hub.update = u
+  await hub.applyUpdate()
 }
 
 async function login() {
@@ -140,7 +113,7 @@ onMounted(() => {
             aria-haspopup="menu"
             @click="updateMenuOpen = !updateMenuOpen"
           >
-            <span class="max-w-44 truncate">{{ checking ? '正在检查…' : hub.update.version }}</span>
+            <span class="max-w-44 truncate">{{ hub.checkingUpdate ? '正在检查…' : hub.update.version }}</span>
             <ChevronDown
               :size="12"
               class="shrink-0 opacity-70 transition-transform duration-150"
@@ -158,10 +131,14 @@ onMounted(() => {
                 </div>
                 <button
                   class="btn !px-2 !py-1 !text-xs"
-                  :disabled="checking || hub.update.state === 'downloading' || hub.update.state === 'restarting'"
-                  @click="checkUpdate"
+                  :disabled="
+                    hub.checkingUpdate || hub.update.state === 'downloading' || hub.update.state === 'restarting'
+                  "
+                  @click="hub.checkUpdate()"
                 >
-                  <RefreshCw :size="12" :class="{ spin: checking }" />{{ checking ? '检查中' : '检查更新' }}
+                  <RefreshCw :size="12" :class="{ spin: hub.checkingUpdate }" />{{
+                    hub.checkingUpdate ? '检查中' : '检查更新'
+                  }}
                 </button>
               </div>
               <div v-if="hub.update.channel" class="border-t border-line pt-2.5">
@@ -171,12 +148,12 @@ onMounted(() => {
                 </div>
                 <div class="space-y-1">
                   <button
-                    v-for="ch in channels"
+                    v-for="ch in UPDATE_CHANNELS"
                     :key="ch.id"
                     class="flex w-full cursor-pointer items-start justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-[var(--hover)] disabled:cursor-default disabled:opacity-60"
                     :class="hub.update.channel === ch.id ? 'bg-accent-soft/70 text-ink' : 'text-ink'"
-                    :disabled="hub.update.channel_locked || switchingChannel || hub.update.state === 'restarting'"
-                    @click="selectChannel(ch.id)"
+                    :disabled="hub.update.channel_locked || hub.switchingChannel || hub.update.state === 'restarting'"
+                    @click="hub.selectUpdateChannel(ch.id)"
                   >
                     <div class="min-w-0">
                       <div class="font-medium">{{ ch.label }}</div>
@@ -202,6 +179,7 @@ onMounted(() => {
                 <button
                   v-if="hub.update.state === 'ready'"
                   class="btn btn-primary w-full !py-1.5 !text-xs"
+                  :disabled="hub.applyingUpdate"
                   @click="applyUpdate"
                 >
                   <ArrowUpCircle :size="13" />更新到 {{ hub.update.latest }}
@@ -258,6 +236,7 @@ onMounted(() => {
           v-if="hub.update.state === 'ready'"
           class="btn btn-primary !rounded-full !px-2.5 !py-1 !text-xs"
           :title="`新版本已经下载好。安装时 Cat 会重新启动，正在执行的规则会中断`"
+          :disabled="hub.applyingUpdate"
           @click="applyUpdate"
         >
           <ArrowUpCircle :size="13" /><span class="hidden sm:inline">更新到 {{ hub.update.latest }}</span>

@@ -42,6 +42,8 @@ type Options struct {
 	Desktop                bool
 	OpenURL                func(url string) error
 	OpenLogs               func() error
+	Autostart              func() bool
+	SetAutostart           func(bool) error
 }
 
 type App struct {

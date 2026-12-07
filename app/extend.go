@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dounx/cat/core/api"
@@ -170,6 +171,41 @@ func (a *App) extend() error {
 					return
 				}
 				api.WriteJSON(w, 200, map[string]bool{"ok": true})
+			})
+		})
+	}
+	if getAuto, setAuto := a.opts.Autostart, a.opts.SetAutostart; getAuto != nil && setAuto != nil {
+		var autoMu sync.Mutex
+		a.Server.Extend(func(mux *http.ServeMux) {
+			mux.HandleFunc("GET /api/autostart", func(w http.ResponseWriter, r *http.Request) {
+				autoMu.Lock()
+				on := getAuto()
+				autoMu.Unlock()
+				api.WriteJSON(w, 200, map[string]bool{"enabled": on})
+			})
+			mux.HandleFunc("PUT /api/autostart", func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Enabled *bool `json:"enabled"`
+				}
+				if !api.ReadJSON(w, r, &body) {
+					return
+				}
+				if body.Enabled == nil {
+					api.WriteErr(w, 400, "missing enabled")
+					return
+				}
+				autoMu.Lock()
+				err := setAuto(*body.Enabled)
+				on := false
+				if err == nil {
+					on = getAuto()
+				}
+				autoMu.Unlock()
+				if err != nil {
+					api.WriteErr(w, 500, err.Error())
+					return
+				}
+				api.WriteJSON(w, 200, map[string]bool{"enabled": on})
 			})
 		})
 	}

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { Archive, FolderOpen } from 'lucide-vue-next'
-import { useHub } from '../hub'
+import { computed, onMounted, ref, watch } from 'vue'
+import { Archive, ArrowUpCircle, ExternalLink, FolderOpen, RefreshCw } from 'lucide-vue-next'
+import { UPDATE_CHANNELS, useHub } from '../hub'
 import { get, post, put } from '../api'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
@@ -11,6 +11,10 @@ import BackupDrawer from '../components/BackupDrawer.vue'
 const hub = useHub()
 const origin = location.origin
 const backupOpen = ref(false)
+
+const autostartReady = ref(false)
+const autostartEnabled = ref(false)
+const savingAutostart = ref(false)
 
 const publicURL = ref<string | null>(null)
 const marketURL = ref<string | null>(null)
@@ -22,6 +26,54 @@ const market = ref<{
   default_url?: string
   locked?: boolean
 }>({ configured: false })
+
+const showUpdateSection = computed(
+  () => hub.update.state !== 'off' || (!!hub.update.version && hub.update.version !== 'dev'),
+)
+const downloaded = computed(() => {
+  const { done = 0, total = 0 } = hub.update
+  return total > 0 ? ` ${Math.floor((done / total) * 100)}%` : ''
+})
+const onMainBuild = computed(() => hub.update.version.includes('-main.'))
+const activeChannel = computed(() => UPDATE_CHANNELS.find((c) => c.id === hub.update.channel))
+
+async function loadAutostart() {
+  if (!hub.desktop) return
+  const res = await get<{ enabled: boolean }>('/autostart').catch(() => null)
+  if (!res) return
+  autostartEnabled.value = !!res.enabled
+  autostartReady.value = true
+}
+
+async function toggleAutostart(e: Event) {
+  const input = e.target as HTMLInputElement
+  const next = input.checked
+  if (savingAutostart.value) {
+    input.checked = autostartEnabled.value
+    return
+  }
+  savingAutostart.value = true
+  try {
+    const res = await hub.run(() => put<{ enabled: boolean }>('/autostart', { enabled: next }))
+    if (res) {
+      autostartEnabled.value = res.enabled
+      input.checked = res.enabled
+      hub.notify(res.enabled ? '已开启登录时启动' : '已关闭登录时启动')
+    } else {
+      input.checked = autostartEnabled.value
+    }
+  } finally {
+    savingAutostart.value = false
+  }
+}
+
+async function openInBrowser() {
+  await hub.run(() => post('/open-url', { url: origin }))
+}
+
+async function openLogs() {
+  await hub.run(() => post('/open-logs'))
+}
 
 async function loadMarketInfo() {
   const m = await get<{ configured: boolean; url?: string; default_url?: string; locked?: boolean }>('/market').catch(
@@ -63,9 +115,14 @@ async function saveMarketURL() {
   }
 }
 
-async function openLogs() {
-  await hub.run(() => post('/open-logs'))
-}
+watch(
+  () => hub.desktop,
+  (isDesktop) => {
+    if (isDesktop) void loadAutostart()
+    else autostartReady.value = false
+  },
+  { immediate: true },
+)
 
 onMounted(() => {
   void loadMarketInfo()
@@ -78,12 +135,50 @@ onMounted(() => {
       title="设置"
       :hint="
         hub.desktop
-          ? '把 Cat 接入外部 AI 应用，以及对外地址、插件市场、备份迁移与日志'
-          : '把 Cat 接入外部 AI 应用，以及对外地址、插件市场与备份迁移'
+          ? '桌面启动、AI 接入、对外地址、插件市场、备份迁移与版本更新'
+          : '把 Cat 接入外部 AI 应用，以及对外地址、插件市场、备份迁移与版本更新'
       "
     />
 
     <div class="gutter flex-1 space-y-8 overflow-y-auto pb-10">
+      <section v-if="hub.desktop">
+        <h2 class="mb-3 text-sm font-semibold">桌面应用</h2>
+        <div class="list">
+          <div v-if="autostartReady" class="row flex items-center gap-4 px-4 py-3">
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-medium">登录时启动</div>
+              <p class="mt-0.5 text-xs text-mute">系统登录时自动在后台托盘启动 Cat，保持规则持续运行。</p>
+            </div>
+            <input
+              type="checkbox"
+              :checked="autostartEnabled"
+              :disabled="savingAutostart"
+              aria-label="登录时启动"
+              @change="toggleAutostart"
+            />
+          </div>
+
+          <div class="row flex items-center gap-4 px-4 py-3">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 text-sm font-medium">
+                在浏览器中打开
+                <span class="chip truncate">{{ origin }}</span>
+              </div>
+              <p class="mt-0.5 text-xs text-mute">使用系统默认浏览器打开当前 Cat 管理界面。</p>
+            </div>
+            <button class="btn shrink-0" @click="openInBrowser"><ExternalLink :size="14" />在浏览器中打开</button>
+          </div>
+
+          <div class="row flex items-center gap-4 px-4 py-3">
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-medium">本地日志目录</div>
+              <p class="mt-0.5 text-xs text-mute">在系统文件管理器中打开 Cat 的本地运行日志文件夹，便于排查问题。</p>
+            </div>
+            <button class="btn shrink-0" @click="openLogs"><FolderOpen :size="14" />打开日志目录</button>
+          </div>
+        </div>
+      </section>
+
       <McpPanel />
 
       <section>
@@ -131,7 +226,7 @@ onMounted(() => {
       </section>
 
       <section>
-        <h2 class="mb-3 text-sm font-semibold">{{ hub.desktop ? '数据与日志' : '数据与备份' }}</h2>
+        <h2 class="mb-3 text-sm font-semibold">数据与备份</h2>
         <div class="list">
           <div class="row flex items-center gap-4 px-4 py-3">
             <div class="min-w-0 flex-1">
@@ -142,13 +237,109 @@ onMounted(() => {
             </div>
             <button class="btn shrink-0" @click="backupOpen = true"><Archive :size="14" />备份与迁移</button>
           </div>
+        </div>
+      </section>
 
-          <div v-if="hub.desktop" class="row flex items-center gap-4 px-4 py-3">
+      <section v-if="showUpdateSection">
+        <h2 class="mb-3 text-sm font-semibold">版本与更新</h2>
+        <div class="list">
+          <div class="row flex flex-wrap items-center gap-4 px-4 py-3">
             <div class="min-w-0 flex-1">
-              <div class="text-sm font-medium">本地日志目录</div>
-              <p class="mt-0.5 text-xs text-mute">在系统文件管理器中打开 Cat 的本地运行日志文件夹，便于排查问题。</p>
+              <div class="flex flex-wrap items-center gap-2 text-sm font-medium">
+                当前版本
+                <span v-if="hub.update.version" class="chip tabular-nums">{{ hub.update.version }}</span>
+                <span v-if="hub.update.state === 'ready'" class="chip !font-sans text-accent">
+                  有新版本 {{ hub.update.latest }}
+                </span>
+                <span v-else-if="hub.update.state === 'downloading'" class="chip !font-sans tabular-nums">
+                  正在下载 {{ hub.update.latest }}{{ downloaded }}
+                </span>
+                <span v-else-if="hub.update.state === 'restarting'" class="chip !font-sans">正在重新启动…</span>
+                <span v-else-if="hub.update.state === 'manual'" class="chip !font-sans text-accent">
+                  有新版本 {{ hub.update.latest }}
+                </span>
+                <span v-else-if="hub.update.state === 'failed'" class="chip !font-sans text-bad">检查失败</span>
+              </div>
+              <p class="mt-0.5 text-xs" :class="hub.update.state === 'failed' ? 'text-bad' : 'text-mute'">
+                <template v-if="hub.update.state === 'ready'">
+                  新版本已下载完成，安装时 Cat 会重新启动，正在执行的规则会中断。
+                </template>
+                <template v-else-if="hub.update.state === 'downloading'">
+                  正在后台下载并校验更新包，完成后即可一键安装。
+                </template>
+                <template v-else-if="hub.update.state === 'restarting'">正在安装更新并重新启动 Cat，请稍候。</template>
+                <template v-else-if="hub.update.state === 'manual'">
+                  {{ hub.update.reason || '当前安装方式不支持自动替换' }}，请前往发布页手动下载安装。
+                </template>
+                <template v-else-if="hub.update.state === 'failed'">
+                  {{ hub.update.reason || '检查更新失败，请稍后重试。' }}
+                </template>
+                <template v-else-if="hub.update.state === 'off'">当前构建已关闭自动更新。</template>
+                <template v-else>Cat 会定期在后台检查更新，也可随时手动检查。</template>
+              </p>
             </div>
-            <button class="btn shrink-0" @click="openLogs"><FolderOpen :size="14" />打开日志目录</button>
+            <div class="flex shrink-0 items-center gap-2">
+              <button
+                v-if="hub.update.state === 'ready'"
+                class="btn btn-primary shrink-0"
+                :disabled="hub.applyingUpdate"
+                @click="hub.applyUpdate()"
+              >
+                <ArrowUpCircle :size="14" />更新到 {{ hub.update.latest }}
+              </button>
+              <a
+                v-else-if="hub.update.state === 'manual' && hub.update.notes"
+                class="btn btn-primary shrink-0"
+                :href="hub.update.notes"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <ArrowUpCircle :size="14" />前往下载
+              </a>
+              <button
+                v-if="hub.update.state !== 'off'"
+                class="btn shrink-0"
+                :disabled="
+                  hub.checkingUpdate || hub.update.state === 'downloading' || hub.update.state === 'restarting'
+                "
+                @click="hub.checkUpdate()"
+              >
+                <RefreshCw :size="14" :class="{ spin: hub.checkingUpdate }" />
+                {{ hub.checkingUpdate ? '检查中…' : '检查更新' }}
+              </button>
+            </div>
+          </div>
+
+          <div
+            v-if="hub.update.state !== 'off' && hub.update.channel"
+            class="row flex flex-wrap items-center gap-4 px-4 py-3"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 text-sm font-medium">
+                更新通道
+                <span v-if="hub.update.channel_locked" class="chip !font-sans">已由启动参数固定</span>
+              </div>
+              <p class="mt-0.5 text-xs text-mute">
+                {{ activeChannel?.desc || '' }}
+                <template v-if="hub.update.channel === 'stable' && onMainBuild">
+                  ；切回稳定版不会降级，将等待下一个更高版本的正式标签发布后更新。
+                </template>
+              </p>
+            </div>
+            <div class="seg shrink-0" role="group" aria-label="更新通道">
+              <button
+                v-for="ch in UPDATE_CHANNELS"
+                :key="ch.id"
+                type="button"
+                class="disabled:pointer-events-none disabled:opacity-50"
+                :class="{ on: hub.update.channel === ch.id }"
+                :aria-pressed="hub.update.channel === ch.id"
+                :disabled="hub.update.channel_locked || hub.switchingChannel || hub.update.state === 'restarting'"
+                @click="hub.selectUpdateChannel(ch.id)"
+              >
+                {{ ch.label }}
+              </button>
+            </div>
           </div>
         </div>
       </section>
