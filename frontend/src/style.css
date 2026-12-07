@@ -523,10 +523,10 @@ body {
   transform: translateY(-4px) scale(0.98);
 }
 
-tr.arrive-enter-active {
+tr.row-arrived {
   animation: row-flash 1.1s ease-out;
 }
-tr.arrive-enter-active > td {
+tr.row-arrived > td {
   animation: row-slide 0.32s var(--ease-glide);
 }
 

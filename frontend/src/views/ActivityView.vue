@@ -44,6 +44,25 @@ let reqSeq = 0
 let searchTimer: number | undefined
 let unsubEvent: (() => void) | null = null
 let unsubRun: (() => void) | null = null
+const arrivedIds = ref<Set<string>>(new Set())
+const arriveTimers = new Map<string, number>()
+
+function markArrived(id: string) {
+  const prev = arriveTimers.get(id)
+  if (prev) clearTimeout(prev)
+  const next = new Set(arrivedIds.value)
+  next.add(id)
+  arrivedIds.value = next
+  arriveTimers.set(
+    id,
+    window.setTimeout(() => {
+      arriveTimers.delete(id)
+      const cleaned = new Set(arrivedIds.value)
+      cleaned.delete(id)
+      arrivedIds.value = cleaned
+    }, 1200),
+  )
+}
 
 function clearFilters() {
   source.value = ''
@@ -120,6 +139,7 @@ onMounted(() => {
     }
     if (!pageEvents.value.some((x) => x.id === ev.id)) {
       pageEvents.value = [ev, ...pageEvents.value]
+      markArrived(ev.id)
     }
   })
   unsubRun = subscribeRun((run) => {
@@ -131,6 +151,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   clearTimeout(searchTimer)
+  for (const t of arriveTimers.values()) clearTimeout(t)
+  arriveTimers.clear()
   unsubEvent?.()
   unsubRun?.()
 })
@@ -434,8 +456,14 @@ async function replay() {
       </div>
       <div v-else class="list">
         <table class="w-full table-fixed text-left">
-          <TransitionGroup tag="tbody" name="arrive">
-            <tr v-for="e in filtered" :key="e.id" class="cursor-pointer" @click="selected = e">
+          <tbody>
+            <tr
+              v-for="e in filtered"
+              :key="e.id"
+              class="cursor-pointer"
+              :class="{ 'row-arrived': arrivedIds.has(e.id) }"
+              @click="selected = e"
+            >
               <td class="w-36 py-2.5 pr-3 pl-4 font-mono text-xs whitespace-nowrap text-mute tabular-nums">
                 {{ clock(e.time) }}
               </td>
@@ -455,7 +483,7 @@ async function replay() {
               </td>
               <td class="w-9 pr-3 text-faint"><ChevronRight :size="15" /></td>
             </tr>
-          </TransitionGroup>
+          </tbody>
         </table>
       </div>
       <div v-if="hasMore" class="mt-4 flex justify-center">
