@@ -112,7 +112,8 @@ async function copy(text: string) {
     if (copied.value === text) copied.value = ''
   }, 1400)
 }
-const restarting = ref('')
+const restarting = ref<Record<string, boolean>>({})
+const saving = ref(false)
 
 interface MarketPlugin {
   id: string
@@ -209,12 +210,18 @@ function edit(i: Instance) {
   if (p) editing.value = { plugin: p, id: i.id, name: i.name, enabled: i.enabled, config: { ...i.config } }
 }
 async function save() {
-  const e = editing.value!
-  const body = { plugin: e.plugin.id, name: e.name, enabled: e.enabled, config: e.config }
-  const ok = await hub.run(() => (e.id ? put(`/instances/${e.id}`, body) : post('/instances', body)), '已保存')
-  if (ok) {
-    editing.value = null
-    hub.reloadInstances()
+  if (saving.value || !editing.value) return
+  saving.value = true
+  try {
+    const e = editing.value
+    const body = { plugin: e.plugin.id, name: e.name, enabled: e.enabled, config: e.config }
+    const ok = await hub.run(() => (e.id ? put(`/instances/${e.id}`, body) : post('/instances', body)), '已保存')
+    if (ok) {
+      editing.value = null
+      hub.reloadInstances()
+    }
+  } finally {
+    saving.value = false
   }
 }
 async function toggle(i: Instance) {
@@ -222,9 +229,15 @@ async function toggle(i: Instance) {
   hub.reloadInstances()
 }
 async function restart(i: Instance) {
-  restarting.value = i.id
-  await hub.run(() => post(`/instances/${i.id}/restart`), '已重启')
-  restarting.value = ''
+  if (restarting.value[i.id]) return
+  restarting.value = { ...restarting.value, [i.id]: true }
+  try {
+    await hub.run(() => post(`/instances/${i.id}/restart`), '已重启')
+  } finally {
+    const next = { ...restarting.value }
+    delete next[i.id]
+    restarting.value = next
+  }
 }
 async function remove(i: Instance) {
   const users = hub.rulesUsing(i.id).map((r) => `· ${r.name || '未命名规则'}`)
@@ -332,8 +345,8 @@ const levelClass = (lvl: string) => {
               <ScrollText :size="15" />
             </button>
             <button class="btn btn-ghost px-2" title="编辑" @click="edit(i)"><Pencil :size="15" /></button>
-            <button class="btn btn-ghost px-2" title="重启" @click="restart(i)">
-              <RefreshCw :size="15" :class="{ spin: restarting === i.id }" />
+            <button class="btn btn-ghost px-2" title="重启" :disabled="restarting[i.id]" @click="restart(i)">
+              <RefreshCw :size="15" :class="{ spin: restarting[i.id] }" />
             </button>
             <button class="btn btn-ghost btn-danger px-2" title="删除" @click="remove(i)">
               <Trash2 :size="15" />
@@ -496,7 +509,7 @@ const levelClass = (lvl: string) => {
             重新运行接入向导
           </button>
           <button class="btn" @click="editing = null">取消</button>
-          <button class="btn btn-primary" @click="save">保存</button>
+          <button class="btn btn-primary" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存' }}</button>
         </template>
       </Drawer>
     </Transition>

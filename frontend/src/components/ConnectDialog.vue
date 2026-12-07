@@ -14,16 +14,28 @@ const hub = useHub()
 const name = ref(props.plugin.name)
 const config = ref<Record<string, any>>({})
 const before = hub.instances.map((i) => i.id)
+const submitting = ref(false)
 
 async function create() {
-  const made = await hub.run(
-    () =>
-      post<Instance>('/instances', { plugin: props.plugin.id, name: name.value, enabled: true, config: config.value }),
-    `已接入 ${name.value}`,
-  )
-  if (!made) return
-  await hub.reloadInstances()
-  emit('done', made.id)
+  if (submitting.value) return
+  submitting.value = true
+  try {
+    const made = await hub.run(
+      () =>
+        post<Instance>('/instances', {
+          plugin: props.plugin.id,
+          name: name.value,
+          enabled: true,
+          config: config.value,
+        }),
+      `已接入 ${name.value}`,
+    )
+    if (!made) return
+    await hub.reloadInstances()
+    emit('done', made.id)
+  } finally {
+    submitting.value = false
+  }
 }
 async function wizardClosed() {
   await hub.reloadInstances()
@@ -48,7 +60,9 @@ async function wizardClosed() {
       </div>
       <footer class="flex justify-end gap-2 border-t border-line px-5 py-3">
         <button class="btn" @click="emit('close')">取消</button>
-        <button class="btn btn-primary" @click="create">{{ okText || '接入' }}</button>
+        <button class="btn btn-primary" :disabled="submitting" @click="create">
+          {{ submitting ? '接入中…' : okText || '接入' }}
+        </button>
       </footer>
     </section>
   </div>

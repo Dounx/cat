@@ -100,14 +100,26 @@ function removeChoice(n: ENode, i: number) {
 }
 
 const testResult = ref<null | { matched: boolean; error?: string }>(null)
-watch([() => conditionOf(props.node), testEventId], () => {
+const testing = ref(false)
+let testSeq = 0
+watch([() => props.node.id, () => conditionOf(props.node), testEventId], () => {
+  testSeq++
+  testing.value = false
   testResult.value = null
 })
 async function test(n: ENode) {
+  if (testing.value) return
   const id = testEventId.value || scopedEvents.value[0]?.id
   if (!id) return hub.notify('还没有可用于测试的事件', true)
   testEventId.value = id
-  testResult.value = (await hub.run(() => post('/rules/test', { condition: conditionOf(n), event_id: id }))) || null
+  const seq = ++testSeq
+  testing.value = true
+  try {
+    const res = (await hub.run(() => post('/rules/test', { condition: conditionOf(n), event_id: id }))) || null
+    if (seq === testSeq) testResult.value = res
+  } finally {
+    if (seq === testSeq) testing.value = false
+  }
 }
 </script>
 
@@ -251,7 +263,7 @@ async function test(n: ENode) {
         {{ clock(e.time) }} · {{ eventTitle(hub.plugins, e) }} · {{ summarize(e).slice(0, 60) }}
       </option>
     </select>
-    <button class="btn" @click="test(node)">测试</button>
+    <button class="btn" :disabled="testing" @click="test(node)">{{ testing ? '测试中…' : '测试' }}</button>
     <Transition name="swap" mode="out-in">
       <span
         v-if="testResult"

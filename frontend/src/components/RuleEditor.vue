@@ -400,14 +400,21 @@ function close() {
   if (state.dirty && !confirm('有未保存的修改，确定要关闭吗？')) return
   emit('close')
 }
+const saving = ref(false)
 async function save() {
-  settle()
-  const body = toRule(doc, props.rule, (t) => !!triggerSchema(t))
-  const ok = await hub.run(
-    () => (props.rule.id ? put(`/rules/${props.rule.id}`, body) : post('/rules', body)),
-    '规则已保存',
-  )
-  if (ok) emit('saved')
+  if (saving.value) return
+  saving.value = true
+  try {
+    settle()
+    const body = toRule(doc, props.rule, (t) => !!triggerSchema(t))
+    const ok = await hub.run(
+      () => (props.rule.id ? put(`/rules/${props.rule.id}`, body) : post('/rules', body)),
+      '规则已保存',
+    )
+    if (ok) emit('saved')
+  } finally {
+    saving.value = false
+  }
 }
 const sharing = ref<Rule | null>(null)
 function share() {
@@ -476,7 +483,9 @@ async function remove() {
           >
             <Trash2 :size="15" />
           </button>
-          <button class="btn btn-primary" :title="`保存（${mod}S）`" @click="save">保存</button>
+          <button class="btn btn-primary" :disabled="saving" :title="`保存（${mod}S）`" @click="save">
+            {{ saving ? '保存中…' : '保存' }}
+          </button>
         </div>
       </header>
     </template>

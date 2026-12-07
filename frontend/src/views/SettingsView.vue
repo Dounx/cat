@@ -14,6 +14,8 @@ const backupOpen = ref(false)
 
 const publicURL = ref<string | null>(null)
 const marketURL = ref<string | null>(null)
+const savingPublic = ref(false)
+const savingMarket = ref(false)
 const market = ref<{
   configured: boolean
   url?: string
@@ -29,18 +31,36 @@ async function loadMarketInfo() {
 }
 
 async function savePublicURL() {
-  const saved = await hub.run(() => put<{ public_url: string }>('/settings', { public_url: publicURL.value }), '已保存')
-  if (!saved) return
-  hub.publicURL = saved.public_url
-  publicURL.value = null
+  if (savingPublic.value) return
+  savingPublic.value = true
+  try {
+    const saved = await hub.run(
+      () => put<{ public_url: string }>('/settings', { public_url: publicURL.value }),
+      '已保存',
+    )
+    if (!saved) return
+    hub.publicURL = saved.public_url
+    publicURL.value = null
+  } finally {
+    savingPublic.value = false
+  }
 }
 
 async function saveMarketURL() {
-  const saved = await hub.run(() => put<{ market_url: string }>('/settings', { market_url: marketURL.value }), '已保存')
-  if (!saved) return
-  hub.marketURL = saved.market_url
-  marketURL.value = null
-  await loadMarketInfo()
+  if (savingMarket.value) return
+  savingMarket.value = true
+  try {
+    const saved = await hub.run(
+      () => put<{ market_url: string }>('/settings', { market_url: marketURL.value }),
+      '已保存',
+    )
+    if (!saved) return
+    hub.marketURL = saved.market_url
+    marketURL.value = null
+    await loadMarketInfo()
+  } finally {
+    savingMarket.value = false
+  }
 }
 
 async function openLogs() {
@@ -152,7 +172,9 @@ onMounted(() => {
         </p>
         <template #footer>
           <button class="btn" @click="publicURL = null">取消</button>
-          <button class="btn btn-primary" @click="savePublicURL">保存</button>
+          <button class="btn btn-primary" :disabled="savingPublic" @click="savePublicURL">
+            {{ savingPublic ? '保存中…' : '保存' }}
+          </button>
         </template>
       </Drawer>
     </Transition>
@@ -175,7 +197,9 @@ onMounted(() => {
         </p>
         <template #footer>
           <button class="btn" @click="marketURL = null">取消</button>
-          <button class="btn btn-primary" @click="saveMarketURL">保存</button>
+          <button class="btn btn-primary" :disabled="savingMarket" @click="saveMarketURL">
+            {{ savingMarket ? '保存中…' : '保存' }}
+          </button>
         </template>
       </Drawer>
     </Transition>
