@@ -1,8 +1,20 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Check, ChevronRight, Inbox, Plus, RotateCcw, Search, ShieldCheck, Square, Workflow, X } from 'lucide-vue-next'
-import { useHub, clock, summarize } from '../hub'
+import {
+  Check,
+  ChevronRight,
+  Inbox,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Square,
+  Workflow,
+  X,
+} from 'lucide-vue-next'
+import { useHub, clock, summarize, subscribeEvent, subscribeRun } from '../hub'
 import { get, post } from '../api'
 import type { ApprovalRequest, HubEvent, Rule, Run, StepResult } from '../types'
 import { eventTitle } from '../labels'
@@ -26,10 +38,19 @@ const PAGE_SIZE = 80
 const pageEvents = ref<HubEvent[]>([])
 const pageRuns = ref<Run[]>([])
 const hasMore = ref(false)
-const loading = ref(false)
+const loading = ref(true)
 const loadingMore = ref(false)
 let reqSeq = 0
 let searchTimer: number | undefined
+let unsubEvent: (() => void) | null = null
+let unsubRun: (() => void) | null = null
+
+function clearFilters() {
+  source.value = ''
+  ruleId.value = ''
+  onlyFailed.value = false
+  keyword.value = ''
+}
 
 const sources = computed(() => hub.instances.filter((i) => hub.pluginOf(i.plugin)?.capabilities.includes('source')))
 const runsOf = computed(() => {
@@ -88,18 +109,10 @@ async function loadPage(append = false) {
   }
 }
 
-onMounted(() => loadPage(false))
-onBeforeUnmount(() => clearTimeout(searchTimer))
-
-watch([source, ruleId, onlyFailed], () => loadPage(false))
-watch(keyword, () => {
-  clearTimeout(searchTimer)
-  searchTimer = window.setTimeout(() => loadPage(false), 180)
-})
-watch(
-  () => hub.events[0],
-  (ev) => {
-    if (!ev || ruleId.value || onlyFailed.value) return
+onMounted(() => {
+  void loadPage(false)
+  unsubEvent = subscribeEvent((ev) => {
+    if (ruleId.value || onlyFailed.value) return
     if (source.value && ev.source !== source.value) return
     const k = keyword.value.trim().toLowerCase()
     if (k && !ev.type.toLowerCase().includes(k) && !JSON.stringify(ev).toLowerCase().includes(k)) {
@@ -108,8 +121,25 @@ watch(
     if (!pageEvents.value.some((x) => x.id === ev.id)) {
       pageEvents.value = [ev, ...pageEvents.value]
     }
-  },
-)
+  })
+  unsubRun = subscribeRun((run) => {
+    if (!selected.value || run.event_id !== selected.value.id) return
+    const i = selectedRuns.value.findIndex((r) => r.id === run.id)
+    if (i >= 0) selectedRuns.value[i] = run
+    else selectedRuns.value.unshift(run)
+  })
+})
+onBeforeUnmount(() => {
+  clearTimeout(searchTimer)
+  unsubEvent?.()
+  unsubRun?.()
+})
+
+watch([source, ruleId, onlyFailed], () => loadPage(false))
+watch(keyword, () => {
+  clearTimeout(searchTimer)
+  searchTimer = window.setTimeout(() => loadPage(false), 180)
+})
 
 const statusText: Record<string, string> = {
   ok: '成功',
@@ -172,11 +202,15 @@ async function decide(req: ApprovalRequest, decision: 'approve' | 'reject') {
 }
 async function openEventById(id: string) {
   if (!id) return
-  selected.value =
+  const ev =
     pageEvents.value.find((e) => e.id === id) ||
     hub.events.find((e) => e.id === id) ||
-    (await get<HubEvent>(`/events/${id}`).catch(() => null)) ||
-    null
+    (await get<HubEvent>(`/events/${id}`).catch(() => null))
+  if (!ev) {
+    hub.notify('该事件记录不存在或为模拟事件', true)
+    return
+  }
+  selected.value = ev
 }
 function resumedLabel(r: Run): string {
   const first = r.steps?.[0]
@@ -243,6 +277,7 @@ watch(selected, async (ev) => {
     selectedRuns.value = []
     return
   }
+  selectedRuns.value = [...(runsOf.value.get(ev.id) || [])]
   const fetched = await get<Run[]>(`/runs?event_id=${ev.id}`).catch(() => [])
   if (selected.value?.id !== ev.id) return
   const merged = new Map<string, Run>()
@@ -259,15 +294,6 @@ async function view(r: Run) {
   const full = await hub.run(() => get<Run>(`/runs/${r.id}`))
   if (full?.rule) viewing.value = { id: r.id, rule: full.rule }
 }
-watch(
-  () => hub.lastRun,
-  (run) => {
-    if (!run || !selected.value || run.event_id !== selected.value.id) return
-    const i = selectedRuns.value.findIndex((r) => r.id === run.id)
-    if (i >= 0) selectedRuns.value[i] = run
-    else selectedRuns.value.unshift(run)
-  },
-)
 
 function stepText(s: StepResult): string {
   return typeof s.output?.text === 'string' ? s.output.text : ''
@@ -310,7 +336,16 @@ async function replay() {
       >
       <div class="relative">
         <Search :size="14" class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-mute" />
-        <input v-model="keyword" class="input w-48 !pl-8" placeholder="搜索内容、发送者" />
+        <input v-model="keyword" class="input w-48 !pr-7 !pl-8" placeholder="搜索内容、发送者" />
+        <button
+          v-if="keyword"
+          type="button"
+          class="absolute top-1/2 right-1.5 inline-flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-mute transition-colors hover:bg-[var(--hover)] hover:text-ink"
+          aria-label="清空搜索"
+          @click="keyword = ''"
+        >
+          <X :size="12" />
+        </button>
       </div>
       <select v-model="source" class="input w-36">
         <option value="">全部接入</option>
@@ -351,7 +386,7 @@ async function replay() {
                 >
               </span>
               <button
-                v-if="req.event_id"
+                v-if="req.event_id && !req.event_id.startsWith('mock-')"
                 class="btn btn-ghost !px-2 !py-0.5 !text-xs"
                 @click="openEventById(req.event_id)"
               >
@@ -382,9 +417,16 @@ async function replay() {
         </TransitionGroup>
       </section>
 
-      <div v-if="!filtered.length" class="card empty">
+      <div v-if="loading && !filtered.length" class="card empty">
+        <RefreshCw :size="20" class="spin text-faint" />
+        <p>正在加载记录…</p>
+      </div>
+      <div v-else-if="!filtered.length" class="card empty">
         <Inbox :size="28" :stroke-width="1.5" />
-        <template v-if="filtering"><p>没有符合筛选条件的记录。</p></template>
+        <template v-if="filtering">
+          <p>没有符合筛选条件的记录。</p>
+          <button class="btn mt-2" @click="clearFilters">清除筛选条件</button>
+        </template>
         <template v-else>
           <p class="text-ink">还没有收到任何东西</p>
           <p class="text-xs">接入一个渠道或监控之后，它收到的每条消息、发现的每次变化都会出现在这里。</p>

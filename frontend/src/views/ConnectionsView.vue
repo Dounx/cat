@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Check,
@@ -14,7 +14,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-vue-next'
-import { useHub, clock } from '../hub'
+import { useHub, clock, subscribeLog } from '../hub'
 import { del, get, post, put } from '../api'
 import { confirmAction } from '../confirm'
 import type { Instance, LogEntry, Plugin } from '../types'
@@ -271,28 +271,35 @@ async function remove(i: Instance) {
 const logInst = ref<Instance | null>(null)
 const logLines = ref<LogEntry[]>([])
 const loadingLogs = ref(false)
+let logSeq = 0
+const unsubLog = subscribeLog((entry) => {
+  if (!logInst.value || entry.instance !== logInst.value.id) return
+  logLines.value = [...logLines.value, entry].slice(-200)
+})
+onBeforeUnmount(() => unsubLog())
+
 async function openInstanceLogs(i: Instance) {
   logInst.value = i
+  logLines.value = []
   await reloadLogs()
 }
 async function reloadLogs() {
-  if (!logInst.value) return
+  const target = logInst.value
+  if (!target) return
+  const seq = ++logSeq
   loadingLogs.value = true
   try {
-    logLines.value = (await get<LogEntry[]>(`/instances/${encodeURIComponent(logInst.value.id)}/logs`)) || []
+    const lines = (await get<LogEntry[]>(`/instances/${encodeURIComponent(target.id)}/logs`)) || []
+    if (seq !== logSeq || logInst.value?.id !== target.id) return
+    logLines.value = lines
   } catch (e: any) {
-    hub.notify(e.message || '加载日志失败', true)
+    if (seq === logSeq && logInst.value?.id === target.id) {
+      hub.notify(e.message || '加载日志失败', true)
+    }
   } finally {
-    loadingLogs.value = false
+    if (seq === logSeq) loadingLogs.value = false
   }
 }
-watch(
-  () => hub.lastLog,
-  (entry) => {
-    if (!entry || !logInst.value || entry.instance !== logInst.value.id) return
-    logLines.value = [...logLines.value, entry].slice(-200)
-  },
-)
 const levelClass = (lvl: string) => {
   const l = (lvl || '').toLowerCase()
   if (l === 'error') return 'text-bad'

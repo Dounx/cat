@@ -10,6 +10,22 @@ let toastRemaining = 0
 let toastStartedAt = 0
 let stream: EventSource | null = null
 let hadStreamOpen = false
+const eventListeners = new Set<(ev: HubEvent) => void>()
+const runListeners = new Set<(run: Run) => void>()
+const logListeners = new Set<(entry: LogEntry) => void>()
+
+export function subscribeEvent(fn: (ev: HubEvent) => void): () => void {
+  eventListeners.add(fn)
+  return () => eventListeners.delete(fn)
+}
+export function subscribeRun(fn: (run: Run) => void): () => void {
+  runListeners.add(fn)
+  return () => runListeners.delete(fn)
+}
+export function subscribeLog(fn: (entry: LogEntry) => void): () => void {
+  logListeners.add(fn)
+  return () => logListeners.delete(fn)
+}
 
 function parseJSON<T>(raw: string): T | null {
   try {
@@ -163,6 +179,7 @@ export const useHub = defineStore('hub', {
         if (!ev) return
         this.events.unshift(ev)
         if (this.events.length > MAX_EVENTS) this.events.length = MAX_EVENTS
+        for (const fn of eventListeners) fn(ev)
       })
       es.addEventListener('run', (m) => {
         const run = parseJSON<Run>((m as MessageEvent).data)
@@ -173,6 +190,7 @@ export const useHub = defineStore('hub', {
         if (this.runs.length > MAX_RUNS) this.runs.length = MAX_RUNS
         this.lastRun = run
         this.scheduleRuleStatsRefresh()
+        for (const fn of runListeners) fn(run)
       })
       es.addEventListener('instance', (m) => {
         const inst = parseJSON<Instance>((m as MessageEvent).data)
@@ -188,7 +206,9 @@ export const useHub = defineStore('hub', {
       })
       es.addEventListener('log', (m) => {
         const log = parseJSON<LogEntry>((m as MessageEvent).data)
-        if (log) this.lastLog = log
+        if (!log) return
+        this.lastLog = log
+        for (const fn of logListeners) fn(log)
       })
       es.addEventListener('approval', (m) => {
         const ap = parseJSON<ApprovalRequest>((m as MessageEvent).data)
