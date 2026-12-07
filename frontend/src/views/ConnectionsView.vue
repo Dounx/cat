@@ -191,6 +191,11 @@ async function uninstall(p: MarketPlugin) {
 }
 
 const wizard = ref<null | { plugin: Plugin; instanceId?: string }>(null)
+const wizardKey = ref(0)
+function openWizard(target: { plugin: Plugin; instanceId?: string }) {
+  wizardKey.value++
+  wizard.value = target
+}
 
 function closeWizard() {
   wizard.value = null
@@ -207,13 +212,13 @@ function heardByAll(i: Instance) {
 
 function add(p: Plugin) {
   picking.value = false
-  if (p.setup) wizard.value = { plugin: p }
+  if (p.setup) openWizard({ plugin: p })
   else editing.value = { plugin: p, name: p.name, enabled: true, config: {} }
 }
 function rerunSetup() {
   const e = editing.value!
   editing.value = null
-  wizard.value = { plugin: e.plugin, instanceId: e.id }
+  openWizard({ plugin: e.plugin, instanceId: e.id })
 }
 function edit(i: Instance) {
   const p = hub.pluginOf(i.plugin)
@@ -584,6 +589,7 @@ const levelClass = (lvl: string) => {
     <Transition name="modal">
       <SetupWizard
         v-if="wizard"
+        :key="wizardKey"
         :plugin="wizard.plugin"
         :instance-id="wizard.instanceId"
         @close="closeWizard"

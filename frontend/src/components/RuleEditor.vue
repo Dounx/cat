@@ -403,6 +403,7 @@ async function remove() {
         />
         <ConnectDialog
           v-else-if="connecting"
+          :key="connecting.plugin.id"
           :plugin="connecting.plugin"
           :picks="picksFor(hub.events)"
           ok-text="接入并选用"

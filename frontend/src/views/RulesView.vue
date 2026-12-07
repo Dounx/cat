@@ -16,8 +16,14 @@ const hub = useHub()
 const route = useRoute()
 const router = useRouter()
 const editing = ref<Rule | null>(null)
+const editingKey = ref(0)
 const choosing = ref(false)
 const importing = ref(false)
+
+function openRule(rule: Rule) {
+  editingKey.value++
+  editing.value = rule
+}
 
 const summary = computed(() => summarizeRules(hub.rules))
 const hasSummary = computed(() => summary.value.runs24h > 0 || summary.value.running > 0)
@@ -39,7 +45,7 @@ function onSaved() {
 }
 function start(rule: Rule) {
   choosing.value = importing.value = false
-  editing.value = rule
+  openRule(rule)
 }
 
 watch(
@@ -48,10 +54,10 @@ watch(
     if (typeof q.event === 'string') {
       const ev =
         hub.events.find((e) => e.id === q.event) || (await get<HubEvent>(`/events/${q.event}`).catch(() => null))
-      if (ev) editing.value = ruleFromEvent(ev, hub.instanceName(ev.source))
+      if (ev) openRule(ruleFromEvent(ev, hub.instanceName(ev.source)))
     } else if (typeof q.rule === 'string') {
       const rule = hub.rules.find((r) => r.id === q.rule)
-      if (rule) editing.value = JSON.parse(JSON.stringify(rule))
+      if (rule) openRule(JSON.parse(JSON.stringify(rule)))
     } else if ('new' in q) choosing.value = true
     else return
     router.replace({ path: '/rules' })
@@ -133,9 +139,9 @@ function describe(r: Rule): string {
             role="button"
             tabindex="0"
             class="row link flex cursor-pointer items-center gap-4 px-4 py-3"
-            @click="editing = JSON.parse(JSON.stringify(r))"
-            @keydown.enter="editing = JSON.parse(JSON.stringify(r))"
-            @keydown.space.prevent="editing = JSON.parse(JSON.stringify(r))"
+            @click="openRule(JSON.parse(JSON.stringify(r)))"
+            @keydown.enter="openRule(JSON.parse(JSON.stringify(r)))"
+            @keydown.space.prevent="openRule(JSON.parse(JSON.stringify(r)))"
           >
             <div class="min-w-0 flex-1 transition-opacity duration-200" :class="{ 'opacity-50': !r.enabled }">
               <div class="text-sm font-medium">{{ r.name || '未命名规则' }}</div>
@@ -187,7 +193,7 @@ function describe(r: Rule): string {
       <RuleImport v-if="importing" @start="start" @close="importing = false" />
     </Transition>
     <Transition name="drawer">
-      <RuleEditor v-if="editing" :rule="editing" @close="editing = null" @saved="onSaved" />
+      <RuleEditor v-if="editing" :key="editingKey" :rule="editing" @close="editing = null" @saved="onSaved" />
     </Transition>
   </div>
 </template>

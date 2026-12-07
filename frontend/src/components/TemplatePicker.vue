@@ -157,6 +157,7 @@ function start() {
       <Transition name="modal">
         <ConnectDialog
           v-if="connecting"
+          :key="connecting.plugin.id"
           :plugin="connecting.plugin"
           ok-text="接入并选用"
           @done="connected"
