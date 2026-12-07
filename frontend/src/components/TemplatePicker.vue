@@ -90,7 +90,7 @@ function start() {
             <label class="label flex items-center gap-2">
               <span
                 class="flex h-4.5 w-4.5 items-center justify-center rounded-full text-[10.5px] tabular-nums"
-                :class="hub.instanceOf(chosen[n.key]) ? 'bg-ok text-white' : 'bg-sunken text-mute'"
+                :class="hub.instanceOf(chosen[n.key]) ? 'bg-ok text-ok-fg' : 'bg-sunken text-mute'"
               >
                 <Check v-if="hub.instanceOf(chosen[n.key])" :size="11" :stroke-width="3" />
                 <template v-else>{{ i + 1 }}</template>

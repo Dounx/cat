@@ -237,7 +237,7 @@ onMounted(async () => {
           />
           <span
             v-if="n.to === '/activity' && hub.pendingApprovals.length"
-            class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1 text-[10px] leading-none font-semibold text-white tabular-nums"
+            class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1 text-[10px] leading-none font-semibold text-warn-fg tabular-nums"
             :title="`${hub.pendingApprovals.length} 条待人工确认`"
             >{{ hub.pendingApprovals.length }}</span
           >

@@ -323,7 +323,7 @@ async function replay() {
           <ShieldCheck :size="15" class="text-warn" />
           <h2 class="text-xs font-semibold tracking-wide text-ink">待人工确认</h2>
           <span
-            class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1.5 text-[10px] font-semibold text-white tabular-nums"
+            class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1.5 text-[10px] font-semibold text-warn-fg tabular-nums"
             >{{ hub.pendingApprovals.length }}</span
           >
         </div>

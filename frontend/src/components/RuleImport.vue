@@ -82,7 +82,7 @@ function start() {
           <label class="label flex items-center gap-2">
             <span
               class="flex h-4.5 w-4.5 items-center justify-center rounded-full"
-              :class="hub.instanceOf(chosen[n.id]) ? 'bg-ok text-white' : 'bg-sunken text-mute'"
+              :class="hub.instanceOf(chosen[n.id]) ? 'bg-ok text-ok-fg' : 'bg-sunken text-mute'"
             >
               <Check v-if="hub.instanceOf(chosen[n.id])" :size="11" :stroke-width="3" />
             </span>
