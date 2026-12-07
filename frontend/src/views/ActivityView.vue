@@ -145,6 +145,12 @@ onBeforeUnmount(() => {
 })
 
 watch([source, ruleId, onlyFailed], () => loadPage(false))
+watch(
+  () => hub.resyncSeq,
+  () => {
+    void loadPage(false)
+  },
+)
 watch(keyword, () => {
   clearTimeout(searchTimer)
   searchTimer = window.setTimeout(() => loadPage(false), 180)

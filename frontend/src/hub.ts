@@ -52,6 +52,7 @@ export const useHub = defineStore('hub', {
     loading: false,
     loadError: '',
     desktop: false,
+    resyncSeq: 0,
     toast: null as null | { text: string; bad: boolean },
     signals: {} as Record<string, unknown>,
     lastLog: null as LogEntry | null,
@@ -168,6 +169,9 @@ export const useHub = defineStore('hub', {
               .then((u) => (u.version === was ? (this.update = u) : location.reload()))
               .catch(() => {})
           }
+          this.resyncSeq++
+          void this.reload()
+        } else if (!this.loaded && !this.loading && !this.needAuth) {
           void this.reload()
         }
       }
