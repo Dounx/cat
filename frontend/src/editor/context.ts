@@ -21,6 +21,7 @@ import {
 import { useHub } from '../hub'
 import { commonFields, operators } from '../condition'
 import { ELSE, outcomes, tracePath, typesOf, upstreamActions, type Doc, type ENode } from '../graph'
+import { resolveActor, resolveAnyIdentity, resolveConversation } from '../identities'
 import { fieldLabel, isKnownField } from '../labels'
 import type { ActionSpec, TrialOutcome, Visit } from '../types'
 import type { CanvasNode } from '../components/FlowCanvas.vue'
@@ -81,6 +82,25 @@ export function createEditor(doc: Doc, sel: Ref<string | null>) {
     return [...new Set([...commonFields, ...extra])]
   })
 
+  function conditionValueDisplay(field: string, opId: string, raw: string): string {
+    const f = field.trim()
+    if (f !== 'conversation.id' && f !== 'actor.id') return raw
+    const kind = f === 'conversation.id' ? 'conversation' : 'actor'
+    const sources = allListening.value.map((i) => i.id)
+    const resolveOne = (v: string) => {
+      const hit = resolveAnyIdentity(kind, v, hub.labels, hub.events, sources)
+      return hit?.resolved.named ? hit.resolved.display : v
+    }
+    if (opId === 'in') {
+      return raw
+        .split(/[,，\s]+/)
+        .filter(Boolean)
+        .map(resolveOne)
+        .join('、')
+    }
+    return resolveOne(raw)
+  }
+
   function conditionTitle(n: ENode): string {
     if (n.ask)
       return (
@@ -95,7 +115,8 @@ export function createEditor(doc: Doc, sel: Ref<string | null>) {
     return rows
       .map((r) => {
         const op = operators.find((o) => o.id === r.op)
-        return [fieldLabel(r.field), op?.label, op?.noValue ? '' : r.value].filter(Boolean).join(' ')
+        const val = op?.noValue ? '' : conditionValueDisplay(r.field, r.op, r.value)
+        return [fieldLabel(r.field), op?.label, val].filter(Boolean).join(' ')
       })
       .join(n.builder.join === 'and' ? ' 且 ' : ' 或 ')
   }
@@ -140,7 +161,26 @@ export function createEditor(doc: Doc, sel: Ref<string | null>) {
       return (ra < 0 ? order.length : ra) - (rb < 0 ? order.length : rb)
     })
     const text = entries.find(([k, v]) => typeof v === 'string' && v.trim() && !props[k]?.enum)
-    const body = text ? named(String(text[1]), n).replace(/\s+/g, ' ') : ''
+    let body = ''
+    if (text) {
+      const [key, val] = text
+      const raw = String(val)
+      const pickKind = props[key]?.['x-pick']
+      if (
+        (pickKind === 'conversation' || pickKind === 'actor') &&
+        !raw.includes('{{') &&
+        n.instance &&
+        n.instance !== SOURCE
+      ) {
+        const info =
+          pickKind === 'conversation'
+            ? resolveConversation(n.instance, raw.trim(), hub.labels, hub.events)
+            : resolveActor(n.instance, raw.trim(), hub.labels, hub.events)
+        body = info.display
+      } else {
+        body = named(raw, n).replace(/\s+/g, ' ')
+      }
+    }
     if (n.stream_reply) return body ? `流式回复 · ${body}` : '流式回复'
     return body
   }

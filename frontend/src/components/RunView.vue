@@ -5,6 +5,7 @@ import { ArrowLeft, Pencil, Square, X } from 'lucide-vue-next'
 import { useHub, summarize } from '../hub'
 import { post } from '../api'
 import type { HubEvent, Rule, Run, StepResult, Visit } from '../types'
+import { resolveEventActor, resolveEventConversation } from '../identities'
 import { eventTitle } from '../labels'
 import { resumedLabel, runDuration, runStatusDot as statusDot, runStatusText as statusText } from '../runMeta'
 import { conditionOf, fromRule, type Doc, type ENode } from '../graph'
@@ -110,6 +111,8 @@ const stopped = computed(() => props.run.steps.find((s) => s.action === 'loop' &
 const came = computed(() => new Set(trialPath.value.visits.map((v) => v.node)).size)
 const current = computed(() => hub.rules.find((r) => r.id === props.run.rule_id))
 
+const triggerActor = computed(() => resolveEventActor(props.event, hub.labels))
+const triggerConv = computed(() => resolveEventConversation(props.event, hub.labels))
 const picked = computed(() => (node.value ? passes(node.value) : []))
 const heading = computed(() => {
   const n = node.value
@@ -233,9 +236,19 @@ function interceptEscape(): boolean {
             <dd>
               {{ eventTitle(hub.plugins, event) }} <code class="chip ml-1">{{ event.type }}</code>
             </dd>
-            <template v-if="event.actor">
+            <template v-if="event.actor && triggerActor">
               <dt class="text-xs text-mute">发送者</dt>
-              <dd>{{ event.actor.name || event.actor.id }}</dd>
+              <dd class="flex flex-wrap items-center gap-1.5">
+                <span>{{ triggerActor.display }}</span>
+                <code v-if="triggerActor.named" class="chip">{{ event.actor.id }}</code>
+              </dd>
+            </template>
+            <template v-if="event.conversation && triggerConv">
+              <dt class="text-xs text-mute">会话</dt>
+              <dd class="flex flex-wrap items-center gap-1.5">
+                <span>{{ triggerConv.display }}</span>
+                <code v-if="triggerConv.named" class="chip">{{ event.conversation.id }}</code>
+              </dd>
             </template>
             <template v-if="typeof event.payload.text === 'string' && summarize(event)">
               <dt class="text-xs text-mute">内容</dt>

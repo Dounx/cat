@@ -468,7 +468,12 @@ func (e *Engine) collectAssistEvents(draft *rules.Rule) ([]map[string]any, []map
 		return nil, nil
 	}
 	recent, err := e.Store.ListEvents(store.EventFilter{Limit: 40})
-	if err != nil || len(recent) == 0 {
+	if err != nil {
+		recent = nil
+	}
+	storedLabels, _ := e.Store.ListLabels("")
+	labelIdx := BuildLabelIndex(storedLabels)
+	if len(recent) == 0 && len(storedLabels) == 0 {
 		return nil, nil
 	}
 
@@ -493,7 +498,7 @@ func (e *Engine) collectAssistEvents(draft *rules.Rule) ([]map[string]any, []map
 		}
 		seenEvent[ev.ID] = true
 		perSource[ev.Source]++
-		samples = append(samples, compactEvent(ev))
+		samples = append(samples, compactEventWithLabels(ev, labelIdx))
 	}
 
 	if len(preferred) > 0 {
@@ -523,6 +528,13 @@ func (e *Engine) collectAssistEvents(draft *rules.Rule) ([]map[string]any, []map
 			"source": ev.Source,
 			"id":     ev.Conversation.ID,
 		}
+		actorID := ""
+		if ev.Actor != nil {
+			actorID = ev.Actor.ID
+		}
+		if label := labelIdx.Conversation(ev.Source, ev.Conversation.ID, ev.Conversation.Kind, actorID); label != "" {
+			item["label"] = label
+		}
 		if ev.Conversation.Name != "" {
 			item["name"] = ev.Conversation.Name
 		}
@@ -534,21 +546,64 @@ func (e *Engine) collectAssistEvents(draft *rules.Rule) ([]map[string]any, []map
 			break
 		}
 	}
+	for _, l := range storedLabels {
+		if l.Kind != LabelKindConversation || len(convs) >= 16 {
+			continue
+		}
+		key := l.Source + "|" + l.ID
+		if seenConv[key] {
+			continue
+		}
+		seenConv[key] = true
+		convs = append(convs, map[string]string{
+			"source": l.Source,
+			"id":     l.ID,
+			"label":  l.Name,
+		})
+	}
 
 	return samples, convs
 }
 
 func compactEvent(ev *event.Event) map[string]any {
+	return compactEventWithLabels(ev, nil)
+}
+
+func compactEventWithLabels(ev *event.Event, labels LabelIndex) map[string]any {
 	out := map[string]any{
 		"id":     ev.ID,
 		"source": ev.Source,
 		"type":   ev.Type,
 	}
 	if ev.Conversation != nil {
-		out["conversation"] = ev.Conversation
+		conv := map[string]any{"id": ev.Conversation.ID}
+		if ev.Conversation.Kind != "" {
+			conv["kind"] = ev.Conversation.Kind
+		}
+		if ev.Conversation.Name != "" {
+			conv["name"] = ev.Conversation.Name
+		}
+		actorID := ""
+		if ev.Actor != nil {
+			actorID = ev.Actor.ID
+		}
+		if label := labels.Conversation(ev.Source, ev.Conversation.ID, ev.Conversation.Kind, actorID); label != "" {
+			conv["label"] = label
+		}
+		out["conversation"] = conv
 	}
 	if ev.Actor != nil {
-		out["actor"] = ev.Actor
+		actor := map[string]any{"id": ev.Actor.ID}
+		if ev.Actor.Name != "" {
+			actor["name"] = ev.Actor.Name
+		}
+		if ev.Actor.IsBot {
+			actor["is_bot"] = true
+		}
+		if label := labels.Actor(ev.Source, ev.Actor.ID, ev.Conversation); label != "" {
+			actor["label"] = label
+		}
+		out["actor"] = actor
 	}
 	if len(ev.Payload) > 0 {
 		out["payload"] = trimValue(ev.Payload, 0)

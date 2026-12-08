@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dounx/cat/core/rules"
 	"github.com/dounx/cat/core/store"
@@ -29,12 +30,13 @@ type BackupInstance struct {
 }
 
 type WorkspaceBackup struct {
-	Format     string           `json:"format"`
-	Version    int              `json:"version"`
-	ExportedAt time.Time        `json:"exported_at"`
-	Settings   BackupSettings   `json:"settings"`
-	Instances  []BackupInstance `json:"instances"`
-	Rules      []rules.Rule     `json:"rules"`
+	Format     string                `json:"format"`
+	Version    int                   `json:"version"`
+	ExportedAt time.Time             `json:"exported_at"`
+	Settings   BackupSettings        `json:"settings"`
+	Instances  []BackupInstance      `json:"instances"`
+	Rules      []rules.Rule          `json:"rules"`
+	Labels     []store.IdentityLabel `json:"labels,omitempty"`
 }
 
 type ImportResult struct {
@@ -42,6 +44,7 @@ type ImportResult struct {
 	InstancesSkipped  int      `json:"instances_skipped"`
 	RulesImported     int      `json:"rules_imported"`
 	RulesSkipped      int      `json:"rules_skipped"`
+	LabelsImported    int      `json:"labels_imported,omitempty"`
 	SettingsUpdated   bool     `json:"settings_updated"`
 	Warnings          []string `json:"warnings"`
 	NeedsSecrets      []string `json:"needs_secrets"`
@@ -95,6 +98,10 @@ func (e *Engine) ExportBackup() (WorkspaceBackup, error) {
 	if err != nil {
 		return WorkspaceBackup{}, err
 	}
+	storedLabels, err := e.Store.ListLabels("")
+	if err != nil {
+		return WorkspaceBackup{}, err
+	}
 
 	instances := make([]BackupInstance, 0, len(storedInstances))
 	for _, rec := range storedInstances {
@@ -140,6 +147,7 @@ func (e *Engine) ExportBackup() (WorkspaceBackup, error) {
 		},
 		Instances: instances,
 		Rules:     storedRules,
+		Labels:    storedLabels,
 	}, nil
 }
 
@@ -333,6 +341,48 @@ func (e *Engine) ImportBackup(backup WorkspaceBackup, mode string) (ImportResult
 		}
 		existingRules[saved.ID] = saved
 		res.RulesImported++
+	}
+
+	if mode == "replace" && backup.Labels != nil {
+		if err := e.Store.DeleteAllLabels(); err != nil {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("清理旧备注失败：%v", err))
+		}
+	}
+	existingLabels, err := e.Store.ListLabels("")
+	if err != nil {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("读取现有备注失败：%v", err))
+	}
+	labelExists := make(map[labelKey]bool, len(existingLabels))
+	for _, l := range existingLabels {
+		labelExists[labelKey{source: l.Source, kind: l.Kind, id: l.ID}] = true
+	}
+	labelsChanged := mode == "replace" && backup.Labels != nil
+	for _, l := range backup.Labels {
+		src, kind, targetID, verr := validateLabelTarget(l.Source, l.Kind, l.ID)
+		name := strings.TrimSpace(l.Name)
+		if verr != nil || name == "" || utf8.RuneCountInString(name) > maxLabelRunes {
+			continue
+		}
+		k := labelKey{source: src, kind: kind, id: targetID}
+		if mode == "merge" && labelExists[k] {
+			continue
+		}
+		if _, err := e.Store.SaveLabel(store.IdentityLabel{
+			Source:    src,
+			Kind:      kind,
+			ID:        targetID,
+			Name:      name,
+			UpdatedAt: l.UpdatedAt,
+		}); err != nil {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("备注「%s」导入失败：%v", name, err))
+			continue
+		}
+		labelExists[k] = true
+		res.LabelsImported++
+		labelsChanged = true
+	}
+	if labelsChanged {
+		e.Publish("labels", map[string]any{"changed": true})
 	}
 
 	e.Publish("rules", map[string]any{"changed": true})

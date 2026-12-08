@@ -17,6 +17,7 @@ import {
   ScrollText,
   Search,
   Sparkles,
+  Tag,
   Trash2,
   X,
 } from 'lucide-vue-next'
@@ -28,6 +29,7 @@ import { categoryMeta, iconForPlugin, tileForPlugin } from '../pluginMeta'
 import type { Instance, LogEntry, Plugin } from '../types'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
+import IdentityLabelsDrawer from '../components/IdentityLabelsDrawer.vue'
 import SchemaForm from '../components/SchemaForm.vue'
 import SetupWizard from '../components/SetupWizard.vue'
 import SegmentedControl, { type SegmentOption } from '../components/SegmentedControl.vue'
@@ -349,6 +351,12 @@ async function remove(i: Instance) {
 }
 
 const logInst = ref<Instance | null>(null)
+const labelInst = ref<Instance | null>(null)
+const labelCounts = computed(() => {
+  const m = new Map<string, number>()
+  for (const l of hub.labels) m.set(l.source, (m.get(l.source) || 0) + 1)
+  return m
+})
 const logLines = ref<LogEntry[]>([])
 const logLevel = ref<'all' | 'error' | 'warn'>('all')
 const loadingLogs = ref(false)
@@ -541,6 +549,15 @@ const levelClass = (lvl: string) => {
             </div>
 
             <div class="reveal flex shrink-0 items-center gap-0.5">
+              <button
+                v-if="hub.pluginOf(i.plugin)?.category === 'channel' || labelCounts.get(i.id)"
+                class="btn btn-ghost btn-icon"
+                :title="labelCounts.get(i.id) ? `备注（${labelCounts.get(i.id)} 项）` : '管理会话与发送者备注'"
+                aria-label="管理备注"
+                @click="labelInst = i"
+              >
+                <Tag :size="15" />
+              </button>
               <button class="btn btn-ghost btn-icon" title="日志" aria-label="日志" @click="openInstanceLogs(i)">
                 <ScrollText :size="15" />
               </button>
@@ -777,7 +794,8 @@ const levelClass = (lvl: string) => {
           <SchemaForm
             v-model="editing.config"
             :schema="editing.plugin.config_schema"
-            :picks="picksFor(hub.events)"
+            :picks="picksFor(hub.events, editing.id || '', hub.labels, hub.instanceName)"
+            :source="editing.id"
             :options-from="editing.id ? `/instances/${editing.id}/options?action=` : undefined"
           />
         </div>
@@ -789,6 +807,10 @@ const levelClass = (lvl: string) => {
           <button class="btn btn-primary" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存' }}</button>
         </template>
       </Drawer>
+    </Transition>
+
+    <Transition name="drawer">
+      <IdentityLabelsDrawer v-if="labelInst" :source="labelInst.id" @close="labelInst = null" />
     </Transition>
 
     <Transition name="drawer">

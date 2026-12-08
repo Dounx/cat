@@ -78,6 +78,7 @@ const parsedPreview = computed(() => {
       backup: obj as WorkspaceBackup,
       instances: Array.isArray(obj.instances) ? obj.instances.length : 0,
       rules: Array.isArray(obj.rules) ? obj.rules.length : 0,
+      labels: Array.isArray(obj.labels) ? obj.labels.length : 0,
       exportedAt: obj.exported_at ? new Date(obj.exported_at).toLocaleString('zh-CN') : '',
     }
   } catch {
@@ -288,6 +289,7 @@ async function runImport() {
             <span v-if="parsedPreview.valid" class="inline-flex items-center gap-1.5 font-medium text-ok">
               <CheckCircle2 :size="14" />
               已识别备份：{{ parsedPreview.instances }} 个接入、{{ parsedPreview.rules }} 条规则
+              <template v-if="parsedPreview.labels">、{{ parsedPreview.labels }} 条备注</template>
               <template v-if="parsedPreview.exportedAt">（导出于 {{ parsedPreview.exportedAt }}）</template>
             </span>
             <span v-else class="inline-flex items-center gap-1.5 text-bad">
@@ -305,6 +307,9 @@ async function runImport() {
             <CheckCircle2 :size="16" class="tick" />工作区导入完成
             <span v-if="importResult.settings_updated" class="pill pill-accent !py-0 !text-[10.5px]"
               >全局设置已更新</span
+            >
+            <span v-if="importResult.labels_imported" class="pill pill-ok !py-0 !text-[10.5px]"
+              >导入 {{ importResult.labels_imported }} 条备注</span
             >
           </div>
           <div class="grid grid-cols-4 gap-2 text-center">

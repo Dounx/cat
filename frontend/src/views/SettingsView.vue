@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Sparkles,
   Sun,
+  Tag,
 } from 'lucide-vue-next'
 import { UPDATE_CHANNELS, clock, useHub } from '../hub'
 import { get, post, put } from '../api'
@@ -23,12 +24,14 @@ import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
 import McpPanel from '../components/McpPanel.vue'
 import BackupDrawer from '../components/BackupDrawer.vue'
+import IdentityLabelsDrawer from '../components/IdentityLabelsDrawer.vue'
 import SegmentedControl from '../components/SegmentedControl.vue'
 
 const hub = useHub()
 const { themeMode, motionMode, setTheme, setMotion } = useTheme()
 const origin = location.origin
 const backupOpen = ref(false)
+const labelsOpen = ref(false)
 
 const themeCards: { id: ThemeMode; label: string; desc: string; icon: typeof Sun }[] = [
   { id: 'system', label: '跟随系统', desc: '自动匹配系统浅色或深色', icon: Monitor },
@@ -385,9 +388,19 @@ onMounted(() => {
         <div class="list">
           <div class="row flex items-center gap-4 px-4 py-3.5">
             <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
+                会话与发送者备注
+                <span v-if="hub.labels.length" class="chip tabular-nums">{{ hub.labels.length }} 项</span>
+              </div>
+              <p class="mt-0.5 text-xs text-mute">管理为 QQ、飞书、企业微信等会话与发送者设置的自定义备注名。</p>
+            </div>
+            <button class="btn shrink-0" @click="labelsOpen = true"><Tag :size="14" />管理备注</button>
+          </div>
+          <div class="row flex items-center gap-4 px-4 py-3.5">
+            <div class="min-w-0 flex-1">
               <div class="text-sm font-medium text-ink">备份与迁移</div>
               <p class="mt-0.5 text-xs text-mute">
-                导出或导入当前工作区的全局设置、全部接入配置与规则，密钥字段会自动脱敏。
+                导出或导入当前工作区的全局设置、全部接入配置、规则与备注，密钥字段会自动脱敏。
               </p>
             </div>
             <button class="btn shrink-0" @click="backupOpen = true"><Archive :size="14" />备份与迁移</button>
@@ -593,6 +606,9 @@ onMounted(() => {
 
     <Transition name="drawer">
       <BackupDrawer v-if="backupOpen" @close="backupOpen = false" />
+    </Transition>
+    <Transition name="drawer">
+      <IdentityLabelsDrawer v-if="labelsOpen" @close="labelsOpen = false" />
     </Transition>
   </div>
 </template>

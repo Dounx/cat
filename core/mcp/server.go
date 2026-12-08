@@ -280,9 +280,11 @@ var tools = []tool{
 			if err != nil {
 				return nil, err
 			}
+			storedLabels, _ := s.Engine.ListLabels("")
+			labelIdx := engine.BuildLabelIndex(storedLabels)
 			out := make([]map[string]any, len(list))
 			for i := range list {
-				out[i] = brief(&list[i])
+				out[i] = brief(&list[i], labelIdx)
 			}
 			return out, nil
 		},
@@ -570,10 +572,28 @@ func keepLayout(r, old *rules.Rule) {
 	}
 }
 
-func brief(ev *event.Event) map[string]any {
+func brief(ev *event.Event, labels engine.LabelIndex) map[string]any {
 	m := ev.Map()
 	delete(m, "raw")
 	delete(m, "triggers")
+	if ev.Conversation != nil {
+		actorID := ""
+		if ev.Actor != nil {
+			actorID = ev.Actor.ID
+		}
+		if label := labels.Conversation(ev.Source, ev.Conversation.ID, ev.Conversation.Kind, actorID); label != "" {
+			if cm, ok := m["conversation"].(map[string]any); ok {
+				cm["label"] = label
+			}
+		}
+	}
+	if ev.Actor != nil {
+		if label := labels.Actor(ev.Source, ev.Actor.ID, ev.Conversation); label != "" {
+			if am, ok := m["actor"].(map[string]any); ok {
+				am["label"] = label
+			}
+		}
+	}
 	return m
 }
 

@@ -4,6 +4,7 @@ import { FlaskConical, Play, RotateCcw, ShieldCheck, X } from 'lucide-vue-next'
 import { useHub, clock, summarize } from '../../hub'
 import { post } from '../../api'
 import { useOverlay } from '../../composables/useOverlay'
+import { resolveEventActor } from '../../identities'
 import { eventTitle } from '../../labels'
 import { typesOf } from '../../graph'
 import {
@@ -208,10 +209,14 @@ async function tryOut() {
                 aria-label="选择历史事件"
                 :options="[
                   { value: '', label: '最近的一个' },
-                  ...scopedEvents.map((e) => ({
-                    value: e.id,
-                    label: `${clock(e.time)} · ${eventTitle(hub.plugins, e)} · ${summarize(e).slice(0, 50)}`,
-                  })),
+                  ...scopedEvents.map((e) => {
+                    const who = resolveEventActor(e, hub.labels)
+                    const whoText = who?.named ? `${who.display} · ` : ''
+                    return {
+                      value: e.id,
+                      label: `${clock(e.time)} · ${eventTitle(hub.plugins, e)} · ${whoText}${summarize(e).slice(0, 50)}`,
+                    }
+                  }),
                 ]"
               />
               <div class="flex justify-end">

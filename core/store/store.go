@@ -56,6 +56,14 @@ type Run struct {
 	Rule       *rules.Rule   `json:"rule,omitempty"`
 }
 
+type IdentityLabel struct {
+	Source    string    `json:"source"`
+	Kind      string    `json:"kind"`
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	UpdatedAt time.Time `json:"updated_at,omitempty"`
+}
+
 const schema = `
 CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, source TEXT, type TEXT, data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_source ON events(source, id);
@@ -65,6 +73,7 @@ CREATE INDEX IF NOT EXISTS runs_rule ON runs(rule_id, id);
 CREATE INDEX IF NOT EXISTS runs_event ON runs(event_id);
 CREATE TABLE IF NOT EXISTS instances (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS kv (scope TEXT, key TEXT, value TEXT, PRIMARY KEY(scope, key));
+CREATE TABLE IF NOT EXISTS labels (source TEXT NOT NULL, kind TEXT NOT NULL, target_id TEXT NOT NULL, name TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(source, kind, target_id));
 `
 
 func Open(path string) (*Store, error) {
@@ -164,8 +173,8 @@ func (s *Store) ListEvents(f EventFilter) ([]event.Event, error) {
 		where = append(where, "EXISTS (SELECT 1 FROM runs r WHERE r.event_id = events.id AND json_extract(r.data, '$.status') IN ('error', 'interrupted'))")
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
-		where = append(where, "(instr(lower(data), lower(?)) > 0 OR instr(lower(type), lower(?)) > 0)")
-		args = append(args, q, q)
+		where = append(where, `(instr(lower(data), lower(?)) > 0 OR instr(lower(type), lower(?)) > 0 OR EXISTS (SELECT 1 FROM labels l WHERE l.source = events.source AND instr(lower(l.name), lower(?)) > 0 AND ((l.kind = 'conversation' AND l.target_id = json_extract(events.data, '$.conversation.id')) OR (l.kind = 'actor' AND l.target_id = json_extract(events.data, '$.actor.id')))))`)
+		args = append(args, q, q, q)
 	}
 	q := `SELECT data FROM events`
 	if len(where) > 0 {
@@ -316,6 +325,9 @@ func (s *Store) DeleteInstance(id string) error {
 	if _, err := s.db.Exec(`DELETE FROM kv WHERE scope=?`, "instance:"+id); err != nil {
 		return err
 	}
+	if _, err := s.db.Exec(`DELETE FROM labels WHERE source=?`, id); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(`DELETE FROM instances WHERE id=?`, id)
 	return err
 }
@@ -339,5 +351,55 @@ func (s *Store) KVSet(scope, key, value string) error {
 
 func (s *Store) KVDelete(scope, key string) error {
 	_, err := s.db.Exec(`DELETE FROM kv WHERE scope=? AND key=?`, scope, key)
+	return err
+}
+
+func (s *Store) ListLabels(source string) ([]IdentityLabel, error) {
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if source != "" {
+		rows, err = s.db.Query(`SELECT source, kind, target_id, name, updated_at FROM labels WHERE source=? ORDER BY kind, target_id`, source)
+	} else {
+		rows, err = s.db.Query(`SELECT source, kind, target_id, name, updated_at FROM labels ORDER BY source, kind, target_id`)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []IdentityLabel{}
+	for rows.Next() {
+		var item IdentityLabel
+		var ts string
+		if err := rows.Scan(&item.Source, &item.Kind, &item.ID, &item.Name, &ts); err != nil {
+			return nil, err
+		}
+		if t, perr := time.Parse(time.RFC3339Nano, ts); perr == nil {
+			item.UpdatedAt = t
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SaveLabel(l IdentityLabel) (IdentityLabel, error) {
+	if l.UpdatedAt.IsZero() {
+		l.UpdatedAt = time.Now().UTC()
+	}
+	_, err := s.db.Exec(
+		`INSERT OR REPLACE INTO labels(source, kind, target_id, name, updated_at) VALUES(?,?,?,?,?)`,
+		l.Source, l.Kind, l.ID, l.Name, l.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	)
+	return l, err
+}
+
+func (s *Store) DeleteLabel(source, kind, id string) error {
+	_, err := s.db.Exec(`DELETE FROM labels WHERE source=? AND kind=? AND target_id=?`, source, kind, id)
+	return err
+}
+
+func (s *Store) DeleteAllLabels() error {
+	_, err := s.db.Exec(`DELETE FROM labels`)
 	return err
 }

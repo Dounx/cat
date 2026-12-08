@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, toRaw, useId, watch } from 'vue'
-import { History, List } from 'lucide-vue-next'
+import { History, List, Tag } from 'lucide-vue-next'
 import { get } from '../api'
-import type { Schema } from '../types'
+import { useHub } from '../hub'
+import { indexLabels, resolveActor, resolveConversation, type ResolvedIdentity } from '../identities'
+import type { IdentityKind, Schema } from '../types'
 import VarPicker, { type VarGroup } from './VarPicker.vue'
 import TemplateInput from './TemplateInput.vue'
 import MultiPick, { type Choice } from './MultiPick.vue'
 import SelectMenu from './SelectMenu.vue'
+import IdentityInlineEdit from './IdentityInlineEdit.vue'
 
 export interface Picks {
   conversation?: VarGroup[]
@@ -19,8 +22,10 @@ const props = defineProps<{
   variables?: VarGroup[]
   picks?: Picks
   optionsFrom?: string
+  source?: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: Record<string, any>] }>()
+const hub = useHub()
 const formId = useId()
 const jsonDrafts = ref<Record<string, string>>({})
 const jsonErrors = ref<Record<string, string>>({})
@@ -168,6 +173,25 @@ function pick(key: string, s: Schema, value: string) {
   if (els[key]) els[key].replace(next)
   else set(key, next)
 }
+
+const identitiesByField = computed(() => {
+  const out: Record<string, { source: string; kind: IdentityKind; info: ResolvedIdentity }> = {}
+  if (!props.source || props.source === '$source') return out
+  const idx = indexLabels(hub.labels)
+  for (const [key, s] of fields.value) {
+    const pickKind = s['x-pick']
+    if (pickKind !== 'conversation' && pickKind !== 'actor') continue
+    const raw = show(key, s).trim()
+    if (!raw || raw.includes('{{')) continue
+    if (pickKind === 'actor' && /[,，\s]/.test(raw)) continue
+    const info =
+      pickKind === 'conversation'
+        ? resolveConversation(props.source, raw, hub.labels, hub.events, undefined, idx)
+        : resolveActor(props.source, raw, hub.labels, hub.events, undefined, idx)
+    out[key] = { source: props.source, kind: pickKind, info }
+  }
+  return out
+})
 
 function showJSON(key: string, s: Schema): string {
   if (key in jsonDrafts.value) return jsonDrafts.value[key]
@@ -337,6 +361,54 @@ function blurJSON(key: string) {
         autocomplete="off"
         @input="setText(key, s, ($event.target as HTMLInputElement).value)"
       />
+      <div
+        v-if="identitiesByField[key]"
+        class="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line/70 bg-sunken/50 px-2.5 py-1.5 text-xs"
+      >
+        <div class="flex min-w-0 flex-1 items-center gap-1.5">
+          <Tag :size="12" class="shrink-0" :class="identitiesByField[key].info.custom ? 'text-accent' : 'text-faint'" />
+          <span
+            v-if="identitiesByField[key].info.named"
+            class="truncate font-medium text-ink"
+            :title="identitiesByField[key].info.fullDisplay"
+          >
+            {{ identitiesByField[key].info.display }}
+          </span>
+          <span v-else class="text-mute">未备注</span>
+          <span
+            v-if="identitiesByField[key].info.kindText"
+            class="shrink-0 rounded bg-surface px-1.5 py-0.25 text-[10.5px] text-mute"
+          >
+            {{ identitiesByField[key].info.kindText }}
+          </span>
+          <span
+            v-if="
+              identitiesByField[key].info.custom &&
+              identitiesByField[key].info.platform &&
+              identitiesByField[key].info.platform !== identitiesByField[key].info.custom
+            "
+            class="truncate text-[11px] text-mute"
+          >
+            {{ identitiesByField[key].info.platform }}
+          </span>
+          <span
+            v-else-if="identitiesByField[key].info.lastText"
+            class="min-w-0 truncate text-[11px] text-mute"
+            :title="identitiesByField[key].info.lastText"
+          >
+            · {{ identitiesByField[key].info.lastTime ? `${identitiesByField[key].info.lastTime} ` : ''
+            }}{{ identitiesByField[key].info.lastText }}
+          </span>
+        </div>
+        <IdentityInlineEdit
+          :source="identitiesByField[key].source"
+          :kind="identitiesByField[key].kind"
+          :id="identitiesByField[key].info.id"
+          :current="identitiesByField[key].info.directCustom"
+          :placeholder="identitiesByField[key].info.platform || identitiesByField[key].info.shortId"
+          :button-text="identitiesByField[key].info.directCustom ? '改备注' : '起个名字'"
+        />
+      </div>
       <p v-if="s.description" class="mt-1 text-xs leading-relaxed text-mute">{{ s.description }}</p>
     </div>
     <p v-if="!fields.length" class="text-xs text-mute">无需配置。</p>

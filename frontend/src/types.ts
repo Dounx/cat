@@ -46,6 +46,16 @@ export interface Instance {
   status: string
   error?: string
 }
+export type IdentityKind = 'conversation' | 'actor'
+
+export interface IdentityLabel {
+  source: string
+  kind: IdentityKind
+  id: string
+  name: string
+  updated_at?: string
+}
+
 export interface HubEvent {
   id: string
   source: string
@@ -217,6 +227,7 @@ export interface WorkspaceBackup {
   }
   instances: BackupInstance[]
   rules: Rule[]
+  labels?: IdentityLabel[]
 }
 
 export interface BackupImportResult {
@@ -224,6 +235,7 @@ export interface BackupImportResult {
   instances_skipped: number
   rules_imported: number
   rules_skipped: number
+  labels_imported?: number
   settings_updated: boolean
   warnings: string[]
   needs_secrets: string[]

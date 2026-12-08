@@ -176,6 +176,32 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, e.InstanceLogs(id))
 	})
 
+	mux.HandleFunc("GET /api/labels", func(w http.ResponseWriter, r *http.Request) {
+		list, err := e.ListLabels(r.URL.Query().Get("source"))
+		respond(w, list, err)
+	})
+	mux.HandleFunc("PUT /api/labels", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Source string `json:"source"`
+			Kind   string `json:"kind"`
+			ID     string `json:"id"`
+			Name   string `json:"name"`
+		}
+		if !readJSON(w, r, &body) {
+			return
+		}
+		saved, err := e.SetLabel(body.Source, body.Kind, body.ID, body.Name)
+		respondBad(w, saved, err)
+	})
+	mux.HandleFunc("DELETE /api/labels", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if err := e.DeleteLabel(q.Get("source"), q.Get("kind"), q.Get("id")); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
+
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		limit, _ := strconv.Atoi(q.Get("limit"))

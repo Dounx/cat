@@ -537,7 +537,7 @@ async function remove() {
           v-else-if="connecting"
           :key="connecting.plugin.id"
           :plugin="connecting.plugin"
-          :picks="picksFor(hub.events)"
+          :picks="picksFor(hub.events, '', hub.labels, hub.instanceName)"
           ok-text="接入并选用"
           @done="editor.connected"
           @close="connecting = null"

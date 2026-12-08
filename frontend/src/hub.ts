@@ -1,8 +1,10 @@
 import { defineStore } from 'pinia'
-import { auth, get, post, put } from './api'
+import { auth, del, get, post, put } from './api'
 import type {
   ApprovalRequest,
   HubEvent,
+  IdentityKind,
+  IdentityLabel,
   Instance,
   LogEntry,
   Plugin,
@@ -62,6 +64,7 @@ export const useHub = defineStore('hub', {
     events: [] as HubEvent[],
     runs: [] as Run[],
     approvals: [] as ApprovalRequest[],
+    labels: [] as IdentityLabel[],
     publicURL: '',
     marketURL: '',
     update: { version: '', state: 'off', auto_check: true, auto_restart: false } as Update,
@@ -113,7 +116,7 @@ export const useHub = defineStore('hub', {
       this.loading = true
       this.loadError = ''
       try {
-        const [plugins, instances, rules, events, runs, settings, approvals, status] = await Promise.all([
+        const [plugins, instances, rules, events, runs, settings, approvals, labels, status] = await Promise.all([
           get<Plugin[]>('/plugins'),
           get<Instance[]>('/instances'),
           get<Rule[]>('/rules'),
@@ -121,6 +124,7 @@ export const useHub = defineStore('hub', {
           get<Run[]>('/runs?limit=200'),
           get<{ public_url: string; market_url?: string }>('/settings'),
           get<ApprovalRequest[]>('/approvals').catch(() => [] as ApprovalRequest[]),
+          get<IdentityLabel[]>('/labels').catch(() => [] as IdentityLabel[]),
           get<{ desktop?: boolean; paused?: boolean }>('/status').catch(() => ({ desktop: false, paused: false })),
         ])
         Object.assign(this, {
@@ -130,6 +134,7 @@ export const useHub = defineStore('hub', {
           events,
           runs,
           approvals,
+          labels,
           desktop: !!status.desktop,
           paused: !!status.paused,
           loaded: true,
@@ -181,6 +186,33 @@ export const useHub = defineStore('hub', {
     },
     async reloadInstances() {
       this.instances = await get<Instance[]>('/instances')
+    },
+    async reloadLabels() {
+      this.labels = await get<IdentityLabel[]>('/labels').catch(() => this.labels)
+    },
+    upsertLabelLocal(label: IdentityLabel) {
+      const idx = this.labels.findIndex((l) => l.source === label.source && l.kind === label.kind && l.id === label.id)
+      if (!label.name) {
+        if (idx >= 0) this.labels.splice(idx, 1)
+        return
+      }
+      if (idx >= 0) this.labels[idx] = label
+      else this.labels.push(label)
+    },
+    async setLabel(source: string, kind: IdentityKind, id: string, name: string): Promise<IdentityLabel | undefined> {
+      const trimmed = name.trim()
+      const saved = await this.run(
+        () => put<IdentityLabel>('/labels', { source, kind, id, name: trimmed }),
+        trimmed ? `已备注为「${trimmed}」` : '已清除备注',
+      )
+      if (saved) this.upsertLabelLocal(saved)
+      return saved
+    },
+    async deleteLabel(source: string, kind: IdentityKind, id: string): Promise<boolean> {
+      const qs = new URLSearchParams({ source, kind, id }).toString()
+      const ok = await this.run(() => del<{ ok: boolean }>(`/labels?${qs}`), '已清除备注')
+      if (ok) this.upsertLabelLocal({ source, kind, id, name: '' })
+      return !!ok
     },
     listen() {
       stream?.close()
@@ -234,6 +266,26 @@ export const useHub = defineStore('hub', {
         else this.instances.push(inst)
       })
       es.addEventListener('rules', () => void this.reloadRules())
+      es.addEventListener('labels', (m) => {
+        const msg = parseJSON<Partial<IdentityLabel> & { deleted?: boolean; changed?: boolean }>(
+          (m as MessageEvent).data,
+        )
+        if (!msg || msg.changed) {
+          void this.reloadLabels()
+          return
+        }
+        if (msg.source && msg.kind && msg.id) {
+          this.upsertLabelLocal({
+            source: msg.source,
+            kind: msg.kind,
+            id: msg.id,
+            name: msg.deleted ? '' : msg.name || '',
+            updated_at: msg.updated_at,
+          })
+        } else {
+          void this.reloadLabels()
+        }
+      })
       es.addEventListener('update', (m) => {
         const u = parseJSON<Update>((m as MessageEvent).data)
         if (!u) return

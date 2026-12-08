@@ -72,7 +72,8 @@ function retarget() {
     :model-value="node.params || {}"
     :schema="specOf(node)?.params"
     :variables="variablesFor(node)"
-    :picks="picksFor(hub.events, node.instance)"
+    :picks="picksFor(hub.events, node.instance, hub.labels, hub.instanceName)"
+    :source="node.instance"
     :options-from="
       node.instance && node.action ? `/instances/${node.instance}/options?action=${node.action}` : undefined
     "

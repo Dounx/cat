@@ -4,6 +4,7 @@ import { AlertCircle, Check, Plus, RotateCcw, Square, Workflow, X } from 'lucide
 import { useHub, clock, summarize } from '../hub'
 import { post } from '../api'
 import type { ApprovalRequest, HubEvent, Run, StepResult } from '../types'
+import { resolveEventActor, resolveEventConversation } from '../identities'
 import { eventTitle } from '../labels'
 import { formatTokens, stepTokens, tokenBreakdown } from '../metrics'
 import {
@@ -15,6 +16,7 @@ import {
   runStatusText as statusText,
 } from '../runMeta'
 import Drawer from './Drawer.vue'
+import IdentityInlineEdit from './IdentityInlineEdit.vue'
 import JsonView from './JsonView.vue'
 
 const props = defineProps<{
@@ -48,6 +50,8 @@ function onDetailsToggle(key: string, e: Event) {
 }
 
 const approvalById = computed(() => new Map(hub.approvals.map((a) => [a.id, a])))
+const actorInfo = computed(() => resolveEventActor(props.event, hub.labels))
+const convInfo = computed(() => resolveEventConversation(props.event, hub.labels))
 const approvalStatusText: Record<ApprovalRequest['status'], string> = {
   pending: '待人工确认',
   approved: '已同意',
@@ -142,17 +146,47 @@ async function cancelRun(r: Run) {
       <dd class="tabular-nums">{{ new Date(event.time).toLocaleString() }}</dd>
       <dt class="text-xs text-mute">来自</dt>
       <dd class="font-medium">{{ hub.instanceName(event.source) }}</dd>
-      <template v-if="event.actor">
+      <template v-if="event.actor && actorInfo">
         <dt class="text-xs text-mute">发送者</dt>
-        <dd>
-          {{ event.actor.name || event.actor.id }} <span class="chip ml-1">{{ event.actor.id }}</span>
+        <dd class="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span v-if="actorInfo.named" class="font-medium text-ink">{{ actorInfo.display }}</span>
+          <span
+            v-if="actorInfo.custom && actorInfo.platform && actorInfo.platform !== actorInfo.custom"
+            class="text-xs text-mute"
+          >
+            ({{ actorInfo.platform }})
+          </span>
+          <span class="chip max-w-full truncate" :title="event.actor.id">{{ event.actor.id }}</span>
+          <IdentityInlineEdit
+            v-if="event.source && !event.actor.is_bot"
+            :source="event.source"
+            kind="actor"
+            :id="event.actor.id"
+            :current="actorInfo.directCustom"
+            :placeholder="actorInfo.platform || actorInfo.shortId"
+          />
         </dd>
       </template>
-      <template v-if="event.conversation">
+      <template v-if="event.conversation && convInfo">
         <dt class="text-xs text-mute">会话</dt>
-        <dd>
-          {{ event.conversation.name || event.conversation.id }}
-          <span v-if="event.conversation.name" class="chip ml-1">{{ event.conversation.id }}</span>
+        <dd class="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span v-if="convInfo.named" class="font-medium text-ink">{{ convInfo.display }}</span>
+          <span v-if="convInfo.kindText" class="chip !font-sans">{{ convInfo.kindText }}</span>
+          <span
+            v-if="convInfo.custom && convInfo.platform && convInfo.platform !== convInfo.custom"
+            class="text-xs text-mute"
+          >
+            ({{ convInfo.platform }})
+          </span>
+          <span class="chip max-w-full truncate" :title="event.conversation.id">{{ event.conversation.id }}</span>
+          <IdentityInlineEdit
+            v-if="event.source"
+            :source="event.source"
+            kind="conversation"
+            :id="event.conversation.id"
+            :current="convInfo.directCustom"
+            :placeholder="convInfo.platform || convInfo.shortId"
+          />
         </dd>
       </template>
       <template v-if="summarize(event) && typeof event.payload.text === 'string'">

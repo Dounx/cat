@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { BrainCircuit, Filter, Plus, SquareFunction, Trash2 } from 'lucide-vue-next'
+import { BrainCircuit, Filter, History, Plus, SquareFunction, Trash2 } from 'lucide-vue-next'
 import { useHub, clock, summarize } from '../../hub'
 import { post } from '../../api'
 import { operators } from '../../condition'
 import { useEditor } from '../../editor/context'
 import { EXPR, ROWS } from '../../editor/picking'
 import { ELSE, JUDGE, conditionOf, onLoop, type ENode } from '../../graph'
+import { resolveEventActor } from '../../identities'
 import { eventTitle, fieldLabel } from '../../labels'
+import { recentActors, recentConversations } from '../../picks'
 import type { Schema } from '../../types'
 import SchemaForm from '../SchemaForm.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import SelectMenu from '../SelectMenu.vue'
+import VarPicker, { type VarGroup } from '../VarPicker.vue'
 import PanelHead from './PanelHead.vue'
 import TrialResult from './TrialResult.vue'
 
@@ -19,10 +22,40 @@ const props = defineProps<{ node: ENode }>()
 defineEmits<{ remove: [] }>()
 const hub = useHub()
 const editor = useEditor()
-const { doc, scopedEvents, testEventId, typedRows, specOf, resetParams, variablesFor, trialStep, trialSteps } = editor
+const {
+  doc,
+  allListening,
+  scopedEvents,
+  testEventId,
+  typedRows,
+  specOf,
+  resetParams,
+  variablesFor,
+  trialStep,
+  trialSteps,
+} = editor
 const fieldHints = computed(() =>
   onLoop(doc, props.node.id) ? [...editor.fieldHints.value, 'loop'] : editor.fieldHints.value,
 )
+const listeningIds = computed(() => allListening.value.map((i) => i.id))
+function rowPickGroups(field: string): VarGroup[] | null {
+  const f = field.trim()
+  if (f === 'conversation.id') {
+    return recentConversations(hub.events, listeningIds.value, hub.labels, hub.instanceName)
+  }
+  if (f === 'actor.id') {
+    return recentActors(hub.events, hub.labels, listeningIds.value, hub.instanceName)
+  }
+  return null
+}
+function applyRowPick(row: { op: string; value: string }, val: string) {
+  if (row.op === 'in') {
+    const list = row.value.split(/[,，\s]+/).filter(Boolean)
+    row.value = (list.includes(val) ? list : [...list, val]).join(',')
+    return
+  }
+  row.value = val
+}
 
 const OTHER = '__other__'
 const typedField = (row: { field: string }) => typedRows.has(row) || !fieldHints.value.includes(row.field)
@@ -222,6 +255,15 @@ async function test(n: ENode) {
           class="input min-w-0 flex-1 !py-1.5 text-xs"
           :placeholder="row.op === 'in' ? '用逗号分隔' : '值'"
         />
+        <VarPicker
+          v-if="!operators.find((o) => o.id === row.op)?.noValue && rowPickGroups(row.field)"
+          :groups="rowPickGroups(row.field)!"
+          :icon="History"
+          compact
+          title="从最近的里选"
+          empty="还没有收到过消息。"
+          @pick="applyRowPick(row, $event)"
+        />
         <button class="btn btn-ghost btn-icon !h-7 !w-7" aria-label="删除这一行" @click="removeRow(node, i)">
           <Trash2 :size="13.5" />
         </button>
@@ -307,10 +349,14 @@ async function test(n: ENode) {
         aria-label="测试事件"
         :options="[
           { value: '', label: '用最近一个事件测试' },
-          ...scopedEvents.map((e) => ({
-            value: e.id,
-            label: `${clock(e.time)} · ${eventTitle(hub.plugins, e)} · ${summarize(e).slice(0, 60)}`,
-          })),
+          ...scopedEvents.map((e) => {
+            const who = resolveEventActor(e, hub.labels)
+            const whoText = who?.named ? `${who.display} · ` : ''
+            return {
+              value: e.id,
+              label: `${clock(e.time)} · ${eventTitle(hub.plugins, e)} · ${whoText}${summarize(e).slice(0, 60)}`,
+            }
+          }),
         ]"
       />
       <button class="btn btn-sm shrink-0" :disabled="testing" @click="test(node)">

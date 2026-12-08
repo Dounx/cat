@@ -5,6 +5,7 @@ import { Check, ChevronRight, Clock, Inbox, RefreshCw, RotateCcw, Search, Shield
 import { useHub, clock, summarize, subscribeEvent, subscribeRun } from '../hub'
 import { get } from '../api'
 import type { ApprovalRequest, HubEvent, Rule, Run, StepResult } from '../types'
+import { indexLabels, resolveEventActor, resolveEventConversation } from '../identities'
 import { eventTitle } from '../labels'
 import { runStatusDot as statusDot, runStatusText as statusText } from '../runMeta'
 import { iconForPlugin, tileForPlugin } from '../pluginMeta'
@@ -89,6 +90,19 @@ const runsOf = computed(() => {
 const bad = (r: Run) => r.status === 'error' || r.status === 'interrupted'
 const filtering = computed(() => !!(source.value || ruleId.value || onlyFailed.value || keyword.value.trim()))
 const filtered = computed(() => pageEvents.value)
+const labelIndex = computed(() => indexLabels(hub.labels))
+const eventMeta = computed(() => {
+  const m = new Map<string, { actor: string; conv: string }>()
+  const idx = labelIndex.value
+  for (const e of filtered.value) {
+    const a = resolveEventActor(e, hub.labels, idx)
+    const c = resolveEventConversation(e, hub.labels, idx)
+    const actor = a?.named ? a.display : ''
+    const conv = c?.named && c.display !== actor ? c.display : ''
+    if (actor || conv) m.set(e.id, { actor, conv })
+  }
+  return m
+})
 
 async function loadPage(append = false) {
   const seq = ++reqSeq
@@ -133,8 +147,17 @@ onMounted(() => {
     if (ruleId.value || onlyFailed.value) return
     if (source.value && ev.source !== source.value) return
     const k = keyword.value.trim().toLowerCase()
-    if (k && !ev.type.toLowerCase().includes(k) && !JSON.stringify(ev).toLowerCase().includes(k)) {
-      return
+    if (k) {
+      const actor = resolveEventActor(ev, hub.labels, labelIndex.value)?.display.toLowerCase() || ''
+      const conv = resolveEventConversation(ev, hub.labels, labelIndex.value)?.display.toLowerCase() || ''
+      if (
+        !ev.type.toLowerCase().includes(k) &&
+        !actor.includes(k) &&
+        !conv.includes(k) &&
+        !JSON.stringify(ev).toLowerCase().includes(k)
+      ) {
+        return
+      }
     }
     if (!pageEvents.value.some((x) => x.id === ev.id)) {
       pageEvents.value = [ev, ...pageEvents.value]
@@ -456,12 +479,21 @@ watch(
             <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span class="truncate text-[13.5px] font-semibold text-ink">{{ hub.instanceName(e.source) }}</span>
               <span class="chip !py-0 !font-sans !text-[11px]" :title="e.type">{{ eventTitle(hub.plugins, e) }}</span>
+              <span
+                v-if="eventMeta.get(e.id)?.conv"
+                class="chip max-w-40 truncate !py-0 !font-sans !text-[11px]"
+                :title="e.conversation?.id"
+              >
+                {{ eventMeta.get(e.id)!.conv }}
+              </span>
               <span class="ml-auto font-mono text-[11.5px] whitespace-nowrap text-faint tabular-nums sm:ml-0">
                 {{ clock(e.time) }}
               </span>
             </div>
             <div class="mt-0.5 truncate text-[13px] text-ink/90">
-              <span v-if="e.actor?.name" class="mr-1 font-medium text-mute">{{ e.actor.name }}:</span>
+              <span v-if="eventMeta.get(e.id)?.actor" class="mr-1 font-medium text-mute">
+                {{ eventMeta.get(e.id)!.actor }}:
+              </span>
               <span>{{ summarize(e) || '（无文本内容）' }}</span>
             </div>
             <div v-if="outcomeByEvent.get(e.id)" class="mt-1.5 flex sm:hidden">
