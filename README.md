@@ -1,61 +1,96 @@
-# Cat 事件中心
+<div align="center">
+  <img src="desktop/assets/appicon.png" alt="Cat Logo" width="96" height="96" />
 
-把各处来的事件接到一起，按规则判断，再触发动作。
+  <h1>Cat 事件中心</h1>
 
+  <p><strong>本地优先的事件驱动自动化与 AI 编排引擎</strong></p>
+  <p>把聊天软件、网站与接口监控、定时任务、Webhook 和各类 AI 连接到一起，用可视化规则自动流转并触发动作。</p>
+
+  <p>
+    <a href="https://github.com/Dounx/cat/releases">
+      <img src="https://img.shields.io/github/v/release/Dounx/cat?include_prereleases&style=flat-square&color=4f46e5" alt="Release" />
+    </a>
+    <a href="https://github.com/Dounx/cat/actions/workflows/release.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/Dounx/cat/release.yml?branch=main&style=flat-square&label=CI%20%26%20Release" alt="CI & Release" />
+    </a>
+    <a href="go.mod">
+      <img src="https://img.shields.io/github/go-mod/go-version/Dounx/cat?style=flat-square" alt="Go Version" />
+    </a>
+    <a href="LICENSE">
+      <img src="https://img.shields.io/github/license/Dounx/cat?style=flat-square&color=189a58" alt="License" />
+    </a>
+    <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Docker-18181d?style=flat-square" alt="Platform" />
+    <a href="#mcp-集成">
+      <img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-0ea5e9?style=flat-square" alt="MCP Ready" />
+    </a>
+  </p>
+
+  <p>
+    <a href="#核心特性">核心特性</a> ·
+    <a href="#快速开始">快速开始</a> ·
+    <a href="#接入与插件生态">接入生态</a> ·
+    <a href="#规则引擎">规则引擎</a> ·
+    <a href="#mcp-集成">MCP 集成</a> ·
+    <a href="#配置与安全">配置与安全</a> ·
+    <a href="#开发与文档">开发与文档</a>
+  </p>
+</div>
+
+---
+
+## 概览
+
+Cat 将来自多平台的实时事件统一为标准信封格式，经由可视化规则图进行过滤、分支、语义判断与流程控制，再驱动 AI、跨平台通知或自定义动作。同时内置双向 [MCP](https://modelcontextprotocol.io) 服务，让外部 AI 客户端也能直接查看事件、管理规则与触发动作。
+
+```mermaid
+flowchart LR
+    subgraph Sources["事件来源（20+ 官方与内置插件）"]
+        S1["聊天渠道：飞书 / 钉钉 / 企微 / QQ / Telegram / Discord / 邮件 / GitHub"]
+        S2["监控与触发：RSS / RSSHub / 网页变动 / 接口变动 / 定时 / Webhook / WebSocket"]
+    end
+
+    subgraph Engine["Cat 规则引擎（本地 SQLite 持久化）"]
+        E1["触发器"] --> E2["条件与路由：字段 / expr / LLM / Jev"]
+        E2 --> E3["流程控制：分支 / 循环 / 延时 / 人工确认 / 攒一批 / 限流"]
+    end
+
+    subgraph Actions["执行动作"]
+        A1["AI 编排：Claude Desktop / ChatGPT Desktop / DeepSeek / LLM / Magpie"]
+        A2["消息与系统：原路回复 / 跨平台转发 / HTTP 请求 / 脚本 / 本机通知"]
+    end
+
+    MCP["外部 AI 客户端（MCP）：Claude / Cursor / Windsurf / Codex"]
+
+    Sources --> Engine --> Actions
+    MCP <-->|"Streamable HTTP /api/mcp"| Engine
 ```
-QQ / 飞书 / 钉钉 / Discord / Telegram / GitHub / 企业微信 / 邮件 / RSS / 网页变动 / 接口变动 / 定时 / Webhook ──▶ 规则（条件、分支、延时、人工确认）──▶ 动作
-                                                                                       ├─ 交给 AI（Claude Desktop / ChatGPT Desktop / DeepSeek Harness）
-                                                                                       ├─ 原路回复、跨平台转发
-                                                                                       ├─ 延时等待、人工确认、攒一批、冷却限流
-                                                                                       └─ 发 HTTP 请求、跑脚本
-```
 
-- **插件化**：每个平台、每种 AI 都是独立进程的插件，用任何语言都能写。官方提供 Go 和 TypeScript SDK。
-- **一键接入**：接入向导负责校验密钥、显示登录二维码、下载并配置依赖，配置表单由插件声明、界面自动生成。
-- **从用途开始**：新建规则先选要做的事（聊天机器人、有变化就通知、定时让 AI 干活……），缺什么当场接入，规则自动搭好。
-- **可调试**：规则不用保存就能拿收到过的事件试运行；收到的每个事件、规则对它做的每一步都有记录，历史事件可以重放。
-- **两种形态**：桌面应用（托盘常驻）和无界面服务，共用同一个引擎和界面。
+## 核心特性
 
-## 运行
+- **独立进程插件化**：每个平台与 AI 接入都以独立进程运行，通过标准输入输出通信，任何语言皆可编写插件；官方内置 Go 与 TypeScript SDK。
+- **一键接入向导**：自动完成扫码建应用（飞书 / QQ）、OAuth 登录（GitHub）、凭证校验及依赖托管（如一键拉起 RSSHub），配置表单由插件声明自动渲染。
+- **从用途出发 + AI 规则助手**：内置常见场景模板，缺接入可就地补齐；编辑器内置流式 AI 规则助手，支持自然语言生成、修改与排错。
+- **强大的图编排与持久流控**：支持多分支、条件循环、大模型 / Jev 语义路由，以及重启不丢的**延时等待**、**人工确认**、**攒一批汇总**、**冷却限流**与**状态记忆**。
+- **全链路可调试**：未保存的规则即可用真实历史事件「试运行」；每次触发完整留痕，支持画布路径回放与历史事件一键重放。
+- **双向 MCP 集成**：不仅能在规则里调用 AI，还能一键将 Cat 安装到 Claude Desktop / Claude Code、Cursor、Windsurf、ChatGPT Desktop / Codex 与 DeepSeek Harness。
+- **桌面应用 + 无界面服务双形态**：提供 macOS / Linux / Windows 托盘常驻桌面端（Wails v3）以及轻量单二进制 `catd` / Docker 自托管方案，共用同一引擎与 Web 界面。
 
-需要 Go 1.24+、Node + pnpm（构建界面）、Bun（构建 TypeScript 插件）。
+## 快速开始
 
-```bash
-make run                                 # 构建界面、插件、桌面版 bin/cat-desktop 并启动
-make run-web                             # 同上，但用无窗口的 bin/catd，然后打开 http://127.0.0.1:7788
-```
+### 方式一：下载安装包（推荐）
 
-桌面应用（macOS / Linux / Windows，在哪个系统上构建就打哪个系统的包，插件已打包在内）：
+前往 [GitHub Releases](https://github.com/Dounx/cat/releases) 下载对应平台的预编译包（已内置全部官方插件，支持双通道自动更新）：
 
-```bash
-make app
-```
-
-| 系统 | 产物 | 构建前需要 |
+| 平台 | 推荐产物 | 说明 |
 | --- | --- | --- |
-| macOS | `bin/Cat.app` | Xcode 命令行工具 |
-| Linux | `bin/Cat-linux/`，有 `dpkg-deb` 时还有 `bin/cat_<版本>_<架构>.deb` | `libgtk-4-dev`、`libwebkitgtk-6.0-dev`（Ubuntu 24.04+ / Debian 13+） |
-| Windows | `bin/Cat-windows/` | 在 Git Bash 里运行 `make`；运行时需要 WebView2（Windows 10/11 一般已自带） |
+| **macOS (Apple Silicon)** | `cat-<版本>-macos-arm64.dmg` | 拖入「应用程序」即可；未签名，首次打开需在「系统设置 → 隐私与安全性」放行 |
+| **Linux (`amd64` / `arm64`)** | `.deb` / `.rpm` / `.AppImage` / `.tar.gz` | 运行时需 GTK 4 与 WebKitGTK 6.0；`.tar.gz` 支持自动更新 |
+| **Windows (`amd64`)** | `cat-<版本>-windows-amd64-setup.exe` / `.zip` | 单用户安装免管理员权限，需系统自带 WebView2；SmartScreen 提示时选「仍要运行」 |
+| **无界面服务端 (`catd`)** | `catd-<版本>-<系统>-<架构>.tar.gz`（`.zip`） | 解压即用，包含 `catd` 与全部官方插件，附 `SHA256SUMS` |
 
-`Cat-linux` 和 `Cat-windows` 是免安装目录，放到哪里都能直接运行；Linux 下执行目录里的 `install.sh` 可以把 Cat 加进应用菜单。
+### 方式二：Docker Compose 自托管
 
-`catd` 的主要参数：
-
-| 参数 | 环境变量 | 说明 |
-|---|---|---|
-| `--addr` | `CAT_ADDR` | 监听地址，默认 `127.0.0.1:7788` |
-| `--data` | `CAT_DATA` | 数据目录，默认 `~/.cat` |
-| `--token` | `CAT_TOKEN` | 访问令牌。监听非本机地址时必须设置 |
-| `--plugins` | `CAT_PLUGINS` | 额外的插件目录 |
-| `--market` | `CAT_MARKET` | 可选的第三方/自建插件市场索引地址（`index.json`）；默认关闭，官方插件已内置在安装包中 |
-| `--keep-events` | `CAT_KEEP_EVENTS` | 保留最近事件条数上限，默认 `20000`（裁剪时会同步清理孤立的运行记录） |
-| `--max-concurrent` | `CAT_MAX_CONCURRENT` | 全局规则并发执行上限，默认 `16` |
-| `--serialize-conversations` | `CAT_SERIALIZE_CONVERSATIONS` | 是否对同一「规则 + 来源 + 会话」的事件按到达顺序串行执行，默认 `true` |
-| — | `CAT_MASTER_KEY` | 可选主密钥。设置后 `secrets.json` 使用 AES-256-GCM 加密存储；已有明文文件启动时自动迁移 |
-
-### Docker 自托管部署
-
-仓库自带多阶段 `Dockerfile` 与 `docker-compose.yml`（内含 Web 界面与全部官方 Go 插件，默认以非 root 用户运行并持久化到 `/data`）：
+仓库内置多阶段 `Dockerfile` 与 `docker-compose.yml`，包含完整 Web 界面与全部官方 Go 插件，默认以非 root 用户运行并持久化到 `/data`：
 
 ```bash
 export CAT_TOKEN="your-strong-api-token"
@@ -63,319 +98,216 @@ export CAT_MASTER_KEY="your-optional-secrets-master-key"
 docker compose up -d --build
 ```
 
-服务默认监听 `http://localhost:7788`，并内置 `/api/status` 健康检查。
+启动后访问 `http://localhost:7788`（内置 `/api/status` 健康检查）。
 
-### 工作区备份与迁移
+### 方式三：从源码构建运行
 
-在「接入」页右上角点击「备份与迁移」（或调用 `GET /api/backup` 与 `POST /api/backup/import`），可以一键导出整个工作区的全局设置、接入配置和全部规则为 `.cat-backup.json` 文件：
+需要 **Go 1.27+**、**Node.js + pnpm**（构建前端界面）以及 **Bun**（构建 TypeScript 插件）：
 
-- 导出时所有密码 / 令牌类字段会自动脱敏为 `••••••••`，不会泄露明文密钥，并在 `masked_secrets` 中标明。
-- 导入支持「合并（保留已有）」和「覆盖」两种模式，保留原接入 ID 和规则 ID 以维系引用关系；未安装的插件会在 `warnings` 中提示而不会中断导入；在新机器恢复时，`needs_secrets` 会列出需要补填密钥的接入。
+```bash
+git clone https://github.com/Dounx/cat.git
+cd cat
+make run
+```
 
-Cat 放在反向代理或内网穿透后面时，到「接入」页列表下面设置「对外地址」：Webhook 这类接入显示和复制的接收地址会以它开头，而不是以你打开界面的地址开头。它只改显示的地址，不改 Cat 监听在哪。
+常用构建目标：
 
-运行日志除了打到终端，也写进数据目录下的 `logs/cat.log`（默认 `~/.cat/logs/cat.log`），桌面版同样如此；插件输出的日志也在里面。文件超过 10 MB 会改名为 `cat.log.1` 并另起新文件，最多保留 3 个旧文件。程序崩溃（panic）时的堆栈写在同一目录的 `crash.log`；下次启动会把它改名为 `crash-<崩溃时间>.log` 留档，并在 `cat.log` 里提示一行。
+| 命令 | 说明 |
+| --- | --- |
+| `make run` | 构建前端、插件与桌面端 `bin/cat-desktop` 并直接启动 |
+| `make run-web` | 构建前端、插件与无界面服务端 `bin/catd` 并启动（访问 `http://127.0.0.1:7788`） |
+| `make app` | 打包当前操作系统的桌面发布包（内置插件） |
 
-## 第一条规则
+<details>
+<summary>查看各平台本地打包 <code>make app</code> 依赖与产物</summary>
 
-界面只有三页：「规则」（什么时候、满足什么条件、做什么）、「接入」（把聊天软件、要盯的东西和 AI 接进来）、「记录」（收到了什么，规则对它做了什么）。
-
-第一次打开时，「规则」页会问你想做什么。选一个，比如「收到 Webhook 就做点什么」：
-
-1. 它会列出需要的东西。还没有 Webhook 就点「现在接入」，接好后点「下一步」，打开的画布上规则已经搭好：一个触发节点连着一个「HTTP 请求」动作。
-2. 点动作节点，填上地址。请求体里可以用「插入变量」放进事件的内容，它在输入框里显示成一个标签。
-3. 到「接入」页复制这个 Webhook 的地址，发一个请求：
-
-   ```bash
-   curl -X POST http://127.0.0.1:7788/ingress/<Webhook 地址里的那一段> -d '{"text":"please deploy"}'
-   ```
-
-4. 回到规则，点「试运行」：拿刚收到的事件把规则跑一遍，每个动作节点上会标出成功还是失败，点进去看结果。满意了再保存。
-5. 之后每次请求的结果都在「记录」里。点开一条记录，在触发的规则上点「看流程」，可以在规则的图上看到这次走过的路径，点节点看它用了什么、得到什么。
-
-其他几个起点：
-
-| 起点 | 需要接入 | 生成的规则 |
+| 系统 | 产物 | 构建前依赖 |
 | --- | --- | --- |
-| 聊天机器人 | 一个聊天渠道、一个 AI | 有人 @ 机器人 → 交给 AI → 答案发回原处 |
-| 有变化就通知我 | 一个监控（RSS、网页变动、接口变动）、一个聊天渠道 | 有变化 → 把内容发到你选的会话 |
-| 定时让 AI 干活 | 定时触发、一个 AI、一个聊天渠道 | 到点 → 交给 AI → 结果发到你选的会话 |
-| 攒一批，让 AI 汇总 | 一个来源、一个 AI、一个聊天渠道 | 来的内容先攒着 → 每天 9 点把这一批交给 AI 汇总 → 结果发到你选的会话 |
-| 规则失败时通知我 | 一个聊天渠道 | 有规则运行失败 → 把是哪条规则、哪个节点、什么错误发到你选的会话 |
-| 从空白开始 | 无 | 只有一个触发节点的画布 |
+| macOS | `bin/Cat.app` | Xcode 命令行工具 |
+| Linux | `bin/Cat-linux/`（含 `install.sh`）；存在 `dpkg-deb` 时附带 `.deb` | `libgtk-4-dev`、`libwebkitgtk-6.0-dev`（Ubuntu 24.04+ / Debian 13+） |
+| Windows | `bin/Cat-windows/` | 在 Git Bash 中运行 `make`；运行时需 WebView2 |
 
-在「记录」里看到一个没有触发任何规则的事件时，点开它可以「用它建一条规则」。
+</details>
 
-### 导出和导入
+### 5 分钟上手第一条规则
 
-规则可以发给别人。在规则编辑器右上角点「导出」，得到一段 JSON，复制或存成 `.cat-rule.json` 文件；对方在「规则」页点「导入」，粘贴或选文件。规则里用到的接入是你这台机器上的，对方那里没有，所以导入时会列出它用到哪些接入（是哪种插件、原来叫什么），让对方从自己的接入里各选一个来顶替，没有的可以当场接入。HTTP 请求、定时触发这类不用接入的不问。选完打开编辑器，看过再保存。
+1. 打开 Cat，在「规则」页选择一个用途起点（如**聊天机器人**、**有变化就通知我**、**定时让 AI 干活**或**收到 Webhook 就做点什么**）。
+2. 按向导补齐所需接入（缺什么当场接入），点击「下一步」自动生成完整规则草稿。
+3. 在节点参数中用「插入变量」引用事件字段或上游输出，点击工具栏「试运行」用真实事件验证每一步结果。
+4. 确认无误后保存启用；前往「记录」页可随时查看每次触发的画布路径，或一键重放历史事件。
 
-导出的内容里有节点上填的一切：地址、请求头、会话 ID、提示词。接入本身的密钥（机器人令牌等）不在里面。发出去之前看一眼。
+更多内置场景起点、详细操作及进阶技巧请参阅 [使用指南](docs/user-guide.md)。
 
-## 订阅 RSS / RSSHub
+## 接入与插件生态
 
-RSS 和 RSSHub 是两个插件。RSS 不用先接入，Cat 自带一个；RSSHub 要连到一个实例，在「接入」页里添加。订阅什么都写在规则里：在规则的触发节点里点 **RSS**（或选「只听指定的」勾上接入的 RSSHub），下面就会出现要填的订阅。
+官方内置 **11 项核心能力** 与 **20 个独立插件**，开箱即用：
 
-**RSS**：在触发节点的「订阅源」里每行填一个 RSS / Atom 源的完整地址，检查间隔和「首次订阅时把已有条目也当作新条目」也在那里：
+### 聊天与协作渠道
 
-```
-https://go.dev/blog/feed.atom
-```
-
-**RSSHub**：添加时接入向导问用哪个实例。在触发节点的「路由」里每行填一个路由：
-
-```
-/github/issue/DIYgod/RSSHub
-```
-
-填了订阅的触发节点只接收这些订阅的新条目。几条规则填同一个订阅时只抓取一次；规则停用或删除后，没有别的规则在用的订阅不再抓取。RSSHub 接入的设置里也可以填路由（「始终订阅的…」），它们不管有没有规则用到都会抓取。
-
-| 方式 | 说明 |
+| 插件 | 接入方式与核心能力 |
 | --- | --- |
-| 用已有的 RSSHub | 填「RSSHub 地址」，自建实例设置了 `ACCESS_KEY` 时填「访问密钥」。公共实例 `rsshub.app` 经常被限流 |
-| 由 Cat 在 Docker 里运行 | Cat 在 Docker 容器里运行 RSSHub 的官方镜像，需要已安装 Docker |
-| 由 Cat 用本机的 Node.js 运行 | Cat 下载 RSSHub 源码，用本机的 Node.js 和 pnpm 安装依赖并构建（几分钟，约 1 GB），再用 Node.js 运行；没有 pnpm 时通过 npx 获取 |
+| **飞书 / Lark** | 手机扫码现场创建自建应用（也支持 App ID / Secret），长连接免公网地址，收发单聊与群聊 |
+| **钉钉** | 企业内部应用 Stream 模式免公网地址，支持快捷回复与主动推送 |
+| **企业微信** | 自建应用消息回调，收发企业内部消息 |
+| **QQ（官方机器人）** | 手机 QQ 扫码接入，WebSocket 长连接免公网地址，收发群聊与单聊 |
+| **QQ（OneBot）** | 连接自建 OneBot 11 正向 WebSocket 服务 |
+| **Telegram** | Bot 长轮询接入，无需配置 Webhook 公网证书 |
+| **Discord** | 基于 Gateway 长连接的 Bot 接入（TypeScript 插件） |
+| **邮件** | IMAP 收信 / SMTP 发信，内置常见邮箱预设，自动识别机器发信（`payload.automatic`）防循环 |
+| **GitHub** | 浏览器 OAuth 登录或 Token 接入，监听 Issue / PR / 评论 / 审查，支持轮询与 Webhook 无缝去重 |
 
-由 Cat 运行的 RSSHub 随这个接入启动和停止，只监听本机（`127.0.0.1`），并带一个自动生成的访问密钥；拉取镜像和下载源码之前都会先问你。两种方式都不带浏览器，少数需要浏览器渲染的路由用不了。要订阅多个实例，就添加多个 RSSHub。
+### 信息源与监控触发
 
-两者发出的事件相同：每个新条目是一个 `feed.item` 事件，`payload.text` 是「标题 + 摘要 + 链接」，可以直接转发；另有 `title`、`link`、`content`（纯文本全文）、`content_html`、`author`、`categories`、`images`、`published`。`conversation.id` 是订阅源地址或路由，`conversation.name` 是它的标题，可以用来区分不同的源。
-
-新加入的订阅源和路由只记录现有条目，之后出现的才会触发规则。看过哪些条目是按订阅记的，改规则或重建规则不会把旧条目再发一遍。
-
-## 监控网页变动
-
-网页变动不用先接入，Cat 自带一个。在规则的触发节点里点 **网页变动**，在「网页」里每行填一个地址；只想盯页面上的某一块时，在地址后面空一格写 CSS 选择器：
-
-```
-https://example.com/changelog
-https://example.com/pricing  #price    # 只看 id 为 price 的元素
-```
-
-比较的是页面上看得见的文字，标签、样式和空白的变化不算。文字变了就发出一个 `page.changed` 事件：`payload.text` 是「标题 + 新增和删除的行 + 地址」，可以直接转发；另有 `url`、`title`、`added`、`removed`（数组）、`content`（现在的全文）、`previous`（上一次的全文）。
-
-插件只负责发现变化。要收到通知，新建规则时选「有变化就通知我」，在触发节点里填网页，再在动作节点里选发到哪个会话（可以从最近有消息的会话里选）。
-
-- 填了网页的触发节点只接收这些网页的变动；几条规则填同一个网页时只检查一次，规则停用或删除后不再检查。
-- 检查间隔和「忽略的内容」也在触发节点里填，各条规则可以不一样。几条规则盯同一个网页时只抓取一次，间隔按最短的来；忽略的内容不同则各盯各的。
-- 第一次看到的网页只记录现状，之后变了才触发。
-- 每次打开都不一样的内容（时间、访问量）会造成误报：用选择器缩小范围，或在接入的「忽略的内容」里写正则把它们去掉。
-- 只抓取网页源码，不执行 JavaScript；靠脚本渲染的页面抓不到内容，可以用下面的「接口变动」改盯它背后的数据接口。
-
-## 监控接口返回变动
-
-接口变动也不用先接入。在规则的触发节点里点 **接口变动**，在「接口」里每行填一个地址；只想盯返回里的某个字段时，在地址后面空一格写字段路径；不是 GET 请求时把方法写在最前面：
-
-```
-https://api.example.com/app/latest
-https://api.example.com/app/latest  data.version     # 只看这个字段
-POST https://api.example.com/orders/query  data.items  # 请求体填在接入的「请求体」里
-```
-
-比较的是解析后的 JSON，字段顺序和空白的变化不算。数据变了就发出一个 `api.changed` 事件：`payload.text` 是「接口 + 变了的字段」，可以直接转发；另有 `changes`（数组，每项有 `path`、`type`（`added` / `removed` / `changed`）、`old`、`new`）、`value`（现在的值）、`previous`（上一次的值）、`url`、`method`、`path`。返回不是 JSON 时整段当作一个字符串比较。
-
-和网页变动一样，插件只负责发现变化，通知靠规则：新建规则时选「有变化就通知我」。填了接口的触发节点只接收这些接口的变动。
-
-- 第一次请求只记录现状，之后变了才触发。
-- 每次请求都不一样的字段（时间戳、请求 ID）会造成误报：用字段路径缩小范围，或在「忽略的字段」里把它们去掉，例如 `timestamp`、`items[*].updated_at`。
-- 接口报错（状态码不是 2xx），或返回里找不到要盯的字段，算检查失败，不算变动。
-- 需要认证的接口把认证信息填在触发节点的「请求头」里，例如 `Authorization: Bearer xxxxxx`；请求体、检查间隔和「忽略的字段」也在那里。它们对这个触发节点里的所有接口生效，认证不同的接口分到两个触发节点。请求头随规则一起保存在本机的数据库里。
-- 列表里插入或删除一项时，只报告多出来或少掉的那一项，不会把后面的每一项都算作变了。
-
-## 定时触发
-
-定时触发不用先接入，Cat 自带一个。在规则的触发节点里点 **定时触发**，在「什么时候」里每行写一个：先写时间，空一格后面可以跟一段内容。
-
-```
-9:00  汇总昨天的 GitHub 通知，列出需要我处理的     # 每天 9 点
-0 18 * * 5  该写周报了                             # cron：分 时 日 月 周，这是每周五 18 点
-@every 30m                                         # 每 30 分钟，落在每小时的 0 分和 30 分
-```
-
-到点就发出一个 `schedule.fired` 事件：`payload.text` 是时间后面的那段内容，另有 `schedule`（时间的写法）、`scheduled`（应当触发的时刻）、`date`、`time`、`weekday`、`missed`、`manual`。`conversation.id` 是这一整行。填了时间的触发节点只在这些时间触发；几条规则填同一个时间时只发一个事件。
-
-它和 AI、渠道直接组合。比如每天让 AI 汇总再发到群里，新建规则时选「定时让 AI 干活」，生成的就是下面这条规则：
-
-1. 触发节点选定时触发，「什么时候」里填时间和要 AI 做的事。
-2. 后面接一个动作，选 AI，操作是「对话」，提示词保持 `{{ payload.text }}`（也可以直接把提示词写在这里，用 `{{ payload.date }}` 带上日期）。
-3. 再接一个动作，选聊天渠道，操作选「发送到指定会话」，内容用「插入变量」选上一步 AI 的 `text`。
-
-只是定时提醒的话不需要 AI：触发后面直接接「发送到指定会话」，内容填 `{{ payload.text }}`。
-
-- 时间按这台机器的时区算，也可以在触发节点的「时区」里指定，如 `Asia/Shanghai`。
-- 到点时电脑在睡眠或 Cat 没在运行，这一次默认跳过。在触发节点里打开「错过的补发一次」后会在恢复时补发，同一个定时不管错过几次都只补一次，事件里 `missed` 为 `true`。
-- 「立即触发」是这个插件提供的动作：放进另一条规则里（比如由 Webhook 或聊天里的一句口令触发），不等到点就发出定时事件，用来试规则或手动补跑。
-- AI 默认按 `conversation.id` 续接对话，所以同一个定时每次触发都接着上一次聊。想每次从头开始，勾上 AI 节点的「丢弃之前的对话，重新开始」。
-
-## 攒一批再处理
-
-默认一个事件触发一次运行。想把一段时间里的内容合成一条来处理（把今天的 RSS 和 GitHub 通知汇总成一份、群里连着发的几句话一起交给 AI），在流程里加一个动作，选 **攒一批**：
-
-| 参数 | 说明 |
+| 插件 | 核心能力 |
 | --- | --- |
-| 收集什么 | 每个事件收下的那一条，默认 `{{ payload.text }}` |
-| 攒够几条就发出 | 到这个条数就把这一批交给后面的节点 |
-| 每天几点发出 | 如 `9:00`，多个用逗号分隔；到点时一条都没有就不发 |
-| 每隔多少分钟发出 | 从这一批的第一条算起 |
-| 分开攒 | 可选。填 `{{ conversation.id }}` 就是每个会话各攒一批 |
+| **RSS** | 开箱即用，支持多订阅源去重、独立检查间隔与已读状态持久化 |
+| **RSSHub** | 支持连接已有实例，或由 Cat 自动通过 Docker / 本机 Node.js 托管运行 |
+| **网页变动** | 定时抓取静态网页可见文本，支持 CSS 选择器精准定位与正则去噪 |
+| **接口变动** | 定时请求 HTTP 接口，对 JSON 进行结构化字段级 diff 与忽略路径配置 |
+| **定时触发** | 支持每日定点、Cron 表达式、固定间隔、指定时区、错过补发与跨规则手动立即触发 |
 
-「攒够几条」「每天几点」「每隔多久」至少填一个，填了几个就以先到的为准。
+### AI 与判断模型
 
-事件走到这个节点时，内容被收下，这次运行就停在这里（记录里写着「已收下，现在攒了几条」），不算失败。等这一批发出时，它后面的节点作为一次新的运行执行一次，用 `{{ steps.<节点标识>.text }}`（各条之间空一行）、`.items`（数组）和 `.count` 拿到这一批。正好凑够条数的那个事件不停，直接带着这一批往下走。
-
-攒下的内容存在本机，Cat 重启不会丢；关着的时候过了点，启动后马上补发。规则停用期间到点的那一批留着，等规则启用后发出；规则或这个节点删掉了，它攒的东西也随之丢弃。一批最多 500 条，满了就发出。
-
-## 规则怎么写
-
-一条规则是一张图，在画布上把节点连起来。节点有三种：
-
-| 节点 | 作用 |
-|---|---|
-| 触发 | 哪些接入的哪些事件会启动规则：「所有接入」或只听指定的，「任何事件」或只在指定的事发生时。一条规则可以有多个触发，各走各的流程 |
-| 条件 | 判断事件。成立走「是」那一头，不成立走「否」那一头；也可以不止是与否，而是几个选项里的一个，每个选项一个出口。可以按字段比，也可以交给大模型判断。后面可以接动作，也可以再接条件 |
-| 动作 | 做一件事：交给 AI、发消息、发 HTTP 请求、跑脚本。添加时直接选用什么来执行，没接入的可以当场接入 |
-
-一个节点可以连到多个节点。两条线汇到同一个节点时，它只执行一次；某个动作失败只中断它自己那条线，别的线照常执行。
-
-连线可以绕回前面的节点，形成循环：比如让 AI 写一稿，条件不满意就绕回去重写。绕回去的路上必须有一个条件节点，由它决定何时不再循环。每绕回一次，从那个节点起后面的流程重新走一遍，`steps.<id>` 里是各节点最近一次的输出，`loop` 是已经绕回的次数（可以用 `loop >= 3` 限制重试次数）。一次运行最多绕回 100 次，超过就停下并记为失败。
-
-从节点右侧的圆点拖到另一个节点上就是连线，点一下圆点是添加下一步，右键有更多操作。撤销、复制粘贴、删除用常见的快捷键。
-
-**条件**在界面里一行一行地选：哪个字段（内容、发送者、会话……）、怎么比、和什么比。字段不在列表里时选「其他字段…」直接写。也可以切到「表达式」，写 [expr](https://expr-lang.org) 表达式：
-
-```
-payload.mentioned == true and actor.id in ["123", "456"]
-```
-
-可用变量：`payload`、`actor`、`conversation`、`type`、`source`、`raw`，以及前面动作的输出 `steps.<节点标识>`。
-
-说不清规则、得读懂内容才能判断的（「这是在报故障吗」「这条消息属于哪一类」），切到「模型判断」：选一个接入的模型（「大模型对话」「Magpie」或专做判断的「Jev」），写清楚要判断什么，模型只回答是或否。事件走到这个节点才会去问，每次问一回；判断不出来算出错，这条线到此为止。
-
-条件的「结果」可以从「是 / 否」改成「多个选项」：列出几个选项，节点右边每个选项有一个出口，另有一个「其他」。交给模型时，它从这些选项里选一个；写表达式时，表达式算出来的值和哪个选项一样就走哪个（如 `payload.level` 配选项 `high`、`low`）。模型选了什么，后面的节点用 `{{ steps.<节点标识>.choice }}` 引用。
-
-用 Jev 判断时，结果还带着概率：是否判断给出 `probability`（「是」的概率，默认不低于 0.5 算是，可以调），选项判断给出 `confidence`。想让没把握的走另一条线，在后面接一个表达式条件，如 `steps.c1.confidence > 0.8`。
-
-**动作的参数**里用「插入变量」放进事件的内容和前面动作的结果，它们在输入框里显示成标签（如「内容」「Claude Desktop 的输出」）。存下来的是 `{{ }}` 写法：`{{ payload.text }}` 是事件内容，`{{ steps.s1.text }}` 是标识为 `s1` 的动作节点的输出，也可以直接这样写；节点标识在动作面板的「高级」里。发到哪个会话、允许谁来触发这类参数，可以点「从最近的里选」，不用自己找 ID。
-
-**失败了怎么办**：动作面板的「高级」里可以填「失败后再试几次」。第一次重试前等 5 秒（可以改），之后每次加倍，最长等 5 分钟；记录里会写明试了几次。重试完还是失败，这次运行记为失败，同时 Cat 自己发出一个 `run.failed` 事件：`payload.text` 是「哪条规则、哪个节点、什么错误」，可以直接转发，另有 `rule_id`、`rule_name`、`run_id`、`event_id`、`step`、`error` 和 `errors`（每个失败的节点一项）。新建规则时选「规则失败时通知我」，或者自己在触发节点里把来源选成 **Cat**，就能在失败时收到通知。Cat 自己的事件只给点名要它的触发节点：听「所有接入」的规则不会被它触发；由它触发的规则自己失败了，也不会再发一次。试运行和重放的失败不发。
-
-Cat 在一次运行跑完之前退出了（崩溃、被强行结束、断电），下次启动时这次运行会记为「被打断」，同样发出一个 `run.failed` 事件（`payload.interrupted` 为 `true`）。已经开始的动作可能已经做了，所以不会自动重跑；要补跑，在「记录」里重放那个事件。启动时还在准备中的接入，动作会等它最多 30 秒。
-
-**试运行**：工具栏的「试运行」拿一个收到过的事件，把规则现在的样子跑一遍，不用先保存。动作会真的执行。跑过之后，「插入变量」里能选到每个动作实际给出的值。
-
-以前的规则（一个条件加一串顺序步骤）不用改，照常运行；在编辑器里打开时会显示成等价的一条链。
-
-## 让 AI 用 Cat（MCP）
-
-规则里的 AI 是 Cat 把事件交给它。反过来，也可以让 AI 应用里的 AI 主动用 Cat：Cat 自带一个 [MCP](https://modelcontextprotocol.io) 服务，装进 AI 应用后，那里的 AI 能往渠道发消息、查收到的事件、新建和修改规则。在 Claude Desktop 里说一句「每天 9 点把这几个 RSS 汇总发到群里」，它会自己把规则建好。
-
-到「设置」页的「让 AI 用 Cat（MCP）」，可以点「一键安装」/「一键卸载」批量操作，也可以在单个应用后面点「安装」或「卸载」，重开对应应用后生效。
-
-| 应用 | 装到哪里 |
+| 插件 | 核心能力 |
 | --- | --- |
-| Claude Desktop | `claude` 命令的用户级 MCP 服务（`claude mcp add --scope user`），Claude Desktop 的 Code 和 Claude Code 共用 |
-| ChatGPT Desktop | `~/.codex/config.toml` 里的 `[mcp_servers.cat]`，ChatGPT Desktop 的 Codex 和 `codex` 命令共用 |
-| DeepSeek Harness | 每个档案的 `cordis.patch.yml` 里加一个 `cat-mcp` 条目 |
+| **Claude Desktop / ChatGPT Desktop / DeepSeek Harness** | 本地 AI 编排接入，默认按会话续接上下文，支持单次重置对话 |
+| **大模型对话** | 接入任意 OpenAI 兼容 API，支持对话生成与条件节点语义判断 |
+| **Magpie** | 自动发现本机 [Magpie](https://usemagpie.ai) 网关，直接选用其模型与路由组 |
+| **Jev** | [TypeSafe](https://typesafe.ai) System One 专用高速判断模型，返回概率与置信度供精细分流 |
 
-Cat 只增删它自己的那一项，别的配置不动。别的支持 MCP 的应用，把页面上给的地址（`http://127.0.0.1:7788/api/mcp`，Streamable HTTP）填进去就行；Cat 设了 `--token` 时地址里带着令牌。Cat 换了端口或令牌后，页面会提示「装的是另一个地址」，点「重新安装」。
+### 内置核心能力
 
-| 工具 | 作用 |
+| 能力 | 类别 | 说明 |
+| --- | --- | --- |
+| **Webhook** | 触发 / 动作 | 将任意 HTTP 请求转为事件，支持密钥与 HMAC 签名、同步「回复请求」自定义状态码与内容 |
+| **WebSocket** | 触发 / 动作 | 连接外部 WebSocket 收发消息，支持断线自动重连 |
+| **HTTP 请求 / 运行脚本 / 本机通知** | 动作 | 发起自定义 HTTP 请求、执行本机 Shell 命令、弹出桌面系统通知 |
+| **攒一批** | 流控动作 | 按条数、每日定时或时间窗口持久化收集事件，成批交由下游汇总处理 |
+| **延时等待** | 流控动作 | 暂停当前分支并在指定时长后自动恢复，支持重启持久化 |
+| **人工确认** | 流控动作 | 暂停高风险分支并在「记录」页生成待审批卡片，支持超时策略与拒绝分支 |
+| **冷却限流 / 状态记忆** | 流控动作 | 冷却期去重防刷屏；提供 KV 读写、计数器及 `once` 全局去重 |
+| **Cat 自身事件** | 触发 | 规则重试耗尽或异常中断时发出 `run.failed`，便于构建自我监控告警 |
+
+想接入更多平台？只需 10 分钟即可用 Go 或 TypeScript 编写自己的插件，参见 [插件开发指南](docs/plugin-development.md) 与 [插件协议规范](docs/plugin-protocol.md)。
+
+## 规则引擎
+
+- **三类核心节点**：**触发**（支持多触发器与按需订阅）→ **条件**（可视化字段比对、[expr](https://expr-lang.org) 表达式、大模型 / Jev 二分支与多路选项路由）→ **动作**（支持并发分叉、汇合去重与带 `loop` 计数的可控循环）。
+- **AI 规则助手**：在编辑器侧边抽屉直接用自然语言描述需求，流式生成合法规则图，并可结合试运行报错持续迭代修复。
+- **模板与容错**：支持 `{{ payload.text }}` / `{{ steps.<id>.text }}` 变量标签、指数退避失败重试、异常中断检测以及 `.cat-rule.json` 一键导出导入（自动引导映射目标机器接入）。
+
+关于 RSS/RSSHub、网页与接口监控、定时触发、攒一批、循环与导出导入的完整说明，请查阅 [使用指南](docs/user-guide.md)。
+
+## MCP 集成
+
+Cat 内置 Streamable HTTP 模式的 [MCP](https://modelcontextprotocol.io) 服务（默认端点 `http://127.0.0.1:7788/api/mcp`）。在「设置 → 让 AI 用 Cat（MCP）」中可一键安装到常用 AI 客户端，让 AI 直接帮你发消息、查记录、写规则和试运行：
+
+| 支持客户端 | 自动写入位置 |
 | --- | --- |
-| `list_connections` | 有哪些接入，各自能做什么动作、要什么参数 |
-| `invoke_action` | 让一个接入做一个动作，比如往某个会话发消息 |
-| `list_events`、`get_event` | 最近收到的事件 |
-| `list_rules`、`save_rule`、`set_rule_enabled`、`delete_rule` | 查看、新建、修改、启停、删除规则 |
-| `try_rule`、`replay_event` | 拿历史事件试运行草稿或已有规则、重放历史事件 |
-| `list_runs` | 规则的运行记录，每一步的参数、输出和错误 |
+| **Claude Desktop / Claude Code** | `claude` CLI 用户级 MCP 配置（`claude mcp add --scope user`） |
+| **Claude Desktop 应用配置** | `claude_desktop_config.json`（对话页可用） |
+| **Cursor** | `~/.cursor/mcp.json` |
+| **Windsurf** | `~/.codeium/windsurf/mcp_config.json` |
+| **ChatGPT Desktop / Codex** | `~/.codex/config.toml` 的 `[mcp_servers.cat]` |
+| **DeepSeek Harness** | 各档案的 `cordis.patch.yml` 中的 `cat-mcp` 条目 |
 
-## 已有的插件
+其他兼容 MCP 的客户端直接填写页面提供的端点地址即可（配置 `--token` 后地址自动携带令牌）。
 
-| 插件 | 说明 |
-|---|---|
-| Webhook（内置） | 任意 HTTP 请求变成事件，支持密钥和 HMAC 签名；开启同步响应后可等待规则通过「回复请求」返回自定义状态码、响应头和内容 |
-| Websocket（内置） | 连接到一个 WebSocket 地址，收到的消息变成 `websocket.message` 事件，可向它发送消息，断线自动重连 |
-| HTTP 请求、运行脚本、本机通知、攒一批、冷却限流、状态记忆（内置） | 动作 |
-| Telegram | Bot，长轮询 |
-| Discord | Bot，Gateway |
-| 飞书 | 自建应用的机器人，收发单聊和群聊消息。接入时用飞书扫码，开放平台当场建好应用，不用自己去后台配置；也可以填已有应用的 App ID 和 App Secret（Lark 走这条路）。长连接收消息，不需要公网地址。群里默认只收到 @ 机器人的消息，要收全部消息得在开放平台给应用开通「获取群组中所有消息」 |
-| 钉钉 | 企业内部应用的机器人，收发单聊和群聊消息。Stream 模式收消息，不需要公网地址。回复走消息自带的回复地址，不用额外权限；主动发消息要给应用开通「企业内机器人发送消息」。群里只收到 @ 机器人的消息 |
-| 邮件 | 收到新邮件时发出事件，也能回复和发邮件。IMAP 收、SMTP 发，接入时填邮箱地址和授权码，常见邮箱（Gmail、QQ、163、126、iCloud 等）的服务器自动填好，别的可以手填。只收接入之后来的新邮件，默认每 30 秒查一次，不改动邮件的已读状态。发件人就是会话，「回复」发给他并接在同一个邮件会话里。邮件列表、自动回复这类机器发的信带 `payload.automatic`，让 AI 自动回信时用条件把它们挡掉 |
-| GitHub | 仓库里的 Issue 和 PR 是会话；新开的 Issue、PR、评论和审查意见是消息，评论被编辑也有事件；回复就是发评论，还能新建 Issue。接入时在浏览器里登录 GitHub（借 GitHub CLI 完成，本机没有时 Cat 会下载；组织的仓库不用管理员另外批准），或自己填访问令牌。接入只是一个账号，关注哪些仓库在规则的触发节点里从列表选，也可以让规则在任何仓库被 @ 时都收到。定时查询，不需要公网地址；配上 Webhook 可以实时收到，两边不会重复 |
-| QQ（官方机器人） | QQ 开放平台的官方机器人，收发群聊和单聊消息。手机 QQ 扫码接入，WebSocket 收消息，不需要公网地址；只能在收到消息后回复，主动发消息 QQ 限制很严 |
-| QQ（OneBot） | OneBot 11。连接你自己运行的 OneBot 服务（正向 WebSocket） |
-| 企业微信 | 自建应用的消息回调 |
-| RSS | 订阅 RSS / Atom 源，有新条目时发出 `feed.item` 事件 |
-| RSSHub | 订阅 RSSHub 实例上的路由，有新条目时发出 `feed.item` 事件。可以用已有的实例，也可以由 Cat 在 Docker 容器里或用本机的 Node.js 运行一个 |
-| 网页变动 | 定时检查网页，文字内容有变化时发出 `page.changed` 事件，可用 CSS 选择器只盯一块 |
-| 接口变动 | 定时请求 HTTP 接口，返回的数据有变化时发出 `api.changed` 事件并列出变了的字段，可用字段路径只盯一处 |
-| 定时触发 | 到了设定的时间发出 `schedule.fired` 事件：每天几点、每隔多久，或 cron 表达式 |
-| Claude Desktop / ChatGPT Desktop / DeepSeek Harness | AI，按会话续接对话 |
-| 大模型对话 | 任意 OpenAI 兼容接口，纯对话；也能替条件节点做判断 |
-| Magpie | 经 [Magpie](https://usemagpie.ai) 网关对话和判断：自动找到本机的 Magpie，从它的模型和路由组里选一个，密钥和订阅都留在 Magpie 里 |
-| Jev | [TypeSafe](https://typesafe.ai) 的 System One 模型：不生成文字，只做判断，快而便宜。专门给条件节点用，还给出判断的概率 |
+<details>
+<summary>查看 Cat 暴露的 14 个 MCP 工具</summary>
 
-## 安全
+| 工具 | 说明 |
+| --- | --- |
+| `list_connections` | 列出所有接入实例及其支持的动作与参数定义 |
+| `invoke_action` | 调用指定接入执行动作（如向某会话发送消息） |
+| `get_instance_logs` | 查看指定接入实例的运行日志 |
+| `list_events` / `get_event` | 检索最近收到的事件列表或单条事件详情 |
+| `list_rules` / `save_rule` / `set_rule_enabled` / `delete_rule` | 查询、创建、修改、启停与删除规则 |
+| `try_rule` / `replay_event` | 使用历史事件试运行草稿或已有规则、重放历史事件 |
+| `list_runs` / `get_run` / `cancel_run` | 查看规则运行记录、节点输出与错误，或取消执行中的运行 |
 
-- **聊天消息会原样成为给 AI 的指令。** 所以 AI 插件默认只读。Cat 不限制谁发的消息能触发规则：任何能给你的机器人发消息的人都能驱动规则里的 AI，放宽它的权限之前请想清楚谁能给机器人发消息，需要时在规则里用条件节点按发送者筛选。
-- **装了 MCP 的 AI 能做你在 Cat 里能做的一切**，包括用「运行脚本」执行命令、建一条以后一直生效的规则。规则里由聊天消息触发的 AI 默认只允许 `Read,Glob,Grep`，用不了这些工具；除非你确实想让聊天里的人通过 AI 操作 Cat，不要把 `mcp__cat__*` 加进它「允许的工具」。
-- **插件没有沙箱**，以你的用户身份运行。只安装你信任的插件。从市场安装时会校验 SHA-256。
-- 默认只监听本机。要对外提供服务必须设置 `--token`；Webhook 请配置密钥。
-- 密钥类配置存放在系统钥匙串（桌面版）或 `~/.cat/secrets.json`（无界面版；设置 `CAT_MASTER_KEY` 后使用 AES-256-GCM 加密落盘，未设置时仅靠文件权限保护）。
+</details>
 
-## 开发
+## 配置与安全
+
+### 常用配置（`catd`）
+
+| 参数 | 环境变量 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `--addr` | `CAT_ADDR` | `127.0.0.1:7788` | 监听地址 |
+| `--data` | `CAT_DATA` | `~/.cat` | 数据、数据库与日志目录 |
+| `--token` | `CAT_TOKEN` | 空 | 访问令牌（监听非本机地址时必须设置） |
+| `--plugins` | `CAT_PLUGINS` | 空 | 额外的插件搜索目录 |
+| `--keep-events` | `CAT_KEEP_EVENTS` | `20000` | 最近事件保留上限 |
+| `--max-concurrent` | `CAT_MAX_CONCURRENT` | `16` | 全局规则最大并发数 |
+| `--serialize-conversations` | `CAT_SERIALIZE_CONVERSATIONS` | `true` | 同一「规则 + 来源 + 会话」是否按序串行 |
+| `—` | `CAT_MASTER_KEY` | 空 | 设置后使用 AES-256-GCM 加密 `secrets.json` |
+
+反向代理「对外地址」、工作区一键脱敏备份与迁移、日志轮转与崩溃归档、以及 `latest` / `stable` 双通道自动更新详解见 [部署、运维与发布指南](docs/deployment.md)。
+
+### 安全说明
+
+> [!IMPORTANT]
+> Cat 直接连接外部消息源、本机工具与 AI 模型，开放访问权限前请务必了解以下安全边界：
+
+- **提示词注入防护**：聊天消息会直接成为 AI 的输入指令，因此规则中的 AI 插件默认仅开放只读权限（`Read,Glob,Grep`）。放宽工具权限前请先在规则中通过条件节点限制允许触发的发送者。
+- **MCP 权限边界**：接入 MCP 的外部 AI 具备你在 Cat 中的全部操作权限（包括创建持久化规则与执行脚本）。除非明确信任，切勿在由外部聊天触发的 AI 节点中开放 `mcp__cat__*` 工具。
+- **插件运行权限**：插件与 Cat 共享当前操作系统用户权限，无额外沙箱隔离；请仅安装可信来源的插件（从插件市场安装时会自动校验 SHA-256）。
+- **网络与密钥保护**：默认仅监听本机回环地址，对外暴露时强制要求设置 `--token` 并建议为 Webhook 配置签名密钥；敏感凭证在桌面端存入系统钥匙串，在无界面端可借助 `CAT_MASTER_KEY` 启用 AES-256-GCM 落盘加密。
+
+## 开发与文档
+
+### 项目结构
+
+```text
+cat/
+├── core/         事件引擎、规则图执行器、内置插件、SQLite 存储、MCP 服务与自更新
+├── app/          应用组装层（HTTP API、WebSocket 推送、备份迁移）
+├── cmd/catd/     无界面服务端入口
+├── desktop/      跨平台桌面应用外壳（独立 Go 模块，Wails v3 + 系统托盘）
+├── frontend/     Web 管理界面（Vue 3 + TypeScript + Tailwind CSS v4 + Pinia）
+├── sdk/          官方插件 SDK（Go / Node & TypeScript）
+├── plugins/      20 个官方插件源码
+├── templates/    Go / TypeScript 插件开发脚手架
+└── docs/         使用指南、部署运维手册与插件开发文档
+```
+
+### 本地开发
 
 ```bash
-make test                                # 全部测试
-make dev                                 # 热重载：打开桌面窗口，界面改动即时生效，Go / 插件改动后自动重新构建并重启
-make dev-web                             # 同上，但用无窗口的 catd，在浏览器打开 http://127.0.0.1:7788
+make dev
 ```
 
-调邮件插件不必用真邮箱：`go run ./plugins/internal/mailtest/cmd/mailtest` 在本机起一个只有一个邮箱的邮件服务器（IMAP 1143、SMTP 1025，都不加密），接入时填它的地址并勾上「不加密连接」，发给它 SMTP 的信都进这个邮箱。
+| 命令 | 说明 |
+| --- | --- |
+| `make dev` | 桌面端热重载开发模式（前端即时刷新，Go 与插件改动自动重编译重启） |
+| `make dev-web` | 无界面服务端热重载模式（浏览器访问 `http://127.0.0.1:7788`） |
+| `make test` | 运行 Go、SDK、桌面外壳、前端 Vitest 与 TypeScript 类型检查 |
+| `make fmt` / `make fmt-check` | 使用 `gofmt` 与 Prettier 格式化或校验代码 |
 
-### 发布
+调试邮件插件时无需真实邮箱，可运行 `go run ./plugins/internal/mailtest/cmd/mailtest` 启动本地测试服务器（IMAP `1143` / SMTP `1025`，无加密）。
 
-PR 会跑 CI（`.github/workflows/ci.yml`）；推送到 `main` 或推一个 `v` 开头的标签都会跑发布流程（`.github/workflows/release.yml`），先跑一遍 CI，再打包发布：
+### 文档索引
 
-- **最新版通道（`latest`）**：每次推送到 `main` 通过 CI 后自动打包，并原子更新滚动预发布 `main-latest`（版本号形如 `0.1.0-main.<提交数>.<短SHA>`，旧的进行中 `main` 构建会被新的提交自动取消）。
-- **稳定版通道（`stable`）**：推一个 `v` 开头的标签就会创建正式 GitHub Release：
+| 文档 | 内容 |
+| --- | --- |
+| [使用指南](docs/user-guide.md) | 规则编排、AI 规则助手、延时与人工确认、攒一批、RSS/网页/接口监控、定时触发、导出导入 |
+| [部署、运维与发布指南](docs/deployment.md) | 全量 CLI/环境变量、Docker Compose、反向代理、工作区备份迁移、日志与崩溃归档、发布与双通道自动更新 |
+| [插件开发指南](docs/plugin-development.md) | 10 分钟使用 Go / TypeScript SDK 开发自定义插件 |
+| [插件协议规范](docs/plugin-protocol.md) | Cat 插件协议 v1 完整规范（事件信封、生命周期、向导、托管依赖） |
 
-```bash
-git tag v0.2.0 && git push origin v0.2.0
-```
+### 技术栈
 
-每次发布会把这些产物放进对应的 GitHub Release：
+Go · Wails v3 · SQLite (`modernc.org/sqlite`) · expr · Vue 3 · TypeScript · Tailwind CSS v4 · Pinia · Vite · Bun · Model Context Protocol (MCP)
 
-- `catd-<版本>-<系统>-<架构>.tar.gz`（Windows 是 `.zip`）：`catd` 和全部官方插件，解压即可运行；`SHA256SUMS` 是它们的校验和。
-- 桌面应用，都没有代码签名：
-  - macOS：`cat-<版本>-macos-arm64.dmg`（拖拽到「应用程序」安装）和 `.zip`（供自动更新）；首次打开需要在「系统设置 → 隐私与安全性」里放行。
-  - Linux：`cat-<版本>-linux-<架构>.deb`（Debian/Ubuntu）、`.rpm`（Fedora/openSUSE，装到 `/opt/cat`）、`.AppImage`（免安装单文件）和 `.tar.gz`（免安装目录，支持自动更新），有 amd64 和 arm64；运行时依赖 GTK 4 与 WebKitGTK 6.0。
-  - Windows：`cat-<版本>-windows-amd64-setup.exe`（单用户安装器，装到 `%LOCALAPPDATA%\Programs\Cat`，免管理员权限且支持自动更新）和 `.zip`（免安装目录）；首次运行时 SmartScreen 可能提示，选「仍要运行」。
-- `update.json`：这一版的版本号、通道，以及每种安装包在每个平台上的下载地址与 SHA-256。运行中的 Cat 靠它更新自己（见下面的「自动更新」）。
+## 参与贡献
 
-在 Actions 页面手动运行 Release 只构建、不发布，产物留在这次运行的附件里，可以用来试跑。本地也能打同样的包：
+欢迎通过 Issue 反馈问题、提出新插件建议，或直接提交 Pull Request：
 
-```bash
-make frontend
-python3 scripts/build-release.py v0.2.0      # 输出到 dist/release
-python3 scripts/build-update.py v0.2.0 <基础地址> dist/release --channel stable   # 在 dist/release 里写出 update.json
-```
-
-### 自动更新
-
-发布出来的 Cat（桌面应用和 `catd`）会自己更新：默认开启自动检查更新，启动后不久、之后每 6 小时读一次当前通道的 `update.json`，有新版本就在后台下载、校验 SHA-256 并解压。默认关闭自动重启，下载好后需手动点击更新才会替换安装文件并重新启动（`catd` 原地换成新程序，进程号不变；桌面应用退出后重新打开）；开启「自动重启」后，会在当前执行中的规则结束后自动安装并重启。
-
-- **双通道**：默认使用**最新版（`latest`）**，跟随 `main` 分支最新提交（`releases/download/main-latest/update.json`）；可随时切换为**稳定版（`stable`）**，仅跟随正式 `v*` 标签（`releases/latest/download/update.json`）。从最新版切回稳定版时不会降级，会留在当前版本直到下一个更高版本的稳定标签发布。
-- 可在「设置 → 版本与更新」切换更新通道、开关自动检查更新与自动重启、立即检查或应用更新。
-- 只替换安装包里有的文件，装在旁边的其它插件和文件不动。
-- 装的位置改不了（比如 `.deb` 装到 `/opt/cat`）或这个平台没有安装包时，只提示有新版本并给出下载页，需要手动安装。
-- `--update-channel latest|stable`（或环境变量 `CAT_UPDATE_CHANNEL`）可固定更新通道；`--update <地址>`（或环境变量 `CAT_UPDATE`）换一个自定义 `update.json` 地址，`--update off` 关掉自动更新。
-- 版本号在构建时写进程序（`CAT_VERSION=0.2.0 make app`）；没有版本号的构建（`make run`、`make run-web`、`make dev`、`make dev-web`）是 `dev`，从不更新自己。
-- 和插件市场一样，安装包没有代码签名，可信度来自 HTTPS 和 `update.json` 里的校验值。
-
-- [写一个插件](docs/plugin-development.md)
-- [插件协议](docs/plugin-protocol.md)
-
-目录：`core/` 引擎，`app/` 组装，`cmd/catd` 无界面外壳，`desktop/` 桌面外壳（独立 Go 模块），`frontend/` 界面，`sdk/` 插件 SDK，`plugins/` 官方插件，`templates/` 插件模板。
+1. Fork 本仓库并从 `main` 创建特性分支。
+2. 遵循仓库约定（提交前请运行 `make fmt-check` 与 `make test`）。
+3. 提交 PR，GitHub Actions 将自动运行跨平台构建与测试校验。
 
 ## 许可证
 
-[MIT](LICENSE)
+本项目基于 [MIT License](LICENSE) 开源。
