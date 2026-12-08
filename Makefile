@@ -1,6 +1,6 @@
 GOOS := $(shell go env GOOS)
 EXE := $(if $(filter windows,$(GOOS)),.exe,)
-GO_PLUGINS := telegram feishu dingtalk email github onebot qqbot wecom rss rsshub webwatch apiwatch schedule claude-desktop chatgpt-desktop deepseek-harness llm magpie jev
+GO_PLUGINS := telegram feishu dingtalk email github onebot qqbot wecom rss rsshub webwatch apiwatch schedule claude-desktop chatgpt-desktop antigravity deepseek-harness llm magpie jev
 NODE_PLUGINS := discord
 
 VERSION_FLAG := $(if $(CAT_VERSION),-X github.com/dounx/cat/app.Version=$(CAT_VERSION))

@@ -64,6 +64,7 @@ func TestJSONHarnessRoundTrip(t *testing.T) {
 	}{
 		{id: "cursor", envKey: "CURSOR_CONFIG_DIR", relCfg: "mcp.json", urlKey: "url", makeH: cursor},
 		{id: "windsurf", envKey: "WINDSURF_CONFIG_DIR", relCfg: "mcp_config.json", urlKey: "serverUrl", makeH: windsurf},
+		{id: "antigravity", envKey: "ANTIGRAVITY_CONFIG_DIR", relCfg: "mcp_config.json", urlKey: "serverUrl", makeH: antigravity},
 		{id: "claude-app", envKey: "CLAUDE_DESKTOP_CONFIG", relCfg: "", urlKey: "url", makeH: claudeApp},
 	}
 
@@ -190,6 +191,19 @@ func TestWindsurfReadsLegacyURLKey(t *testing.T) {
 	st := StatusOf(windsurf(), "http://127.0.0.1:7788/api/mcp")
 	if !st.Found || !st.Installed || st.Stale {
 		t.Fatalf("expected installed from legacy url key, got %+v", st)
+	}
+}
+
+func TestAntigravityReadsURLKey(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ANTIGRAVITY_CONFIG_DIR", dir)
+	cfg := filepath.Join(dir, "mcp_config.json")
+	if err := os.WriteFile(cfg, []byte(`{"mcpServers":{"cat":{"url":"http://127.0.0.1:7788/api/mcp"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := StatusOf(antigravity(), "http://127.0.0.1:7788/api/mcp")
+	if !st.Found || !st.Installed || st.Stale {
+		t.Fatalf("expected installed from url key, got %+v", st)
 	}
 }
 

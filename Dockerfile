@@ -27,7 +27,7 @@ RUN LDFLAGS="-s -w"; \
     go build -ldflags "${LDFLAGS}" -o /out/catd ./cmd/catd
 
 RUN mkdir -p /out/plugins && \
-    for p in telegram feishu dingtalk email github onebot qqbot wecom rss rsshub webwatch apiwatch schedule claude-desktop chatgpt-desktop deepseek-harness llm magpie jev; do \
+    for p in telegram feishu dingtalk email github onebot qqbot wecom rss rsshub webwatch apiwatch schedule claude-desktop chatgpt-desktop antigravity deepseek-harness llm magpie jev; do \
       if [ -d "plugins/${p}" ]; then \
         mkdir -p "/out/plugins/${p}" && \
         cp "plugins/${p}/plugin.json" "/out/plugins/${p}/plugin.json" && \

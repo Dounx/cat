@@ -37,7 +37,7 @@ type Status struct {
 }
 
 func Harnesses() []Harness {
-	return []Harness{claude(), claudeApp(), cursor(), windsurf(), codex(), dsh()}
+	return []Harness{claude(), claudeApp(), cursor(), windsurf(), antigravity(), codex(), dsh()}
 }
 
 func StatusOf(h Harness, url string) Status {
@@ -302,6 +302,54 @@ func windsurf() Harness {
 				return p, true
 			}
 			if runtime.GOOS == "darwin" && dirExists("/Applications/Windsurf.app", filepath.Join(home(), "Applications", "Windsurf.app")) {
+				return p, true
+			}
+			return p, false
+		},
+		installed: func() (string, bool) { return jsonMCPRead(config(), "serverUrl", "url") },
+		install: func(_ context.Context, path, url string) error {
+			return jsonMCPWrite(path, "serverUrl", url)
+		},
+		uninstall: func(_ context.Context, path string) error {
+			return jsonMCPWrite(path, "serverUrl", "")
+		},
+	}
+}
+
+func antigravity() Harness {
+	config := func() string {
+		if dir := os.Getenv("ANTIGRAVITY_CONFIG_DIR"); dir != "" {
+			return filepath.Join(dir, "mcp_config.json")
+		}
+		return filepath.Join(home(), ".gemini", "config", "mcp_config.json")
+	}
+	return Harness{
+		ID:    "antigravity",
+		Name:  "Antigravity",
+		About: "写进 ~/.gemini/config/mcp_config.json，Antigravity 应用、CLI 与 IDE 扩展共用，刷新或重开后生效",
+		find: func() (string, bool) {
+			p := config()
+			if dir := os.Getenv("ANTIGRAVITY_CONFIG_DIR"); dir != "" {
+				return p, dirExists(dir)
+			}
+			gemini := filepath.Join(home(), ".gemini")
+			if dirExists(filepath.Dir(p), filepath.Join(gemini, "antigravity"), filepath.Join(gemini, "antigravity-cli"), filepath.Join(gemini, "antigravity-ide")) {
+				return p, true
+			}
+			if _, ok := findBin("agy"); ok {
+				return p, true
+			}
+			if runtime.GOOS == "windows" {
+				var winBins []string
+				if local := os.Getenv("LOCALAPPDATA"); local != "" {
+					winBins = append(winBins, filepath.Join(local, "agy", "bin", "agy.exe"))
+				}
+				winBins = append(winBins, filepath.Join(home(), ".local", "bin", "agy.exe"))
+				if _, ok := firstFile(winBins...); ok {
+					return p, true
+				}
+			}
+			if runtime.GOOS == "darwin" && dirExists("/Applications/Antigravity.app", filepath.Join(home(), "Applications", "Antigravity.app")) {
 				return p, true
 			}
 			return p, false

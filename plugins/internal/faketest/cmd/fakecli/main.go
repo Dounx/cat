@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +19,8 @@ func main() {
 		runCodex(args)
 	case "dsh":
 		runDsh(args)
+	case "agy":
+		runAgy(args)
 	default:
 		fmt.Fprintf(os.Stderr, "fakecli: unknown persona %q\n", name)
 		os.Exit(2)
@@ -130,4 +133,48 @@ func runDsh(args []string) {
 	fmt.Printf(`{"type":"session","sessionId":"session-%d","cwd":"/tmp"}`+"\n", n)
 	fmt.Println(`{"type":"status","phase":"turn_start","turn":1}`)
 	fmt.Printf(`{"type":"final","sessionId":"session-%d","reason":{"kind":"completed"},"text":"done %d"}`+"\n", n, n)
+}
+
+func runAgy(args []string) {
+	if len(args) > 0 && args[0] == "--version" {
+		fmt.Println("1.5.16")
+		return
+	}
+	raw := readStdin()
+	prompt := raw
+	var msg struct {
+		Event   string `json:"event"`
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal([]byte(raw), &msg) == nil && msg.Event == "user" {
+		prompt = msg.Message.Content
+	}
+	joined := strings.Join(args, " ")
+	cwd, _ := os.Getwd()
+	n := appendLog(
+		"ARGS:"+joined,
+		"PROMPT:"+strings.ReplaceAll(prompt, "\n", "~"),
+		"CWD:"+cwd,
+	)
+	if strings.Contains(joined, "--conversation gone") {
+		fmt.Fprintln(os.Stderr, `error: conversation "gone" not found`)
+		fmt.Println(`{"event":"result","result":{"conversation_id":"gone","status":"ERROR","response":"","error":"conversation \"gone\" not found","duration_seconds":0.01,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0}}}`)
+		os.Exit(1)
+	}
+	if strings.Contains(prompt, "explode") {
+		fmt.Println(`{"event":"result","result":{"conversation_id":"conv-err","status":"ERROR","response":"","error":"authentication required","duration_seconds":0.05,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0}}}`)
+		os.Exit(1)
+	}
+	convID := fmt.Sprintf("conv-%d", n)
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--conversation" {
+			convID = args[i+1]
+		}
+	}
+	fmt.Printf(`{"event":"init","conversation_id":"%s","init":{"cwd":%q,"permission_mode":"request-review"}}`+"\n", convID, cwd)
+	fmt.Printf(`{"event":"step_update","step_update":{"conversation_id":"%s","step_index":0,"state":"DONE","step_type":"user_input"}}`+"\n", convID)
+	fmt.Printf(`{"event":"step_update","step_update":{"conversation_id":"%s","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"answer %d\n"}}`+"\n", convID, n)
+	fmt.Printf(`{"event":"result","result":{"conversation_id":"%s","status":"SUCCESS","response":"answer %d\n","duration_seconds":1.25,"num_turns":%d,"usage":{"input_tokens":100,"output_tokens":12,"thinking_tokens":4,"cache_read_tokens":50,"total_tokens":112}}}`+"\n", convID, n, n)
 }

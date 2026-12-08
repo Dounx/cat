@@ -55,11 +55,11 @@ flowchart LR
     end
 
     subgraph Actions["执行动作"]
-        A1["AI 编排：Claude Desktop / ChatGPT Desktop / DeepSeek / LLM / Magpie"]
+        A1["AI 编排：Claude Desktop / ChatGPT Desktop / Antigravity / DeepSeek / LLM / Magpie"]
         A2["消息与系统：原路回复 / 跨平台转发 / HTTP 请求 / 脚本 / 本机通知"]
     end
 
-    MCP["外部 AI 客户端（MCP）：Claude / Cursor / Windsurf / Codex"]
+    MCP["外部 AI 客户端（MCP）：Claude / Cursor / Windsurf / Antigravity / Codex"]
 
     Sources --> Engine --> Actions
     MCP <-->|"Streamable HTTP /api/mcp"| Engine
@@ -72,7 +72,7 @@ flowchart LR
 - **从用途出发 + AI 规则助手**：内置常见场景模板，缺接入可就地补齐；编辑器内置流式 AI 规则助手，支持自然语言生成、修改与排错。
 - **强大的图编排与持久流控**：支持多分支、条件循环、大模型 / Jev 语义路由，以及重启不丢的**延时等待**、**人工确认**、**攒一批汇总**、**冷却限流**与**状态记忆**。
 - **全链路可调试**：未保存的规则即可用真实历史事件「试运行」；每次触发完整留痕，支持画布路径回放与历史事件一键重放。
-- **双向 MCP 集成**：不仅能在规则里调用 AI，还能一键将 Cat 安装到 Claude Desktop / Claude Code、Cursor、Windsurf、ChatGPT Desktop / Codex 与 DeepSeek Harness。
+- **双向 MCP 集成**：不仅能在规则里调用 AI，还能一键将 Cat 安装到 Claude Desktop / Claude Code、Cursor、Windsurf、Antigravity、ChatGPT Desktop / Codex 与 DeepSeek Harness。
 - **桌面应用 + 无界面服务双形态**：提供 macOS / Linux / Windows 托盘常驻桌面端（Wails v3）以及轻量单二进制 `catd` / Docker 自托管方案，共用同一引擎与 Web 界面。
 
 ## 快速开始
@@ -140,7 +140,7 @@ make run
 
 ## 接入与插件生态
 
-官方内置 **11 项核心能力** 与 **20 个独立插件**，开箱即用：
+官方内置 **11 项核心能力** 与 **21 个独立插件**，开箱即用：
 
 ### 聊天与协作渠道
 
@@ -170,7 +170,7 @@ make run
 
 | 插件 | 核心能力 |
 | --- | --- |
-| **Claude Desktop / ChatGPT Desktop / DeepSeek Harness** | 本地 AI 编排接入，默认按会话续接上下文，支持单次重置对话 |
+| **Claude Desktop / ChatGPT Desktop / Antigravity / DeepSeek Harness** | 本地 AI 编排接入（均通过各自官方 CLI / 无头接口运行），默认只读并按会话续接上下文，支持单次重置对话 |
 | **大模型对话** | 接入任意 OpenAI 兼容 API，支持对话生成与条件节点语义判断 |
 | **Magpie** | 自动发现本机 [Magpie](https://usemagpie.ai) 网关，直接选用其模型与路由组 |
 | **Jev** | [TypeSafe](https://typesafe.ai) System One 专用高速判断模型，返回概率与置信度供精细分流 |
@@ -208,6 +208,7 @@ Cat 内置 Streamable HTTP 模式的 [MCP](https://modelcontextprotocol.io) 服�
 | **Claude Desktop 应用配置** | `claude_desktop_config.json`（对话页可用） |
 | **Cursor** | `~/.cursor/mcp.json` |
 | **Windsurf** | `~/.codeium/windsurf/mcp_config.json` |
+| **Antigravity** | `~/.gemini/config/mcp_config.json`（应用、CLI 与 IDE 扩展共用） |
 | **ChatGPT Desktop / Codex** | `~/.codex/config.toml` 的 `[mcp_servers.cat]` |
 | **DeepSeek Harness** | 各档案的 `cordis.patch.yml` 中的 `cat-mcp` 条目 |
 
@@ -267,7 +268,7 @@ cat/
 ├── desktop/      跨平台桌面应用外壳（独立 Go 模块，Wails v3 + 系统托盘）
 ├── frontend/     Web 管理界面（Vue 3 + TypeScript + Tailwind CSS v4 + Pinia）
 ├── sdk/          官方插件 SDK（Go / Node & TypeScript）
-├── plugins/      20 个官方插件源码
+├── plugins/      21 个官方插件源码
 ├── templates/    Go / TypeScript 插件开发脚手架
 └── docs/         使用指南、部署运维手册与插件开发文档
 ```
