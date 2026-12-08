@@ -373,3 +373,96 @@ func TestCheckUpdatePublishesStartAndDoneNotices(t *testing.T) {
 		t.Fatalf("phases = %v, want [start done]", phases)
 	}
 }
+
+func TestUpdateSettingsPersistenceAndAPI(t *testing.T) {
+	prevVersion := Version
+	prevLogger := slog.Default()
+	Version = "0.2.0"
+	t.Cleanup(func() {
+		Version = prevVersion
+		slog.SetDefault(prevLogger)
+	})
+
+	dataDir := t.TempDir()
+	a, err := New(Options{
+		Addr:      "127.0.0.1:0",
+		DataDir:   dataDir,
+		MarketURL: "off",
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	h := a.Server.Handler()
+
+	if s := a.Updater.Status(); !s.AutoCheck || s.AutoRestart {
+		t.Fatalf("default update switches = %+v, want auto_check=true auto_restart=false", s)
+	}
+
+	badReq := httptest.NewRequest(http.MethodPut, "/api/update/settings", strings.NewReader(`{}`))
+	badReq.Header.Set("Content-Type", "application/json")
+	badRec := httptest.NewRecorder()
+	h.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("empty PUT /api/update/settings status = %d, want 400", badRec.Code)
+	}
+
+	req := httptest.NewRequest(http.MethodPut, "/api/update/settings", strings.NewReader(`{"auto_check":false}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /api/update/settings auto_check=false status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var got update.Status
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.AutoCheck || got.AutoRestart {
+		t.Fatalf("after disabling auto_check: %+v", got)
+	}
+
+	req = httptest.NewRequest(http.MethodPut, "/api/update/settings", strings.NewReader(`{"auto_restart":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /api/update/settings auto_restart=true status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.AutoCheck || !got.AutoRestart {
+		t.Fatalf("after enabling auto_restart: %+v", got)
+	}
+
+	getRec := httptest.NewRecorder()
+	h.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/api/update", nil))
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/update status = %d", getRec.Code)
+	}
+	if err := json.Unmarshal(getRec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode GET /api/update: %v", err)
+	}
+	if got.AutoCheck || !got.AutoRestart {
+		t.Fatalf("GET /api/update = %+v, want auto_check=false auto_restart=true", got)
+	}
+
+	_ = a.listener.Close()
+	_ = a.Store.Close()
+
+	b, err := New(Options{
+		Addr:      "127.0.0.1:0",
+		DataDir:   dataDir,
+		MarketURL: "off",
+	})
+	if err != nil {
+		t.Fatalf("reopen New: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = b.listener.Close()
+		_ = b.Store.Close()
+	})
+	if s := b.Updater.Status(); s.AutoCheck || !s.AutoRestart {
+		t.Fatalf("reopened update switches = %+v, want auto_check=false auto_restart=true", s)
+	}
+}

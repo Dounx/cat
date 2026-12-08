@@ -496,3 +496,172 @@ func TestCheckSetsCheckingAndDeduplicatesConcurrentCalls(t *testing.T) {
 		t.Fatalf("Checking stayed true after completion")
 	}
 }
+
+func TestAutoCheckSwitchControlsBackgroundChecks(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_ = json.NewEncoder(w).Encode(Manifest{Version: "0.2.0"})
+	}))
+	t.Cleanup(srv.Close)
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "catd"), []byte("cur"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	u := New(srv.URL+"/update.json", "0.2.0", Catd, t.TempDir())
+	u.Exe, u.root, u.rel = filepath.Join(root, "catd"), root, "catd"
+	u.InitialCheckDelay = 15 * time.Millisecond
+	u.CheckInterval = 30 * time.Millisecond
+	u.ConfigureAuto(false, false)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		u.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	time.Sleep(80 * time.Millisecond)
+	if got := hits.Load(); got != 0 {
+		t.Fatalf("autoCheck=false triggered %d background checks, want 0", got)
+	}
+
+	if s := u.SetAutoCheck(true); !s.AutoCheck {
+		t.Fatalf("SetAutoCheck(true) = %+v", s)
+	}
+	deadline := time.Now().Add(time.Second)
+	for hits.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if hits.Load() == 0 {
+		t.Fatalf("enabling autoCheck did not trigger background check")
+	}
+
+	if s := u.SetAutoCheck(false); s.AutoCheck {
+		t.Fatalf("SetAutoCheck(false) = %+v", s)
+	}
+	time.Sleep(25 * time.Millisecond)
+	afterDisable := hits.Load()
+	time.Sleep(80 * time.Millisecond)
+	if got := hits.Load(); got != afterDisable {
+		t.Fatalf("hits grew after disabling autoCheck: %d -> %d", afterDisable, got)
+	}
+
+	if s := u.Check(context.Background()); s.State != Current || s.AutoCheck {
+		t.Fatalf("manual check while autoCheck=false: %+v", s)
+	}
+	if hits.Load() != afterDisable+1 {
+		t.Fatalf("manual check did not fetch manifest: hits=%d, want %d", hits.Load(), afterDisable+1)
+	}
+}
+
+func TestAutoRestartWaitsForIdleThenApplies(t *testing.T) {
+	archive := pack(t, "cat-v0.2.0", map[string]string{
+		"catd": "new catd",
+	})
+	u, root := installed(t, map[string]string{
+		"catd": "old catd",
+	}, release("0.2.0", archive), archive)
+	u.InitialCheckDelay = 10 * time.Millisecond
+	u.CheckInterval = time.Hour
+	u.AutoRestartPoll = 15 * time.Millisecond
+	u.ConfigureAuto(true, true)
+
+	var idle atomic.Bool
+	u.CanAutoRestart = func() bool { return idle.Load() }
+
+	restarted := make(chan struct{})
+	u.Restart = func() { close(restarted) }
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		u.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	deadline := time.Now().Add(2 * time.Second)
+	for u.Status().State != Ready && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if s := u.Status(); s.State != Ready || !s.AutoCheck || !s.AutoRestart {
+		t.Fatalf("expected Ready with auto flags preserved, got %+v", s)
+	}
+
+	time.Sleep(60 * time.Millisecond)
+	select {
+	case <-restarted:
+		t.Fatal("auto-restarted while busy")
+	default:
+	}
+	if got := read(t, filepath.Join(root, "catd")); got != "old catd" {
+		t.Fatalf("binary modified while busy: %q", got)
+	}
+
+	idle.Store(true)
+	select {
+	case <-restarted:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for auto-restart, status=%+v", u.Status())
+	}
+	if got := read(t, filepath.Join(root, "catd")); got != "new catd" {
+		t.Fatalf("after auto-restart binary = %q, want %q", got, "new catd")
+	}
+	if s := u.Status(); s.State != Restarting {
+		t.Fatalf("state after auto-restart = %q, want %q", s.State, Restarting)
+	}
+}
+
+func TestAutoRestartOffStaysReadyUntilEnabled(t *testing.T) {
+	archive := pack(t, "cat-v0.2.0", map[string]string{
+		"catd": "new catd",
+	})
+	u, root := installed(t, map[string]string{
+		"catd": "old catd",
+	}, release("0.2.0", archive), archive)
+	u.ConfigureAuto(false, false)
+
+	restarted := make(chan struct{})
+	u.Restart = func() { close(restarted) }
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		u.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	if s := u.Check(context.Background()); s.State != Ready || s.AutoCheck || s.AutoRestart {
+		t.Fatalf("manual check status = %+v", s)
+	}
+
+	time.Sleep(60 * time.Millisecond)
+	select {
+	case <-restarted:
+		t.Fatal("restarted while autoRestart=false")
+	default:
+	}
+
+	u.SetAutoRestart(true)
+	select {
+	case <-restarted:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for restart after SetAutoRestart(true), status=%+v", u.Status())
+	}
+	if got := read(t, filepath.Join(root, "catd")); got != "new catd" {
+		t.Fatalf("after enabling autoRestart binary = %q, want %q", got, "new catd")
+	}
+}

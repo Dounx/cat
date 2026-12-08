@@ -213,6 +213,12 @@ func (e *Engine) SetPaused(paused bool) {
 func (e *Engine) DataDir() string  { return e.dataDir }
 func (e *Engine) BlobsDir() string { return filepath.Join(e.dataDir, "blobs") }
 
+func (e *Engine) ActiveRuns() int {
+	e.runsMu.Lock()
+	defer e.runsMu.Unlock()
+	return len(e.runs)
+}
+
 func (e *Engine) RegisterPlugin(m plugin.Manifest, f plugin.Factory) {
 	if c, ok := plugin.NormalizeCategory(m.Category); ok {
 		m.Category = c

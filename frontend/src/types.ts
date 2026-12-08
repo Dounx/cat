@@ -163,6 +163,8 @@ export interface Update {
   checking?: boolean
   channel?: UpdateChannel
   channel_locked?: boolean
+  auto_check?: boolean
+  auto_restart?: boolean
   latest?: string
   notes?: string
   reason?: string

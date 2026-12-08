@@ -80,6 +80,8 @@ type Status struct {
 	Checking      bool   `json:"checking,omitempty"`
 	Channel       string `json:"channel,omitempty"`
 	ChannelLocked bool   `json:"channel_locked,omitempty"`
+	AutoCheck     bool   `json:"auto_check"`
+	AutoRestart   bool   `json:"auto_restart"`
 	Latest        string `json:"latest,omitempty"`
 	Notes         string `json:"notes,omitempty"`
 	Reason        string `json:"reason,omitempty"`
@@ -96,24 +98,33 @@ type checkWait struct {
 }
 
 type Updater struct {
-	Exe         string
-	Client      *http.Client
-	ChannelURLs map[string]string
-	Changed     func(Status)
-	Restart     func()
+	Exe            string
+	Client         *http.Client
+	ChannelURLs    map[string]string
+	Changed        func(Status)
+	Restart        func()
+	CanAutoRestart func() bool
+
+	InitialCheckDelay time.Duration
+	CheckInterval     time.Duration
+	AutoRestartPoll   time.Duration
 
 	customURL, kind, dir string
 	root, rel            string
 
-	busy        sync.Mutex
-	mu          sync.Mutex
-	channel     string
-	locked      bool
-	gen         uint64
-	status      Status
-	staged      string
-	checkCancel context.CancelFunc
-	inFlight    *checkWait
+	busy             sync.Mutex
+	mu               sync.Mutex
+	channel          string
+	locked           bool
+	autoCheck        bool
+	autoRestart      bool
+	gen              uint64
+	status           Status
+	staged           string
+	lastCheckAttempt time.Time
+	checkCancel      context.CancelFunc
+	inFlight         *checkWait
+	wake             chan struct{}
 }
 
 func New(url, version, kind, dir string) *Updater {
@@ -121,10 +132,19 @@ func New(url, version, kind, dir string) *Updater {
 		version = Dev
 	}
 	u := &Updater{
-		kind:    kind,
-		dir:     dir,
-		channel: DefaultChannel,
-		status:  Status{Version: version, State: Off, Channel: DefaultChannel},
+		kind:        kind,
+		dir:         dir,
+		channel:     DefaultChannel,
+		autoCheck:   true,
+		autoRestart: false,
+		status: Status{
+			Version:     version,
+			State:       Off,
+			Channel:     DefaultChannel,
+			AutoCheck:   true,
+			AutoRestart: false,
+		},
+		wake: make(chan struct{}, 1),
 	}
 	if url == "off" {
 		u.locked = true
@@ -166,6 +186,63 @@ func (u *Updater) ConfigureChannel(channel string, locked bool) error {
 	u.status.Channel = norm
 	u.status.ChannelLocked = locked
 	return nil
+}
+
+func (u *Updater) ConfigureAuto(autoCheck, autoRestart bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.autoCheck = autoCheck
+	u.autoRestart = autoRestart
+	u.status.AutoCheck = autoCheck
+	u.status.AutoRestart = autoRestart
+}
+
+func (u *Updater) SetAutoCheck(enabled bool) Status {
+	u.mu.Lock()
+	if u.autoCheck == enabled {
+		s := u.status
+		u.mu.Unlock()
+		return s
+	}
+	u.autoCheck = enabled
+	u.status.AutoCheck = enabled
+	s := u.status
+	changed := u.Changed
+	u.mu.Unlock()
+	u.signal()
+	if changed != nil {
+		changed(s)
+	}
+	return s
+}
+
+func (u *Updater) SetAutoRestart(enabled bool) Status {
+	u.mu.Lock()
+	if u.autoRestart == enabled {
+		s := u.status
+		u.mu.Unlock()
+		return s
+	}
+	u.autoRestart = enabled
+	u.status.AutoRestart = enabled
+	s := u.status
+	changed := u.Changed
+	u.mu.Unlock()
+	u.signal()
+	if changed != nil {
+		changed(s)
+	}
+	return s
+}
+
+func (u *Updater) signal() {
+	if u.wake == nil {
+		return
+	}
+	select {
+	case u.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (u *Updater) SetChannel(channel string) error {
@@ -261,6 +338,7 @@ func (u *Updater) finishStagedIfGen(gen uint64, staged string) (Status, bool) {
 		return s, false
 	}
 	u.staged = staged
+	u.lastCheckAttempt = time.Now()
 	u.status.State = Ready
 	u.status.Checking = false
 	u.status.Done = 0
@@ -268,6 +346,7 @@ func (u *Updater) finishStagedIfGen(gen uint64, staged string) (Status, bool) {
 	s := u.status
 	changed := u.Changed
 	u.mu.Unlock()
+	u.signal()
 	if changed != nil {
 		changed(s)
 	}
@@ -290,15 +369,108 @@ func (u *Updater) Run(ctx context.Context) {
 	if u.Status().State == Off {
 		return
 	}
-	wait := 10 * time.Second
+	initialDelay := u.InitialCheckDelay
+	if initialDelay <= 0 {
+		initialDelay = 10 * time.Second
+	}
+	checkInterval := u.CheckInterval
+	if checkInterval <= 0 {
+		checkInterval = 6 * time.Hour
+	}
+	restartPoll := u.AutoRestartPoll
+	if restartPoll <= 0 {
+		restartPoll = 2 * time.Second
+	}
+
+	firstStartup := true
+	var startupTarget time.Time
+
 	for {
+		if u.Status().State == Restarting {
+			return
+		}
+
+		waitingRestart := u.tryAutoRestart()
+		if u.Status().State == Restarting {
+			return
+		}
+
+		u.mu.Lock()
+		autoCheck := u.autoCheck
+		lastAttempt := u.lastCheckAttempt
+		u.mu.Unlock()
+
+		var waitDur time.Duration
+		hasTimer := false
+
+		if autoCheck {
+			var target time.Time
+			if !lastAttempt.IsZero() {
+				target = lastAttempt.Add(checkInterval)
+			} else if firstStartup {
+				if startupTarget.IsZero() {
+					startupTarget = time.Now().Add(initialDelay)
+				}
+				target = startupTarget
+			} else {
+				target = time.Now()
+			}
+			rem := time.Until(target)
+			if rem <= 0 {
+				firstStartup = false
+				startupTarget = time.Time{}
+				s := u.Check(ctx)
+				if ctx.Err() != nil {
+					return
+				}
+				if s.State == Downloading {
+					waitDur = restartPoll
+					hasTimer = true
+				} else {
+					u.mu.Lock()
+					if u.lastCheckAttempt.IsZero() || !u.lastCheckAttempt.Add(checkInterval).After(time.Now()) {
+						u.lastCheckAttempt = time.Now()
+					}
+					u.mu.Unlock()
+					continue
+				}
+			} else {
+				waitDur = rem
+				hasTimer = true
+			}
+		} else {
+			firstStartup = false
+			startupTarget = time.Time{}
+		}
+
+		if waitingRestart && (!hasTimer || restartPoll < waitDur) {
+			waitDur = restartPoll
+			hasTimer = true
+		}
+
+		if !hasTimer {
+			select {
+			case <-ctx.Done():
+				return
+			case <-u.wake:
+			}
+			continue
+		}
+
+		timer := time.NewTimer(waitDur)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-time.After(wait):
+		case <-u.wake:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+		case <-timer.C:
 		}
-		u.Check(ctx)
-		wait = 6 * time.Hour
 	}
 }
 
@@ -375,7 +547,10 @@ func (u *Updater) CheckCompleted(ctx context.Context) (Status, bool) {
 				notify = u.Changed
 			}
 			if !completed && u.status.State == Downloading {
+				autoCheck, autoRestart := u.status.AutoCheck, u.status.AutoRestart
 				u.status = was
+				u.status.AutoCheck = autoCheck
+				u.status.AutoRestart = autoRestart
 				u.status.Checking = false
 				snap = u.status
 				notify = u.Changed
@@ -399,10 +574,14 @@ func (u *Updater) CheckCompleted(ctx context.Context) (Status, bool) {
 	}
 	if err != nil {
 		if was.State == Ready {
-			result, completed = u.setIfGen(gen, func(s *Status) { s.Checking = false })
+			result, completed = u.setIfGen(gen, func(s *Status) {
+				u.lastCheckAttempt = time.Now()
+				s.Checking = false
+			})
 			return result, completed
 		}
 		result, completed = u.setIfGen(gen, func(s *Status) {
+			u.lastCheckAttempt = time.Now()
 			s.Checking = false
 			s.State, s.Reason = Failed, err.Error()
 		})
@@ -412,10 +591,13 @@ func (u *Updater) CheckCompleted(ctx context.Context) (Status, bool) {
 	if !Newer(m.Version, was.Version) {
 		result, completed = u.setIfGen(gen, func(s *Status) {
 			u.staged = ""
+			u.lastCheckAttempt = time.Now()
 			*s = Status{
 				Version:       s.Version,
 				Channel:       s.Channel,
 				ChannelLocked: s.ChannelLocked,
+				AutoCheck:     s.AutoCheck,
+				AutoRestart:   s.AutoRestart,
 				State:         Current,
 				CheckedAt:     now,
 			}
@@ -435,6 +617,7 @@ func (u *Updater) CheckCompleted(ctx context.Context) (Status, bool) {
 	}
 	if was.State == Ready && was.Latest == m.Version {
 		result, completed = u.setIfGen(gen, func(s *Status) {
+			u.lastCheckAttempt = time.Now()
 			s.Checking = false
 			s.CheckedAt = now
 		})
@@ -443,16 +626,30 @@ func (u *Updater) CheckCompleted(ctx context.Context) (Status, bool) {
 	art, ok := m.Packages[u.kind][runtime.GOOS+"/"+runtime.GOARCH]
 	if !ok {
 		found.State, found.Reason = Manual, "这一版没有给这个系统的安装包"
-		result, completed = u.setIfGen(gen, func(s *Status) { *s = found })
+		result, completed = u.setIfGen(gen, func(s *Status) {
+			u.lastCheckAttempt = time.Now()
+			found.AutoCheck = s.AutoCheck
+			found.AutoRestart = s.AutoRestart
+			*s = found
+		})
 		return result, completed
 	}
 	if !writable(u.root) {
 		found.State, found.Reason = Manual, "Cat 装在 "+u.root+"，这里改不了它的文件"
-		result, completed = u.setIfGen(gen, func(s *Status) { *s = found })
+		result, completed = u.setIfGen(gen, func(s *Status) {
+			u.lastCheckAttempt = time.Now()
+			found.AutoCheck = s.AutoCheck
+			found.AutoRestart = s.AutoRestart
+			*s = found
+		})
 		return result, completed
 	}
 	found.State = Downloading
-	if s, ok := u.setIfGen(gen, func(s *Status) { *s = found }); !ok {
+	if s, ok := u.setIfGen(gen, func(s *Status) {
+		found.AutoCheck = s.AutoCheck
+		found.AutoRestart = s.AutoRestart
+		*s = found
+	}); !ok {
 		return s, false
 	}
 	staged, err := u.download(checkCtx, gen, m.Version, art)
@@ -464,6 +661,7 @@ func (u *Updater) CheckCompleted(ctx context.Context) (Status, bool) {
 	}
 	if err != nil {
 		result, completed = u.setIfGen(gen, func(s *Status) {
+			u.lastCheckAttempt = time.Now()
 			s.Checking = false
 			s.State, s.Reason, s.Done, s.Total = Failed, err.Error(), 0, 0
 		})
@@ -560,6 +758,44 @@ func (u *Updater) Apply() error {
 	if state != Ready {
 		return errors.New("没有下载好的更新")
 	}
+	return u.installStaged(staged)
+}
+
+func (u *Updater) tryAutoRestart() bool {
+	u.mu.Lock()
+	should := u.autoRestart && u.status.State == Ready
+	u.mu.Unlock()
+	if !should {
+		return false
+	}
+
+	u.busy.Lock()
+	defer u.busy.Unlock()
+
+	u.mu.Lock()
+	if !u.autoRestart || u.status.State != Ready {
+		u.mu.Unlock()
+		return false
+	}
+	can := u.CanAutoRestart
+	staged := u.staged
+	u.mu.Unlock()
+
+	if can != nil && !can() {
+		return true
+	}
+	if err := u.installStaged(staged); err != nil {
+		u.set(func(s *Status) {
+			if s.State == Ready {
+				s.State = Failed
+				s.Reason = err.Error()
+			}
+		})
+	}
+	return false
+}
+
+func (u *Updater) installStaged(staged string) error {
 	left, err := merge(staged, u.root)
 	if len(left) > 0 {
 		_ = os.WriteFile(u.leftovers(), []byte(strings.Join(left, "\n")+"\n"), 0o600)

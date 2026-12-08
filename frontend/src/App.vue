@@ -273,6 +273,9 @@ onBeforeUnmount(() => {
               <div class="flex items-center justify-between gap-2 font-medium text-ink">
                 <span class="truncate">新版本 {{ hub.update.latest }} 已就绪</span>
               </div>
+              <p v-if="hub.update.auto_restart" class="mt-1 text-[11px] leading-relaxed text-mute">
+                等待规则结束后自动重启
+              </p>
               <button
                 type="button"
                 class="btn btn-primary btn-sm mt-2 w-full"

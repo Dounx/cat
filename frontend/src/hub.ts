@@ -64,7 +64,7 @@ export const useHub = defineStore('hub', {
     approvals: [] as ApprovalRequest[],
     publicURL: '',
     marketURL: '',
-    update: { version: '', state: 'off' } as Update,
+    update: { version: '', state: 'off', auto_check: true, auto_restart: false } as Update,
     checkPending: false,
     switchingChannel: false,
     applyingUpdate: false,
@@ -279,7 +279,10 @@ export const useHub = defineStore('hub', {
     },
     notifyUpdateResult(u: Update) {
       if (u.state === 'current') this.notify(`当前已是最新版本 ${u.version}`)
-      else if (u.state === 'ready') this.notify(`新版本 ${u.latest} 已就绪，可点击更新`)
+      else if (u.state === 'ready')
+        this.notify(
+          u.auto_restart ? `新版本 ${u.latest} 已就绪，即将自动安装并重启` : `新版本 ${u.latest} 已就绪，可点击更新`,
+        )
       else if (u.state === 'manual') this.notify(`发现新版本 ${u.latest}，请手动下载安装`)
       else if (u.state === 'downloading') this.notify(`正在下载新版本 ${u.latest}`)
       else if (u.state === 'restarting') this.notify('正在重新启动…')
@@ -358,6 +361,21 @@ export const useHub = defineStore('hub', {
       } finally {
         this.switchingChannel = false
       }
+    },
+    async setUpdateSettings(patch: { auto_check?: boolean; auto_restart?: boolean }) {
+      const u = await this.run(() => put<Update>('/update/settings', patch))
+      if (u) {
+        if (this.connected && this.update.version === u.version) {
+          this.update = {
+            ...this.update,
+            auto_check: u.auto_check,
+            auto_restart: u.auto_restart,
+          }
+        } else {
+          this.update = u
+        }
+      }
+      return u
     },
     async applyUpdate() {
       if (this.applyingUpdate) return

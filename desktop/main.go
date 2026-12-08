@@ -137,7 +137,7 @@ func main() {
 		}
 		wails.Quit()
 	}
-	hub.Updater.Restart = func() { relaunch(false) }
+	hub.Updater.Restart = func() { relaunch(!windowShown.Load()) }
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -131,6 +132,22 @@ func (a *App) extend() error {
 			}
 		}
 		_ = a.Updater.ConfigureChannel(ch, locked)
+	}
+	autoCheck := true
+	if saved, ok := a.Engine.Store.KVGet("settings", "update_auto_check"); ok {
+		if b, err := strconv.ParseBool(strings.TrimSpace(saved)); err == nil {
+			autoCheck = b
+		}
+	}
+	autoRestart := false
+	if saved, ok := a.Engine.Store.KVGet("settings", "update_auto_restart"); ok {
+		if b, err := strconv.ParseBool(strings.TrimSpace(saved)); err == nil {
+			autoRestart = b
+		}
+	}
+	a.Updater.ConfigureAuto(autoCheck, autoRestart)
+	a.Updater.CanAutoRestart = func() bool {
+		return a.Engine.ActiveRuns() == 0
 	}
 	var told string
 	a.Updater.Changed = func(s update.Status) {
@@ -285,6 +302,29 @@ func (a *App) SetUpdateChannel(channel string) (update.Status, error) {
 	return a.Updater.Status(), nil
 }
 
+func (a *App) SetUpdateSettings(autoCheck, autoRestart *bool) (update.Status, error) {
+	if autoCheck == nil && autoRestart == nil {
+		return a.Updater.Status(), errors.New("缺少更新开关参数")
+	}
+	if autoCheck != nil {
+		if err := a.Engine.Store.KVSet("settings", "update_auto_check", strconv.FormatBool(*autoCheck)); err != nil {
+			return a.Updater.Status(), err
+		}
+	}
+	if autoRestart != nil {
+		if err := a.Engine.Store.KVSet("settings", "update_auto_restart", strconv.FormatBool(*autoRestart)); err != nil {
+			return a.Updater.Status(), err
+		}
+	}
+	if autoCheck != nil {
+		a.Updater.SetAutoCheck(*autoCheck)
+	}
+	if autoRestart != nil {
+		a.Updater.SetAutoRestart(*autoRestart)
+	}
+	return a.Updater.Status(), nil
+}
+
 type updateCheckNotice struct {
 	Phase  string        `json:"phase"`
 	Status update.Status `json:"status"`
@@ -331,6 +371,25 @@ func (a *App) updateRoutes(mux *http.ServeMux) {
 		}
 		if s.State != update.Off {
 			go a.checkUpdate(context.Background(), false, true)
+		}
+		api.WriteJSON(w, 200, s)
+	})
+	mux.HandleFunc("PUT /api/update/settings", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			AutoCheck   *bool `json:"auto_check"`
+			AutoRestart *bool `json:"auto_restart"`
+		}
+		if !api.ReadJSON(w, r, &body) {
+			return
+		}
+		if body.AutoCheck == nil && body.AutoRestart == nil {
+			api.WriteErr(w, 400, "missing auto_check or auto_restart")
+			return
+		}
+		s, err := a.SetUpdateSettings(body.AutoCheck, body.AutoRestart)
+		if err != nil {
+			api.WriteErr(w, 500, err.Error())
+			return
 		}
 		api.WriteJSON(w, 200, s)
 	})

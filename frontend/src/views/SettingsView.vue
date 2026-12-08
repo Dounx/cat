@@ -39,6 +39,8 @@ const themeCards: { id: ThemeMode; label: string; desc: string; icon: typeof Sun
 const autostartReady = ref(false)
 const autostartEnabled = ref(false)
 const savingAutostart = ref(false)
+const savingAutoCheck = ref(false)
+const savingAutoRestart = ref(false)
 
 const publicURL = ref<string | null>(null)
 const marketURL = ref<string | null>(null)
@@ -99,6 +101,48 @@ async function toggleAutostart(e: Event) {
     }
   } finally {
     savingAutostart.value = false
+  }
+}
+
+async function toggleAutoCheck(e: Event) {
+  const input = e.target as HTMLInputElement
+  const next = input.checked
+  if (savingAutoCheck.value) {
+    input.checked = !!hub.update.auto_check
+    return
+  }
+  savingAutoCheck.value = true
+  try {
+    const res = await hub.setUpdateSettings({ auto_check: next })
+    if (res) {
+      input.checked = !!res.auto_check
+      hub.notify(res.auto_check ? '已开启自动检查更新' : '已关闭自动检查更新')
+    } else {
+      input.checked = !!hub.update.auto_check
+    }
+  } finally {
+    savingAutoCheck.value = false
+  }
+}
+
+async function toggleAutoRestart(e: Event) {
+  const input = e.target as HTMLInputElement
+  const next = input.checked
+  if (savingAutoRestart.value) {
+    input.checked = !!hub.update.auto_restart
+    return
+  }
+  savingAutoRestart.value = true
+  try {
+    const res = await hub.setUpdateSettings({ auto_restart: next })
+    if (res) {
+      input.checked = !!res.auto_restart
+      hub.notify(res.auto_restart ? '已开启自动重启' : '已关闭自动重启')
+    } else {
+      input.checked = !!hub.update.auto_restart
+    }
+  } finally {
+    savingAutoRestart.value = false
   }
 }
 
@@ -386,7 +430,10 @@ onMounted(() => {
               >
                 <template v-if="hub.checkingUpdate && hub.update.state !== 'ready'">正在检查更新，请稍候…</template>
                 <template v-else-if="hub.update.state === 'ready'">
-                  新版本已下载完成，安装时 Cat 会重新启动，正在执行的规则会中断。
+                  <template v-if="hub.update.auto_restart">
+                    新版本已下载完成，将在当前执行中的规则结束后自动安装并重启，也可立即手动更新。
+                  </template>
+                  <template v-else> 新版本已下载完成，安装时 Cat 会重新启动，正在执行的规则会中断。 </template>
                 </template>
                 <template v-else-if="hub.update.state === 'downloading'">
                   正在后台下载并校验更新包，完成后即可一键安装。
@@ -402,7 +449,8 @@ onMounted(() => {
                 <template v-else-if="hub.update.checked_at">
                   已是最新版本 · 上次检查 {{ clock(hub.update.checked_at) }}
                 </template>
-                <template v-else>Cat 会定期在后台检查更新，也可随时手动检查。</template>
+                <template v-else-if="hub.update.auto_check">Cat 会定期在后台检查更新，也可随时手动检查。</template>
+                <template v-else>已关闭自动检查更新，可随时手动检查。</template>
               </p>
             </div>
             <div class="flex shrink-0 items-center gap-2">
@@ -454,6 +502,38 @@ onMounted(() => {
               </p>
             </div>
             <SegmentedControl v-model="channelModel" :options="channelOptions" compact aria-label="更新通道" />
+          </div>
+
+          <div v-if="hub.update.state !== 'off'" class="row flex items-center gap-4 px-4 py-3.5">
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-medium text-ink">自动检查更新</div>
+              <p class="mt-0.5 text-xs text-mute">
+                启动后及每 6 小时在后台自动检查并下载新版本；关闭后仍可随时手动检查。
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              :checked="!!hub.update.auto_check"
+              :disabled="savingAutoCheck || hub.update.state === 'restarting'"
+              aria-label="自动检查更新"
+              @change="toggleAutoCheck"
+            />
+          </div>
+
+          <div v-if="hub.update.state !== 'off'" class="row flex items-center gap-4 px-4 py-3.5">
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-medium text-ink">自动重启</div>
+              <p class="mt-0.5 text-xs text-mute">
+                新版本下载完成后，等待正在执行的规则结束即自动安装并重启 Cat；关闭时需手动点击更新。
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              :checked="!!hub.update.auto_restart"
+              :disabled="savingAutoRestart || hub.update.state === 'restarting'"
+              aria-label="自动重启"
+              @change="toggleAutoRestart"
+            />
           </div>
         </div>
       </section>
