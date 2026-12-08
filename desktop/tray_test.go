@@ -114,11 +114,16 @@ func TestStatusDotPNG(t *testing.T) {
 	}
 }
 
-func TestInitialActivationPolicy(t *testing.T) {
-	if got := initialActivationPolicy(false); got != application.ActivationPolicyRegular {
-		t.Fatalf("initialActivationPolicy(false) = %v, want regular", got)
+func TestMainWindowOptions(t *testing.T) {
+	opts := mainWindowOptions("http://127.0.0.1:7788")
+	if opts.URL != "http://127.0.0.1:7788" || opts.Hidden {
+		t.Fatalf("unexpected window options: %+v", opts)
 	}
-	if got := initialActivationPolicy(true); got != application.ActivationPolicyAccessory {
-		t.Fatalf("initialActivationPolicy(true) = %v, want accessory", got)
+	wantBehavior := application.MacWindowCollectionBehaviorMoveToActiveSpace |
+		application.MacWindowCollectionBehaviorManaged |
+		application.MacWindowCollectionBehaviorParticipatesInCycle |
+		application.MacWindowCollectionBehaviorFullScreenPrimary
+	if opts.Mac.CollectionBehavior != wantBehavior {
+		t.Fatalf("collectionBehavior = %d, want %d", opts.Mac.CollectionBehavior, wantBehavior)
 	}
 }

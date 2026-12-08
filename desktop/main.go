@@ -43,20 +43,14 @@ func main() {
 	uiDev := flag.String("ui-dev", os.Getenv("CAT_UI_DEV"), "frontend dev server URL to proxy the UI to (development)")
 	flag.Parse()
 
+	ctx, cancel := context.WithCancel(context.Background())
+	started := make(chan struct{})
+	var startOnce sync.Once
+	var winMu sync.Mutex
 	var window *application.WebviewWindow
 	var windowShown atomic.Bool
 	windowShown.Store(!*hidden)
-	show := func() {
-		if window != nil {
-			windowShown.Store(true)
-			setWindowActivationPolicy(true)
-			if window.IsMinimised() {
-				window.UnMinimise()
-			}
-			window.Show()
-			window.Focus()
-		}
-	}
+	var openAt func(string)
 
 	instanceID := "com.dounx.cat"
 	if *uiDev != "" {
@@ -66,21 +60,24 @@ func main() {
 		Name: "Cat",
 		Icon: appIcon,
 		Mac: application.MacOptions{
-			ActivationPolicy: initialActivationPolicy(*hidden),
+			ActivationPolicy: application.ActivationPolicyAccessory,
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID:               instanceID,
-			OnSecondInstanceLaunch: func(application.SecondInstanceData) { show() },
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) { go openAt("") },
 		},
 	})
 	wails.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
-		show()
+		go openAt("")
 	})
-	started := make(chan struct{})
-	var startOnce sync.Once
 	wails.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		startOnce.Do(func() { close(started) })
+		startOnce.Do(func() {
+			close(started)
+			if !*hidden {
+				go openAt("")
+			}
+		})
 	})
 
 	var secrets engine.Secrets
@@ -140,7 +137,6 @@ func main() {
 	}
 	hub.Updater.Restart = func() { relaunch(!windowShown.Load()) }
 
-	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -149,25 +145,48 @@ func main() {
 		}
 	}()
 
-	window = wails.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "Cat", Width: 1180, Height: 760, MinWidth: 860, MinHeight: 560,
-		URL: hub.URL(), Hidden: *hidden,
-	})
-	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		window.Hide()
-		windowShown.Store(false)
-		setWindowActivationPolicy(false)
-		e.Cancel()
-	})
-	if !*hidden {
-		var focusOnce sync.Once
-		window.OnWindowEvent(events.Mac.WebViewDidFinishNavigation, func(*application.WindowEvent) {
-			focusOnce.Do(func() {
-				if windowShown.Load() {
-					window.Focus()
-				}
+	openAt = func(path string) {
+		select {
+		case <-started:
+		case <-ctx.Done():
+			return
+		}
+		winMu.Lock()
+		defer winMu.Unlock()
+		windowShown.Store(true)
+		setWindowActivationPolicy(true)
+		if window == nil {
+			w := wails.Window.NewWithOptions(mainWindowOptions(hub.URL() + path))
+			w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+				winMu.Lock()
+				defer winMu.Unlock()
+				w.Hide()
+				windowShown.Store(false)
+				setWindowActivationPolicy(false)
+				e.Cancel()
 			})
-		})
+			var focusOnce sync.Once
+			w.OnWindowEvent(events.Mac.WebViewDidFinishNavigation, func(*application.WindowEvent) {
+				focusOnce.Do(func() {
+					if windowShown.Load() {
+						w.Show()
+						activateApp()
+						w.Focus()
+					}
+				})
+			})
+			window = w
+			return
+		}
+		if path != "" {
+			window.SetURL(hub.URL() + path)
+		}
+		if window.IsMinimised() {
+			window.UnMinimise()
+		}
+		window.Show()
+		activateApp()
+		window.Focus()
 	}
 
 	tray := wails.SystemTray.New()
@@ -175,12 +194,6 @@ func main() {
 		tray.SetTemplateIcon(trayTemplate)
 	} else {
 		tray.SetIcon(trayIcon)
-	}
-	openAt := func(path string) {
-		if window != nil {
-			window.SetURL(hub.URL() + path)
-		}
-		show()
 	}
 
 	pausedDot := statusDotPNG(color.RGBA{R: 245, G: 158, B: 11, A: 255})
@@ -204,7 +217,7 @@ func main() {
 		if hasStatus {
 			menu.AddSeparator()
 		}
-		menu.Add("打开 Cat").OnClick(func(*application.Context) { show() })
+		menu.Add("打开 Cat").OnClick(func(*application.Context) { openAt("") })
 		menu.AddSeparator()
 		if st.Paused {
 			menu.Add("恢复").OnClick(func(*application.Context) { hub.Engine.SetPaused(false) })
@@ -264,11 +277,21 @@ func main() {
 	}
 }
 
-func initialActivationPolicy(hidden bool) application.ActivationPolicy {
-	if hidden {
-		return application.ActivationPolicyAccessory
+func mainWindowOptions(url string) application.WebviewWindowOptions {
+	return application.WebviewWindowOptions{
+		Title:     "Cat",
+		Width:     1180,
+		Height:    760,
+		MinWidth:  860,
+		MinHeight: 560,
+		URL:       url,
+		Mac: application.MacWindow{
+			CollectionBehavior: application.MacWindowCollectionBehaviorMoveToActiveSpace |
+				application.MacWindowCollectionBehaviorManaged |
+				application.MacWindowCollectionBehaviorParticipatesInCycle |
+				application.MacWindowCollectionBehaviorFullScreenPrimary,
+		},
 	}
-	return application.ActivationPolicyRegular
 }
 
 func envOr(key, def string) string {

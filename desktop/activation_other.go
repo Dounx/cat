@@ -3,3 +3,5 @@
 package main
 
 func setWindowActivationPolicy(bool) {}
+
+func activateApp() {}

@@ -2,20 +2,32 @@
 
 #import <Cocoa/Cocoa.h>
 
-void setAppActivationPolicy(int regular) {
+int setAppActivationPolicy(int regular) {
+	NSApplication *app = [NSApplication sharedApplication];
+	if (app == nil) {
+		return 0;
+	}
+	NSApplicationActivationPolicy target = regular
+		? NSApplicationActivationPolicyRegular
+		: NSApplicationActivationPolicyAccessory;
+	if ([app activationPolicy] == target) {
+		if (regular) {
+			[app unhideWithoutActivation];
+		}
+		return 0;
+	}
+	[app setActivationPolicy:target];
+	if (regular) {
+		[app unhideWithoutActivation];
+	}
+	return 1;
+}
+
+void activateApp(void) {
 	NSApplication *app = [NSApplication sharedApplication];
 	if (app == nil) {
 		return;
 	}
-	if (regular) {
-		if ([app activationPolicy] != NSApplicationActivationPolicyRegular) {
-			[app setActivationPolicy:NSApplicationActivationPolicyRegular];
-		}
-		[app unhideWithoutActivation];
-		[app activateIgnoringOtherApps:YES];
-		return;
-	}
-	if ([app activationPolicy] != NSApplicationActivationPolicyAccessory) {
-		[app setActivationPolicy:NSApplicationActivationPolicyAccessory];
-	}
+	[app unhideWithoutActivation];
+	[app activateIgnoringOtherApps:YES];
 }
