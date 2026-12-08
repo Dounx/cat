@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1733,4 +1734,84 @@ func TestStreamingLiveChatEditStandaloneActionAndCustomFinalText(t *testing.T) {
 	if got := edits[len(edits)-1].params["text"]; got != "答复：ABCD" {
 		t.Fatalf("last edit text = %q, want 答复：ABCD", got)
 	}
+}
+
+type pauseStubInst struct {
+	plugin.Base
+	called *atomic.Int32
+}
+
+func (p *pauseStubInst) Invoke(context.Context, string, map[string]any, plugin.InvokeContext) (map[string]any, error) {
+	p.called.Add(1)
+	return map[string]any{"ok": true}, nil
+}
+
+func TestPauseSkipsAutomaticDispatchOnly(t *testing.T) {
+	e := newEngine(t)
+	var called atomic.Int32
+	e.RegisterPlugin(plugin.Manifest{
+		ID:           "pausetest",
+		Name:         "PauseTest",
+		Capabilities: []string{plugin.CapSource, plugin.CapAction},
+		Actions:      []plugin.ActionSpec{{Name: "ping", Title: "Ping"}},
+	}, func(map[string]any) (plugin.Instance, error) {
+		return &pauseStubInst{called: &called}, nil
+	})
+	inst, err := e.SaveInstance(store.Instance{Plugin: "pausetest", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRunning(t, e, inst.ID)
+	rule, err := e.SaveRule(rules.Rule{
+		Name:    "pause-rule",
+		Enabled: true,
+		Sources: []string{inst.ID},
+		Steps:   []rules.Step{{ID: "s1", Instance: inst.ID, Action: "ping"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sub, unsub := e.Subscribe()
+	defer unsub()
+
+	e.SetPaused(true)
+	if !e.Paused() {
+		t.Fatal("expected engine to be paused")
+	}
+	select {
+	case m := <-sub:
+		if m.Kind != "engine" {
+			t.Fatalf("expected engine event, got %+v", m)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for pause message")
+	}
+
+	evID, err := e.Emit(&event.Event{Source: inst.ID, Plugin: "pausetest", Type: "message.created", Payload: map[string]any{"text": "while paused"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Store.GetEvent(evID); err != nil {
+		t.Fatalf("event should still be persisted while paused: %v", err)
+	}
+	time.Sleep(80 * time.Millisecond)
+	if called.Load() != 0 {
+		t.Fatalf("expected 0 automatic runs while paused, got %d", called.Load())
+	}
+
+	n, err := e.Replay(evID, rule.ID)
+	if err != nil || n != 1 {
+		t.Fatalf("manual replay while paused should still match: n=%d err=%v", n, err)
+	}
+	waitFor(t, "manual replay run", func() bool { return called.Load() == 1 })
+
+	e.SetPaused(false)
+	if e.Paused() {
+		t.Fatal("expected engine to be resumed")
+	}
+	if _, err := e.Emit(&event.Event{Source: inst.ID, Plugin: "pausetest", Type: "message.created", Payload: map[string]any{"text": "after resume"}}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "automatic run after resume", func() bool { return called.Load() == 2 })
 }

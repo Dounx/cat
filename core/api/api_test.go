@@ -792,3 +792,82 @@ func TestAssistRuleEndpoint(t *testing.T) {
 		t.Fatalf("unexpected SSE body: %s", sseText)
 	}
 }
+
+func TestPauseResumeEndpoints(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	eng := engine.New(st, t.TempDir(), nil)
+	if err := eng.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(eng.Stop)
+	srv := httptest.NewServer((&Server{Engine: eng}).Handler())
+	defer srv.Close()
+
+	checkStatus := func(want bool) {
+		t.Helper()
+		res, err := http.Get(srv.URL + "/api/status")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var body struct {
+			Paused bool `json:"paused"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Paused != want {
+			t.Fatalf("status paused = %v, want %v", body.Paused, want)
+		}
+	}
+
+	checkStatus(false)
+	res, err := http.Post(srv.URL+"/api/pause", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 || !eng.Paused() {
+		t.Fatalf("POST /api/pause status=%d paused=%v", res.StatusCode, eng.Paused())
+	}
+	checkStatus(true)
+
+	res, err = http.Post(srv.URL+"/api/resume", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 || eng.Paused() {
+		t.Fatalf("POST /api/resume status=%d paused=%v", res.StatusCode, eng.Paused())
+	}
+	checkStatus(false)
+
+	authSrv := httptest.NewServer((&Server{Engine: eng, Token: "secret-tok"}).Handler())
+	defer authSrv.Close()
+
+	unauthRes, err := http.Post(authSrv.URL+"/api/pause", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unauthRes.Body.Close()
+	if unauthRes.StatusCode != 401 {
+		t.Fatalf("unauthenticated POST /api/pause status = %d, want 401", unauthRes.StatusCode)
+	}
+
+	statusRes, err := http.Get(authSrv.URL + "/api/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rawStatus map[string]any
+	if err := json.NewDecoder(statusRes.Body).Decode(&rawStatus); err != nil {
+		t.Fatal(err)
+	}
+	statusRes.Body.Close()
+	if _, leaked := rawStatus["paused"]; leaked {
+		t.Fatalf("unauthenticated /api/status should omit paused: %+v", rawStatus)
+	}
+}

@@ -50,7 +50,19 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"ok": true, "auth": s.Token != "", "desktop": s.Desktop})
+		resp := map[string]any{"ok": true, "auth": s.Token != "", "desktop": s.Desktop}
+		if s.Token == "" || s.authed(r) {
+			resp["paused"] = e.Paused()
+		}
+		writeJSON(w, 200, resp)
+	})
+	mux.HandleFunc("POST /api/pause", func(w http.ResponseWriter, r *http.Request) {
+		e.SetPaused(true)
+		writeJSON(w, 200, map[string]bool{"paused": true})
+	})
+	mux.HandleFunc("POST /api/resume", func(w http.ResponseWriter, r *http.Request) {
+		e.SetPaused(false)
+		writeJSON(w, 200, map[string]bool{"paused": false})
 	})
 	mux.HandleFunc("GET /api/stream", s.stream)
 

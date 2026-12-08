@@ -221,6 +221,10 @@ func (e *Engine) releaseConversation(key string, done chan struct{}) {
 
 func (e *Engine) dispatch(ev *event.Event, onlyRule string, replay bool) int {
 	e.mu.RLock()
+	if !replay && e.paused {
+		e.mu.RUnlock()
+		return 0
+	}
 	list := e.rules
 	serialize := e.serializeConv
 	sem := e.sem

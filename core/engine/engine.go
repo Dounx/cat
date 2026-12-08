@@ -121,6 +121,7 @@ type Engine struct {
 	stopOnce sync.Once
 
 	started bool
+	paused  bool
 	defMu   sync.Mutex
 }
 
@@ -185,6 +186,28 @@ func (e *Engine) SetSerializeConversations(enabled bool) {
 	e.mu.Lock()
 	e.serializeConv = enabled
 	e.mu.Unlock()
+}
+
+func (e *Engine) Paused() bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.paused
+}
+
+func (e *Engine) SetPaused(paused bool) {
+	e.mu.Lock()
+	changed := e.paused != paused
+	e.paused = paused
+	e.mu.Unlock()
+	if !changed {
+		return
+	}
+	if paused {
+		e.log.Info("rule dispatch paused")
+	} else {
+		e.log.Info("rule dispatch resumed")
+	}
+	e.publish(Message{Kind: "engine", Data: map[string]bool{"paused": paused}})
 }
 
 func (e *Engine) DataDir() string  { return e.dataDir }

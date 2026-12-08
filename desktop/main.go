@@ -5,11 +5,13 @@ import (
 	_ "embed"
 	"errors"
 	"flag"
+	"image/color"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -42,6 +44,8 @@ func main() {
 	flag.Parse()
 
 	var window *application.WebviewWindow
+	var windowShown atomic.Bool
+	windowShown.Store(!*hidden)
 	show := func() {
 		if window != nil {
 			if window.IsMinimised() {
@@ -49,6 +53,7 @@ func main() {
 			}
 			window.Show()
 			window.Focus()
+			windowShown.Store(true)
 		}
 	}
 
@@ -70,6 +75,11 @@ func main() {
 	})
 	wails.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
 		show()
+	})
+	started := make(chan struct{})
+	var startOnce sync.Once
+	wails.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		startOnce.Do(func() { close(started) })
 	})
 
 	var secrets engine.Secrets
@@ -100,19 +110,35 @@ func main() {
 	if secrets == nil {
 		slog.Warn("no system credential store; secrets are kept in a private file instead")
 	}
-	hub.Updater.Restart = func() {
-		var args []string
-		for _, a := range os.Args[1:] {
-			if a != "-hidden" && a != "--hidden" {
-				args = append(args, a)
+
+	var restarting atomic.Bool
+	relaunch := func(keepHidden bool) {
+		if !restarting.CompareAndSwap(false, true) {
+			return
+		}
+		exe := hub.Updater.Exe
+		if exe == "" {
+			if p, err := os.Executable(); err == nil {
+				if resolved, err := filepath.EvalSymlinks(p); err == nil {
+					p = resolved
+				}
+				exe = p
 			}
 		}
-		if err := update.Spawn(hub.Updater.Exe, args); err != nil {
-			slog.Error("the updated app did not start", "err", err)
+		if exe == "" {
+			restarting.Store(false)
+			slog.Error("cat cannot restart: executable path unavailable")
+			return
+		}
+		if err := update.Spawn(exe, restartArgs(os.Args[1:], keepHidden)); err != nil {
+			restarting.Store(false)
+			slog.Error("cat did not restart", "err", err)
 			return
 		}
 		wails.Quit()
 	}
+	hub.Updater.Restart = func() { relaunch(false) }
+
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -128,6 +154,7 @@ func main() {
 	})
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		window.Hide()
+		windowShown.Store(false)
 		e.Cancel()
 	})
 	if !*hidden {
@@ -145,41 +172,70 @@ func main() {
 	} else {
 		tray.SetIcon(trayIcon)
 	}
-	tray.SetTooltip("Cat 事件中心")
 	openAt := func(path string) {
 		if window != nil {
 			window.SetURL(hub.URL() + path)
 		}
 		show()
 	}
+
+	pausedDot := statusDotPNG(color.RGBA{R: 245, G: 158, B: 11, A: 255})
+	errorDot := statusDotPNG(color.RGBA{R: 239, G: 68, B: 68, A: 255})
+
 	menu := wails.NewMenu()
-	troubleItem := menu.Add("")
-	troubleItem.SetHidden(true)
-	troubleItem.OnClick(func(*application.Context) { openAt("/connections") })
-	menu.Add("打开 Cat").OnClick(func(*application.Context) { show() })
-	menu.Add("设置…").OnClick(func(*application.Context) { openAt("/settings") })
-	menu.AddSeparator()
-	menu.Add("退出").OnClick(func(*application.Context) { wails.Quit() })
+	populateMenu := func(st trayState) {
+		menu.Clear()
+		hasStatus := st.Paused || st.TroubleLabel != ""
+		if st.Paused {
+			item := menu.Add("已暂停规则执行")
+			item.SetEnabled(false)
+			item.SetBitmap(pausedDot)
+		}
+		if st.TroubleLabel != "" {
+			item := menu.Add(st.TroubleLabel)
+			item.SetTooltip(st.TroubleTooltip)
+			item.SetBitmap(errorDot)
+			item.OnClick(func(*application.Context) { openAt("/connections") })
+		}
+		if hasStatus {
+			menu.AddSeparator()
+		}
+		menu.Add("打开 Cat").OnClick(func(*application.Context) { show() })
+		menu.AddSeparator()
+		if st.Paused {
+			menu.Add("恢复").OnClick(func(*application.Context) { hub.Engine.SetPaused(false) })
+		} else {
+			menu.Add("暂停").OnClick(func(*application.Context) { hub.Engine.SetPaused(true) })
+		}
+		menu.Add("重启").OnClick(func(*application.Context) { relaunch(!windowShown.Load()) })
+		menu.AddSeparator()
+		menu.Add("退出").OnClick(func(*application.Context) { wails.Quit() })
+	}
+
+	initial := traySummary(hub.Engine.Plugins(), hub.Engine.Instances(), hub.Engine.Paused())
+	tray.SetLabel(initial.Label)
+	tray.SetTooltip(initial.Tooltip)
+	populateMenu(initial)
 	tray.SetMenu(menu)
 
+	ch, stopSub := hub.Engine.Subscribe()
 	go func() {
-		ch, stopSub := hub.Engine.Subscribe()
 		defer stopSub()
-		var lastLabel, lastTip, lastItem string
+		select {
+		case <-started:
+		case <-ctx.Done():
+			return
+		}
+		last := initial
 		refresh := func() {
-			label, tip, item := traySummary(hub.Engine.Plugins(), hub.Engine.Instances())
-			if label == lastLabel && tip == lastTip && item == lastItem {
+			st := traySummary(hub.Engine.Plugins(), hub.Engine.Instances(), hub.Engine.Paused())
+			if st == last {
 				return
 			}
-			lastLabel, lastTip, lastItem = label, tip, item
-			tray.SetLabel(label)
-			tray.SetTooltip(tip)
-			if item == "" {
-				troubleItem.SetHidden(true)
-			} else {
-				troubleItem.SetLabel(item)
-				troubleItem.SetHidden(false)
-			}
+			last = st
+			tray.SetLabel(st.Label)
+			tray.SetTooltip(st.Tooltip)
+			populateMenu(st)
 			menu.Update()
 		}
 		refresh()
@@ -188,7 +244,7 @@ func main() {
 			case <-ctx.Done():
 				return
 			case m := <-ch:
-				if m.Kind == "instance" || m.Kind == "plugins" {
+				if m.Kind == "instance" || m.Kind == "plugins" || m.Kind == "engine" {
 					refresh()
 				}
 			}

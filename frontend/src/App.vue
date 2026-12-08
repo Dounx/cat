@@ -11,6 +11,8 @@ import {
   KeyRound,
   Monitor,
   Moon,
+  PauseCircle,
+  Play,
   Plug,
   RefreshCw,
   Search,
@@ -81,7 +83,7 @@ watch(
   },
 )
 watch(
-  () => [hub.troubled.length, hub.pendingApprovals.length, hub.rules.length, hub.instances.length],
+  () => [hub.troubled.length, hub.pendingApprovals.length, hub.rules.length, hub.instances.length, hub.paused],
   () => void nextTick(() => placeIndicators(false)),
 )
 
@@ -269,6 +271,24 @@ onBeforeUnmount(() => {
 
       <div class="space-y-2 p-3">
         <Transition name="item">
+          <div v-if="hub.paused" class="rounded-xl border border-warn/30 bg-warn-soft/75 p-2.5 text-xs">
+            <div class="flex items-center gap-1.5 font-medium text-ink">
+              <PauseCircle :size="13.5" class="shrink-0 text-warn" />
+              <span class="truncate">已暂停规则执行</span>
+            </div>
+            <p class="mt-1 text-[11px] leading-relaxed text-mute">接入保持在线，新事件不会自动触发规则。</p>
+            <button
+              type="button"
+              class="btn btn-sm mt-2 w-full"
+              :disabled="hub.togglingPause"
+              @click="hub.setPaused(false)"
+            >
+              <Play :size="12" />恢复执行
+            </button>
+          </div>
+        </Transition>
+
+        <Transition name="item">
           <div
             v-if="
               hub.update.state === 'ready' ||
@@ -327,10 +347,18 @@ onBeforeUnmount(() => {
           <div class="flex items-center justify-between gap-2 text-xs">
             <span
               class="flex min-w-0 items-center gap-2 text-ink"
-              :title="hub.connected ? '收到的事件和规则的执行结果会实时出现' : '正在尝试重新连接'"
+              :title="
+                !hub.connected
+                  ? '正在尝试重新连接'
+                  : hub.paused
+                    ? '已暂停规则执行，接入仍在线并照常记录事件'
+                    : '收到的事件和规则的执行结果会实时出现'
+              "
             >
-              <span class="dot" :class="hub.connected ? 'ok live' : 'bad live'" />
-              <span class="truncate font-medium">{{ hub.connected ? '实时连接中' : '连接已断开' }}</span>
+              <span class="dot" :class="!hub.connected ? 'bad live' : hub.paused ? 'warn' : 'ok live'" />
+              <span class="truncate font-medium">
+                {{ !hub.connected ? '连接已断开' : hub.paused ? '已暂停' : '实时连接中' }}
+              </span>
             </span>
 
             <div v-if="hub.update.state !== 'off'" ref="updateMenuEl" class="relative shrink-0">
@@ -493,6 +521,16 @@ onBeforeUnmount(() => {
 
       <div class="flex shrink-0 items-center gap-1">
         <button
+          v-if="hub.paused"
+          type="button"
+          class="pill pill-warn cursor-pointer border border-warn/25 !py-1 !text-[11px] font-medium transition-opacity hover:opacity-85 disabled:opacity-60"
+          :disabled="hub.togglingPause"
+          title="已暂停规则执行，点击恢复"
+          @click="hub.setPaused(false)"
+        >
+          <Play :size="11" />已暂停
+        </button>
+        <button
           v-if="hub.update.state === 'ready'"
           type="button"
           class="btn btn-primary btn-sm !px-2 !text-[11px]"
@@ -532,8 +570,11 @@ onBeforeUnmount(() => {
         >
           <component :is="themeIcon" :size="15" />
         </button>
-        <span class="ml-1 flex items-center" :title="hub.connected ? '实时连接中' : '连接已断开'">
-          <span class="dot" :class="hub.connected ? 'ok live' : 'bad'" />
+        <span
+          class="ml-1 flex items-center"
+          :title="!hub.connected ? '连接已断开' : hub.paused ? '已暂停规则执行' : '实时连接中'"
+        >
+          <span class="dot" :class="!hub.connected ? 'bad' : hub.paused ? 'warn' : 'ok live'" />
         </span>
       </div>
     </header>

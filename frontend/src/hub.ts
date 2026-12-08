@@ -74,6 +74,8 @@ export const useHub = defineStore('hub', {
     loading: false,
     loadError: '',
     desktop: false,
+    paused: false,
+    togglingPause: false,
     resyncSeq: 0,
     updateCheckSeq: 0,
     toast: null as null | { id: number; text: string; bad: boolean; duration: number; paused: boolean },
@@ -119,7 +121,7 @@ export const useHub = defineStore('hub', {
           get<Run[]>('/runs?limit=200'),
           get<{ public_url: string; market_url?: string }>('/settings'),
           get<ApprovalRequest[]>('/approvals').catch(() => [] as ApprovalRequest[]),
-          get<{ desktop?: boolean }>('/status').catch(() => ({ desktop: false })),
+          get<{ desktop?: boolean; paused?: boolean }>('/status').catch(() => ({ desktop: false, paused: false })),
         ])
         Object.assign(this, {
           plugins,
@@ -129,6 +131,7 @@ export const useHub = defineStore('hub', {
           runs,
           approvals,
           desktop: !!status.desktop,
+          paused: !!status.paused,
           loaded: true,
           needAuth: false,
         })
@@ -263,6 +266,10 @@ export const useHub = defineStore('hub', {
         const ap = parseJSON<ApprovalRequest>((m as MessageEvent).data)
         if (ap) this.upsertApproval(ap)
       })
+      es.addEventListener('engine', (m) => {
+        const st = parseJSON<{ paused?: boolean }>((m as MessageEvent).data)
+        if (st && typeof st.paused === 'boolean') this.paused = st.paused
+      })
       for (const kind of ['setup', 'download', 'plugins']) {
         es.addEventListener(kind, (m) => {
           const sig = parseJSON<unknown>((m as MessageEvent).data)
@@ -360,6 +367,19 @@ export const useHub = defineStore('hub', {
         if (u) this.update = u
       } finally {
         this.applyingUpdate = false
+      }
+    },
+    async setPaused(paused: boolean) {
+      if (this.togglingPause) return
+      this.togglingPause = true
+      try {
+        const res = await this.run(
+          () => post<{ paused: boolean }>(paused ? '/pause' : '/resume'),
+          paused ? '已暂停规则执行' : '已恢复规则执行',
+        )
+        if (res) this.paused = !!res.paused
+      } finally {
+        this.togglingPause = false
       }
     },
   },
