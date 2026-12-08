@@ -25,7 +25,7 @@ const editor = createEditor(doc, sel)
 provideEditor(editor)
 const { node, trialPath, trialVisits } = editor
 watchEffect(() => (editor.trial.value = { run: props.run }))
-const PANEL_W = 468
+const PANEL_W = 476
 
 const brief = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v)).replace(/\s+/g, ' ').slice(0, 60)
 const gist = (out: Record<string, unknown>) =>
@@ -127,20 +127,36 @@ function interceptEscape(): boolean {
 </script>
 
 <template>
-  <Drawer title="" full :intercept-escape="interceptEscape" @close="emit('close')">
+  <Drawer title="" aria-label="流程回放" full :intercept-escape="interceptEscape" @close="emit('close')">
     <template #header>
-      <header class="flex items-center gap-3 border-b border-line px-3 py-2">
-        <button class="btn btn-ghost px-1.5" title="返回记录" aria-label="返回记录" @click="emit('close')">
+      <header class="flex items-center gap-3 border-b border-line bg-surface px-3.5 py-2.5">
+        <button class="btn btn-ghost btn-icon" title="返回记录" aria-label="返回记录" @click="emit('close')">
           <ArrowLeft :size="16" />
         </button>
-        <h2 class="min-w-0 truncate text-[15px] font-semibold">{{ run.rule_name }}</h2>
-        <span v-if="run.replay" class="chip shrink-0">重放 / 试运行</span>
-        <span v-if="run.resumed" class="chip shrink-0">{{ resumedTitle }}</span>
-        <span class="flex shrink-0 items-center gap-1.5 text-xs text-mute">
-          <span class="dot" :class="statusDot[run.status]" />{{ statusText[run.status] }}
-          <template v-if="duration">· {{ duration }}</template>
-          · {{ new Date(run.started_at).toLocaleString() }}
-        </span>
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <h2 class="truncate text-[15px] font-semibold tracking-[-0.015em]">{{ run.rule_name }}</h2>
+          <span v-if="run.replay" class="pill pill-accent !py-0 !text-[11px]">重放 / 试运行</span>
+          <span v-if="run.resumed" class="pill pill-warn !py-0 !text-[11px]">{{ resumedTitle }}</span>
+          <span
+            class="pill !py-0 !text-[11px]"
+            :class="
+              run.status === 'ok'
+                ? 'pill-ok'
+                : run.status === 'running'
+                  ? 'pill-warn'
+                  : run.status === 'error' || run.status === 'interrupted'
+                    ? 'pill-bad'
+                    : 'pill-mute'
+            "
+          >
+            <span class="dot !h-1.5 !w-1.5" :class="statusDot[run.status]" />
+            {{ statusText[run.status] }}
+            <template v-if="duration">· {{ duration }}</template>
+          </span>
+          <span class="hidden text-xs text-mute tabular-nums sm:inline">{{
+            new Date(run.started_at).toLocaleString()
+          }}</span>
+        </div>
         <div class="ml-auto flex shrink-0 items-center gap-2">
           <button
             v-if="run.status === 'running'"
@@ -173,63 +189,66 @@ function interceptEscape(): boolean {
       readonly
       @select="sel = $event"
     />
-    <p v-if="!node" class="hint" :class="{ bad: stopped }">
-      <span class="dot" :class="statusDot[run.status]" />
-      <template v-if="stopped">{{ stopped }}</template>
-      <template v-else>亮起的是这次走过的路径，经过 {{ came }} 个节点 · 点节点看它用了什么、得到什么</template>
-    </p>
+
+    <Transition name="toast">
+      <p v-if="!node" class="hint pop glass" :class="{ bad: stopped }">
+        <span class="dot" :class="statusDot[run.status]" />
+        <template v-if="stopped">{{ stopped }}</template>
+        <template v-else>亮起的是这次走过的路径，经过 {{ came }} 个节点 · 点击任意节点查看详情</template>
+      </p>
+    </Transition>
 
     <Transition name="panel" mode="out-in">
       <aside
         v-if="node"
         :key="node.id"
-        class="pop absolute top-3 right-3 bottom-3 max-w-[calc(100%-1.5rem)] overflow-y-auto p-5"
+        class="pop absolute top-3 right-3 bottom-3 z-20 max-w-[calc(100%-1.5rem)] overflow-y-auto p-5"
         :style="{ width: PANEL_W - 24 + 'px' }"
       >
-        <div class="mb-3 flex items-center gap-1">
-          <h3 class="mr-auto truncate text-sm font-semibold">{{ heading }}</h3>
-          <button class="btn btn-ghost px-1.5" title="收起（Esc）" aria-label="收起" @click="sel = null">
+        <div class="mb-4 flex items-center gap-2 border-b border-line pb-3">
+          <h3 class="mr-auto truncate text-[14.5px] font-semibold">{{ heading }}</h3>
+          <button class="btn btn-ghost btn-icon !h-7 !w-7" title="收起（Esc）" aria-label="收起" @click="sel = null">
             <X :size="14" />
           </button>
         </div>
 
         <template v-if="node.kind === 'condition' && !node.ask">
           <h4 class="label">条件</h4>
-          <p class="mb-1 text-sm">{{ editor.conditionTitle(node) }}</p>
+          <p class="mb-2 text-sm text-ink">{{ editor.conditionTitle(node) }}</p>
           <JsonView v-if="conditionOf(node) !== editor.conditionTitle(node)" :value="conditionOf(node)" />
         </template>
 
-        <p v-if="!picked.length" class="mt-3 rounded-lg bg-sunken px-3 py-2 text-sm text-mute">
+        <p v-if="!picked.length" class="mt-3 rounded-xl bg-sunken px-3.5 py-2.5 text-sm text-mute">
           这次没有走到这个节点。
         </p>
 
         <template v-if="node.kind === 'trigger' && picked.length">
-          <p class="mb-3 text-sm text-mute">事件从这里进入规则。</p>
-          <dl class="mb-3 grid grid-cols-[4rem_1fr] gap-y-1.5 text-sm">
-            <dt class="text-mute">时间</dt>
-            <dd>{{ new Date(event.time).toLocaleString() }}</dd>
-            <dt class="text-mute">来自</dt>
-            <dd>{{ hub.instanceName(event.source) }}</dd>
-            <dt class="text-mute">事件</dt>
+          <p class="mb-3 text-xs text-mute">事件从这里进入规则。</p>
+          <dl class="card mb-4 grid grid-cols-[4.25rem_1fr] gap-y-2 p-3.5 text-sm">
+            <dt class="text-xs text-mute">时间</dt>
+            <dd class="tabular-nums">{{ new Date(event.time).toLocaleString() }}</dd>
+            <dt class="text-xs text-mute">来自</dt>
+            <dd class="font-medium">{{ hub.instanceName(event.source) }}</dd>
+            <dt class="text-xs text-mute">事件</dt>
             <dd>
               {{ eventTitle(hub.plugins, event) }} <code class="chip ml-1">{{ event.type }}</code>
             </dd>
-            <template v-if="event.actor"
-              ><dt class="text-mute">发送者</dt>
-              <dd>{{ event.actor.name || event.actor.id }}</dd></template
-            >
-            <template v-if="typeof event.payload.text === 'string' && summarize(event)"
-              ><dt class="text-mute">内容</dt>
-              <dd class="whitespace-pre-wrap">{{ event.payload.text }}</dd></template
-            >
+            <template v-if="event.actor">
+              <dt class="text-xs text-mute">发送者</dt>
+              <dd>{{ event.actor.name || event.actor.id }}</dd>
+            </template>
+            <template v-if="typeof event.payload.text === 'string' && summarize(event)">
+              <dt class="text-xs text-mute">内容</dt>
+              <dd class="whitespace-pre-wrap">{{ event.payload.text }}</dd>
+            </template>
           </dl>
           <h4 class="label">事件带的数据</h4>
           <JsonView :value="event.payload" />
         </template>
 
         <template v-else>
-          <div v-for="(p, i) in picked" :key="i" class="mt-3 rounded-xl border border-line">
-            <div class="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+          <div v-for="(p, i) in picked" :key="i" class="card mt-3 overflow-hidden">
+            <div class="flex items-center justify-between gap-3 bg-sunken/45 px-3.5 py-2.5 text-sm">
               <span class="min-w-0 truncate font-medium">
                 <template v-if="picked.length > 1">第 {{ i + 1 }} 次 · </template>
                 <template v-if="node.kind === 'condition'">{{ editor.verdict(node, p.visit) }}</template>
@@ -260,8 +279,8 @@ function interceptEscape(): boolean {
                 <template v-if="p.step">{{ p.step.duration_ms }} ms</template>
               </span>
             </div>
-            <div v-if="failed(p) || p.step || p.visit.value !== undefined" class="border-t border-line px-3 py-2.5">
-              <p v-if="failed(p)" class="rounded-lg bg-bad/10 px-3 py-2 text-sm text-bad">
+            <div v-if="failed(p) || p.step || p.visit.value !== undefined" class="border-t border-line px-3.5 py-3">
+              <p v-if="failed(p)" class="rounded-xl bg-bad-soft px-3 py-2 text-sm text-bad">
                 {{ p.step?.error || p.visit.error }}
               </p>
               <p
@@ -272,7 +291,7 @@ function interceptEscape(): boolean {
               </p>
               <div
                 v-if="p.step && !p.step.error && typeof p.step.output?.text === 'string' && p.step.output.text"
-                class="mb-2 rounded-lg border border-line bg-sunken/60 px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words"
+                class="mb-2.5 rounded-xl border border-line bg-sunken/60 px-3 py-2.5 text-sm leading-relaxed break-words whitespace-pre-wrap"
               >
                 {{ p.step.output.text }}<span v-if="p.step.running" class="stream-caret" aria-hidden="true" />
               </div>
@@ -304,21 +323,19 @@ function interceptEscape(): boolean {
   bottom: 14px;
   left: 50%;
   display: flex;
-  max-width: min(calc(100% - 14rem), 42rem);
+  max-width: min(calc(100% - 16rem), 44rem);
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 6px 14px;
   overflow: hidden;
-  border: 1px solid var(--color-line);
   border-radius: 999px;
-  background: var(--color-surface);
-  box-shadow: var(--card-edge);
   font-size: 12.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transform: translateX(-50%);
+  translate: -50% 0;
 }
 .hint.bad {
+  border-color: color-mix(in srgb, var(--color-bad) 38%, var(--color-line));
   color: var(--color-bad);
 }
 </style>

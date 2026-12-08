@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import {
   ArrowLeft,
   ClipboardPaste,
@@ -11,6 +12,7 @@ import {
   Play,
   Maximize,
   Redo2,
+  Save,
   Settings2,
   Share2,
   Sparkles,
@@ -53,7 +55,7 @@ const canvas = ref<InstanceType<typeof FlowCanvas>>()
 const assisting = ref(!!props.openAssist)
 const assistRef = ref<InstanceType<typeof AssistPanel>>()
 const sel = ref<string | null>(props.openAssist || props.rule.id ? null : (doc.nodes[0]?.id ?? null))
-const PANEL_W = 468
+const PANEL_W = 476
 const panels = { trigger: TriggerPanel, condition: ConditionPanel, action: ActionPanel }
 
 const editor = createEditor(doc, sel)
@@ -132,6 +134,7 @@ function askAssistAboutTrial() {
 }
 function applyAssistRule(nextRule: Rule) {
   settle()
+  const before = Object.fromEntries(doc.nodes.map((n) => [n.id, { x: n.x, y: n.y }]))
   const nextDoc = fromRule(nextRule, declared)
   doc.name = nextDoc.name
   doc.enabled = nextDoc.enabled
@@ -140,6 +143,7 @@ function applyAssistRule(nextRule: Rule) {
   if (sel.value && !doc.nodes.some((n) => n.id === sel.value)) sel.value = null
   trial.value = null
   settle()
+  canvas.value?.animateFrom?.(before)
   nextTick(() => canvas.value?.fit())
   hub.notify('已应用到草稿，可随时撤销或试运行')
 }
@@ -238,6 +242,7 @@ function onMenu(target: { node?: string; edge?: string } | null, at: Point, e: M
 }
 
 function onKey(e: KeyboardEvent) {
+  if (e.isComposing || e.keyCode === 229) return
   if (connecting.value || picker.value || trying.value || sharing.value || activeConfirm.value) return
   const cmd = e.metaKey || e.ctrlKey
   const key = e.key.toLowerCase()
@@ -245,8 +250,16 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault()
     return save()
   }
-  const t = e.target as HTMLElement
-  if (menu.value || t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
+  const t = e.target as HTMLElement | null
+  if (
+    menu.value ||
+    !t ||
+    t.isContentEditable ||
+    /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) ||
+    t.closest('[data-select-menu], [role="listbox"], [role="menu"]') ||
+    document.querySelector('[role="listbox"]')
+  )
+    return
   if (e.key === 'Delete' || e.key === 'Backspace') removeSelected()
   else if (cmd && key === 'z') e.shiftKey ? redo() : undo()
   else if (cmd && key === 'y') redo()
@@ -280,6 +293,22 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
 })
 
+const allowLeave = ref(false)
+onBeforeRouteLeave(async () => {
+  if (allowLeave.value) return true
+  settle()
+  if (!state.dirty) return true
+  const ok = await confirmAction({
+    title: '放弃未保存的修改？',
+    message: '离开后，当前未保存的更改将会丢失。',
+    confirmText: '放弃并离开',
+    cancelText: '继续编辑',
+    danger: true,
+  })
+  if (ok) allowLeave.value = true
+  return ok
+})
+
 async function close() {
   settle()
   if (
@@ -294,6 +323,7 @@ async function close() {
   ) {
     return
   }
+  allowLeave.value = true
   emit('close')
 }
 const saving = ref(false)
@@ -307,7 +337,10 @@ async function save() {
       () => (props.rule.id ? put(`/rules/${props.rule.id}`, body) : post('/rules', body)),
       '规则已保存',
     )
-    if (ok) emit('saved')
+    if (ok) {
+      allowLeave.value = true
+      emit('saved')
+    }
   } finally {
     saving.value = false
   }
@@ -333,7 +366,10 @@ async function remove() {
   removing.value = true
   try {
     const ok = await hub.run(() => del(`/rules/${props.rule.id}`), '已删除')
-    if (ok) emit('saved')
+    if (ok) {
+      allowLeave.value = true
+      emit('saved')
+    }
   } finally {
     removing.value = false
   }
@@ -341,77 +377,82 @@ async function remove() {
 </script>
 
 <template>
-  <Drawer title="" full :intercept-escape="interceptEscape" @close="close">
+  <Drawer title="" aria-label="规则编辑器" full :intercept-escape="interceptEscape" @close="close">
     <template #header>
-      <header class="flex items-center gap-3 border-b border-line px-3 py-2">
+      <header class="flex items-center gap-2 border-b border-line bg-surface px-3 py-2.5 sm:gap-3 sm:px-3.5">
         <div class="flex min-w-0 flex-1 items-center gap-2">
-          <button class="btn btn-ghost px-1.5" title="返回规则列表" aria-label="返回规则列表" @click="close">
+          <button class="btn btn-ghost btn-icon" title="返回规则列表" aria-label="返回规则列表" @click="close">
             <ArrowLeft :size="16" />
           </button>
           <input v-model="doc.name" class="name" placeholder="未命名规则" aria-label="规则名称" />
-          <span v-if="state.dirty" class="shrink-0 text-xs text-mute">未保存</span>
+          <Transition name="popover">
+            <span v-if="state.dirty" class="pill pill-warn shrink-0 !px-2 !py-0 !text-[11px]">
+              <span class="dot warn !h-1.5 !w-1.5" />未保存
+            </span>
+          </Transition>
         </div>
 
         <div class="tools shrink-0">
           <button :disabled="!state.undo" :title="`撤销（${mod}Z）`" aria-label="撤销" @click="undo">
-            <Undo2 :size="15" />
+            <Undo2 :size="14.5" />
           </button>
           <button :disabled="!state.redo" :title="`重做（${mod}⇧Z）`" aria-label="重做" @click="redo">
-            <Redo2 :size="15" />
+            <Redo2 :size="14.5" />
           </button>
           <i />
           <button
+            class="tool-trigger"
             title="再添加一个触发节点：另一批来源和事件，走自己的流程"
             aria-label="添加触发节点"
             @click="add('trigger')"
           >
-            <Zap :size="14" /><span class="hidden lg:inline">触发</span>
+            <Zap :size="13.5" /><span class="hidden md:inline">触发</span>
           </button>
-          <i />
           <button
-            title="添加一个动作节点：交给 AI、发消息、发请求、跑脚本…"
-            aria-label="添加动作节点"
-            @click="add('action')"
-          >
-            <Play :size="14" /><span class="hidden lg:inline">动作</span>
-          </button>
-          <i />
-          <button
+            class="tool-cond"
             title="添加一个条件节点：按字段、按表达式，或者交给模型判断"
             aria-label="添加条件节点"
             @click="add('condition')"
           >
-            <Filter :size="14" /><span class="hidden lg:inline">条件</span>
+            <Filter :size="13.5" /><span class="hidden md:inline">条件</span>
+          </button>
+          <button
+            class="tool-action"
+            title="添加一个动作节点：交给 AI、发消息、发请求、跑脚本…"
+            aria-label="添加动作节点"
+            @click="add('action')"
+          >
+            <Play :size="13.5" /><span class="hidden md:inline">动作</span>
           </button>
           <i />
           <button title="自动排列所有节点" aria-label="整理布局" @click="tidy">
-            <LayoutGrid :size="14" /><span class="hidden lg:inline">整理</span>
+            <LayoutGrid :size="13.5" /><span class="hidden xl:inline">整理</span>
           </button>
-          <i />
           <button title="不用保存，拿历史事件或模拟事件把这条规则跑一遍" aria-label="试运行" @click="openTry">
-            <FlaskConical :size="14" /><span class="hidden lg:inline">试运行</span>
+            <FlaskConical :size="13.5" /><span class="hidden md:inline">试运行</span>
           </button>
-          <i />
           <button
+            class="tool-ai"
             :class="{ on: assisting && !node }"
             title="用自然语言让 AI 帮忙起草、修改或排查当前规则"
             aria-label="AI 助手"
             @click="toggleAssist"
           >
-            <Sparkles :size="14" /><span class="hidden lg:inline">AI 助手</span>
+            <Sparkles :size="13.5" /><span class="hidden md:inline">AI 助手</span>
           </button>
         </div>
 
         <div class="flex shrink-0 items-center justify-end gap-2 lg:flex-1">
-          <label class="mr-1 flex cursor-pointer items-center gap-2 text-sm whitespace-nowrap text-mute"
-            ><input v-model="doc.enabled" type="checkbox" /><span class="hidden sm:inline">启用</span></label
-          >
-          <button class="btn btn-ghost px-1.5" title="导出规则，发给别人" aria-label="导出规则" @click="share">
+          <label class="mr-1 flex cursor-pointer items-center gap-2 text-xs font-medium whitespace-nowrap text-mute">
+            <input v-model="doc.enabled" type="checkbox" />
+            <span class="hidden sm:inline">{{ doc.enabled ? '已启用' : '已停用' }}</span>
+          </label>
+          <button class="btn btn-ghost btn-icon" title="导出规则，发给别人" aria-label="导出规则" @click="share">
             <Share2 :size="15" />
           </button>
           <button
             v-if="rule.id"
-            class="btn btn-ghost btn-danger px-1.5"
+            class="btn btn-ghost btn-danger btn-icon"
             :disabled="removing"
             title="删除规则"
             aria-label="删除规则"
@@ -420,7 +461,8 @@ async function remove() {
             <Trash2 :size="15" />
           </button>
           <button class="btn btn-primary" :disabled="saving" :title="`保存（${mod}S）`" @click="save">
-            {{ saving ? '保存中…' : '保存' }}
+            <Save :size="14" />
+            <span>{{ saving ? '保存中…' : '保存' }}</span>
           </button>
         </div>
       </header>
@@ -439,34 +481,43 @@ async function remove() {
       @connect="connect"
       @spawn="onSpawn"
       @menu="onMenu"
+      @remove-edge="removeEdge"
     />
-    <p
-      v-if="trial && !node && !assisting"
-      class="hint trial"
-      :class="{ bad: trial.error || trial.run?.status === 'error' }"
-    >
-      <span
-        class="dot"
-        :class="
-          trial.error || trial.run?.status === 'error' ? 'bad' : trial.run?.dry_run ? 'dry' : trial.run ? 'ok' : ''
-        "
-      />
-      {{ trialText }}
-      <button
-        v-if="trialHasProblem"
-        class="ml-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent hover:opacity-85"
-        @click="askAssistAboutTrial"
+
+    <Transition name="toast" mode="out-in">
+      <p
+        v-if="trial && !node && !assisting"
+        key="trial"
+        class="hint trial pop glass"
+        :class="{ bad: trial.error || trial.run?.status === 'error' }"
       >
-        <Sparkles :size="11" />问 AI 排查
-      </button>
-      <button class="ml-1 cursor-pointer text-mute hover:text-ink" aria-label="清除试运行结果" @click="trial = null">
-        <X :size="13" />
-      </button>
-    </p>
-    <p v-else-if="!node && !assisting" class="hint">
-      拖动节点右侧的圆点连线，点一下圆点添加下一步 · 右键查看更多操作 · 滚轮平移，{{ mod === '⌘' ? '⌘' : 'Ctrl' }} +
-      滚轮缩放
-    </p>
+        <span
+          class="dot"
+          :class="
+            trial.error || trial.run?.status === 'error' ? 'bad' : trial.run?.dry_run ? 'dry' : trial.run ? 'ok' : ''
+          "
+        />
+        <span class="truncate">{{ trialText }}</span>
+        <button
+          v-if="trialHasProblem"
+          class="ml-1 inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-ai-soft px-2 py-0.5 text-xs font-medium text-ai transition-opacity hover:opacity-85"
+          @click="askAssistAboutTrial"
+        >
+          <Sparkles :size="11" />问 AI 排查
+        </button>
+        <button
+          class="ml-0.5 inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-mute transition-colors hover:bg-[var(--hover)] hover:text-ink"
+          aria-label="清除试运行结果"
+          @click="trial = null"
+        >
+          <X :size="12.5" />
+        </button>
+      </p>
+      <p v-else-if="!node && !assisting" key="guide" class="hint glass">
+        拖动节点右侧圆点连线，轻点圆点添加下一步 · 右键更多操作 · 滚轮平移，{{ mod === '⌘' ? '⌘' : 'Ctrl' }} + 滚轮缩放
+      </p>
+    </Transition>
+
     <Teleport to="body">
       <Transition name="popover">
         <ContextMenu v-if="menu" v-bind="menu" @close="menu = null" />
@@ -499,7 +550,7 @@ async function remove() {
       <aside
         v-if="node"
         :key="node.id"
-        class="pop absolute top-3 right-3 bottom-3 max-w-[calc(100%-1.5rem)] overflow-y-auto p-5"
+        class="pop absolute top-3 right-3 bottom-3 z-30 max-w-[calc(100%-1.5rem)] overflow-y-auto p-5"
         :style="{ width: PANEL_W - 24 + 'px' }"
       >
         <component :is="panels[node.kind]" :node="node" @remove="removeNode(node.id)" />
@@ -508,7 +559,7 @@ async function remove() {
     <Transition name="panel">
       <aside
         v-show="assisting && !node"
-        class="pop absolute top-3 right-3 bottom-3 flex max-w-[calc(100%-1.5rem)] flex-col overflow-hidden p-4"
+        class="pop absolute top-3 right-3 bottom-3 z-20 flex max-w-[calc(100%-1.5rem)] flex-col overflow-hidden p-4"
         :style="{ width: PANEL_W - 24 + 'px' }"
       >
         <AssistPanel
@@ -533,17 +584,19 @@ async function remove() {
 .name {
   width: 100%;
   max-width: 22rem;
-  min-width: 0;
-  padding: 3px 8px;
+  min-width: 5rem;
+  padding: 4px 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 10px;
   background: transparent;
   font-size: 15px;
   font-weight: 600;
+  letter-spacing: -0.015em;
   outline: none;
   transition:
-    border-color 0.12s,
-    background-color 0.12s;
+    border-color 0.14s var(--ease-smooth),
+    background-color 0.14s var(--ease-smooth),
+    box-shadow 0.14s var(--ease-smooth);
 }
 .name::placeholder {
   color: var(--color-faint);
@@ -554,79 +607,100 @@ async function remove() {
 .name:focus {
   border-color: var(--color-accent);
   background: var(--color-surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 16%, transparent);
 }
 
 .tools {
   display: flex;
+  max-width: 100%;
   align-items: center;
   gap: 2px;
+  overflow-x: auto;
   padding: 3px;
-  border-radius: 10px;
-  background: var(--seg-track);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-sunken);
 }
 .tools > button {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 9px;
-  border-radius: 7px;
-  font-size: 13px;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 8.5px;
+  font-size: 12.5px;
+  font-weight: 500;
   white-space: nowrap;
   color: var(--color-mute);
   cursor: pointer;
   transition:
-    color 0.12s,
-    background-color 0.12s,
-    transform 0.14s var(--ease-snap);
+    color 0.14s var(--ease-smooth),
+    background-color 0.14s var(--ease-smooth),
+    box-shadow 0.14s var(--ease-smooth),
+    transform 0.14s var(--ease-spring);
 }
 .tools > button:hover {
   background: var(--seg-thumb);
   box-shadow: var(--seg-edge);
   color: var(--color-ink);
 }
-.tools > button.on {
-  background: var(--color-accent-soft);
+.tools > button.tool-trigger:hover {
+  color: var(--color-warn);
+}
+.tools > button.tool-cond:hover {
+  color: var(--color-ok);
+}
+.tools > button.tool-action:hover {
   color: var(--color-accent);
+}
+.tools > button.tool-ai {
+  color: var(--color-ai);
+}
+.tools > button.tool-ai.on {
+  background: var(--ai-grad);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--color-ai) 38%, transparent);
+  color: #ffffff;
 }
 .tools > button:active {
   transform: scale(0.95);
 }
 .tools > button:disabled {
-  opacity: 0.35;
+  opacity: 0.34;
   cursor: default;
   pointer-events: none;
 }
 .tools > i {
   width: 1px;
   height: 16px;
-  margin: 0 4px;
+  margin: 0 3px;
   background: var(--color-line);
 }
 
+.hint {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  max-width: min(calc(100% - 16rem), 44rem);
+  padding: 5px 12px;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-mute);
+  translate: -50% 0;
+  pointer-events: none;
+}
 .hint.trial {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
-  border: 1px solid var(--color-line);
-  border-radius: 999px;
-  background: var(--color-surface);
-  box-shadow: var(--card-edge);
   font-size: 12.5px;
   color: var(--color-ink);
   pointer-events: auto;
 }
-.hint {
-  position: absolute;
-  bottom: 14px;
-  left: 50%;
-  max-width: min(calc(100% - 14rem), 42rem);
-  overflow: hidden;
-  font-size: 11.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-mute);
-  transform: translateX(-50%);
-  pointer-events: none;
+.hint.trial.bad {
+  border-color: color-mix(in srgb, var(--color-bad) 38%, var(--color-line));
 }
 </style>

@@ -10,6 +10,8 @@ import { ELSE, JUDGE, conditionOf, onLoop, type ENode } from '../../graph'
 import { eventTitle, fieldLabel } from '../../labels'
 import type { Schema } from '../../types'
 import SchemaForm from '../SchemaForm.vue'
+import SegmentedControl from '../SegmentedControl.vue'
+import SelectMenu from '../SelectMenu.vue'
 import PanelHead from './PanelHead.vue'
 import TrialResult from './TrialResult.vue'
 
@@ -85,6 +87,12 @@ function setChoices(n: ENode, on: boolean) {
   n.choices = on ? [first, '选项2'] : []
   if (on && !n.ask) showExpression(n)
 }
+
+const resultMode = computed<'bool' | 'choices'>({
+  get: () => (props.node.choices.length ? 'choices' : 'bool'),
+  set: (v) => setChoices(props.node, v === 'choices'),
+})
+
 function renameChoice(n: ENode, i: number, input: HTMLInputElement) {
   const old = n.choices[i]
   const name = input.value.trim()
@@ -131,24 +139,28 @@ async function test(n: ENode) {
 </script>
 
 <template>
-  <PanelHead :title="`条件 · ${way.name}`" @remove="$emit('remove')" />
+  <PanelHead kind="condition" :title="`条件 · ${way.name}`" @remove="$emit('remove')" />
   <button
-    class="input mb-3 flex w-full cursor-pointer items-center gap-2 text-left"
+    class="input mb-3 flex w-full cursor-pointer items-center gap-2.5 text-left"
     title="换一种方式来判断"
     @click="rework"
   >
-    <component :is="way.icon" :size="14" class="shrink-0 text-mute" />
-    <span class="min-w-0 flex-1 truncate">{{ way.name }}</span>
-    <span class="shrink-0 text-xs text-mute">更换</span>
+    <span class="icon-tile icon-tile-ok h-6 w-6 !rounded-md">
+      <component :is="way.icon" :size="13" />
+    </span>
+    <span class="min-w-0 flex-1 truncate font-medium">{{ way.name }}</span>
+    <span class="shrink-0 rounded-md bg-sunken px-2 py-0.5 text-[11px] font-medium text-mute">更换</span>
   </button>
-  <p class="mb-3 text-xs text-mute">
+  <p class="mb-3.5 text-xs leading-relaxed text-mute">
     <template v-if="node.choices.length">结果是哪个选项，就走哪个选项那一头接出去的节点；都不是就走「其他」。</template>
     <template v-else>成立时走「是」那一头接出去的节点，不成立时走「否」。</template>
     后面可以接动作，也可以再接条件。
   </p>
 
   <template v-if="node.ask">
-    <p v-if="!specOf(node)" class="text-xs text-warn">判断它的接入已经不在了，点上面的「更换」另选一个。</p>
+    <p v-if="!specOf(node)" class="rounded-xl bg-warn-soft px-3 py-2 text-xs text-warn">
+      判断它的接入已经不在了，点上面的「更换」另选一个。
+    </p>
     <SchemaForm
       v-else
       :model-value="node.params || {}"
@@ -158,7 +170,7 @@ async function test(n: ENode) {
       templated
       @update:model-value="node.params = $event"
     />
-    <p v-if="specOf(node)" class="mt-2 text-xs text-mute">
+    <p v-if="specOf(node)" class="mt-2.5 text-xs leading-relaxed text-mute">
       把要判断的内容和标准写清楚。模型只会回答{{
         node.choices.length ? '下面的选项之一' : '是或否'
       }}，它的答案后面的节点可以用
@@ -167,122 +179,157 @@ async function test(n: ENode) {
     </p>
   </template>
   <template v-else-if="node.builder.mode === 'builder'">
-    <div
-      v-for="(row, i) in node.builder.rows"
-      :key="i"
-      class="mb-2 flex items-center gap-2"
-      style="animation: item-in 0.2s var(--ease-glide)"
-    >
-      <span class="w-5 shrink-0 text-center text-xs text-mute">{{
-        i === 0 ? '当' : node.builder.join === 'and' ? '且' : '或'
-      }}</span>
-      <input
-        v-if="typedField(row)"
-        v-model="row.field"
-        class="input min-w-0 flex-1 font-mono text-xs"
-        placeholder="payload.字段名"
-      />
-      <select
-        v-else
-        class="input min-w-0 flex-1"
-        :value="row.field"
-        @change="chooseField(row, ($event.target as HTMLSelectElement).value)"
+    <div class="space-y-2">
+      <div
+        v-for="(row, i) in node.builder.rows"
+        :key="i"
+        class="flex items-center gap-1.5"
+        style="animation: item-in 0.22s var(--ease-glide)"
       >
-        <option v-for="f in fieldHints" :key="f" :value="f" :title="f">{{ fieldLabel(f) }}</option>
-        <option :value="OTHER">其他字段…</option>
-      </select>
-      <select v-model="row.op" class="input w-24">
-        <option v-for="o in operators" :key="o.id" :value="o.id">{{ o.label }}</option>
-      </select>
-      <input
-        v-if="!operators.find((o) => o.id === row.op)?.noValue"
-        v-model="row.value"
-        class="input flex-1"
-        :placeholder="row.op === 'in' ? '用逗号分隔' : '值'"
-      />
-      <button class="btn btn-ghost px-1.5" aria-label="删除这一行" @click="removeRow(node, i)">
-        <Trash2 :size="14" />
-      </button>
+        <span
+          class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-sunken text-[11px] font-medium text-mute"
+        >
+          {{ i === 0 ? '当' : node.builder.join === 'and' ? '且' : '或' }}
+        </span>
+        <input
+          v-if="typedField(row)"
+          v-model="row.field"
+          class="input min-w-0 flex-1 !py-1.5 font-mono text-xs"
+          placeholder="payload.字段名"
+        />
+        <SelectMenu
+          v-else
+          size="xs"
+          class="min-w-0 flex-1"
+          aria-label="字段"
+          :model-value="row.field"
+          :options="[
+            ...fieldHints.map((f) => ({ value: f, label: fieldLabel(f), title: f })),
+            { value: OTHER, label: '其他字段…' },
+          ]"
+          @update:model-value="chooseField(row, $event)"
+        />
+        <SelectMenu
+          v-model="row.op"
+          size="xs"
+          class="w-28 shrink-0"
+          aria-label="比较方式"
+          :options="operators.map((o) => ({ value: o.id, label: o.label }))"
+        />
+        <input
+          v-if="!operators.find((o) => o.id === row.op)?.noValue"
+          v-model="row.value"
+          class="input min-w-0 flex-1 !py-1.5 text-xs"
+          :placeholder="row.op === 'in' ? '用逗号分隔' : '值'"
+        />
+        <button class="btn btn-ghost btn-icon !h-7 !w-7" aria-label="删除这一行" @click="removeRow(node, i)">
+          <Trash2 :size="13.5" />
+        </button>
+      </div>
     </div>
-    <div class="flex items-center gap-3">
-      <button class="btn" @click="node.builder.rows.push({ field: 'payload.text', op: 'contains', value: '' })">
-        <Plus :size="14" />添加一行
+    <div class="mt-2.5 flex items-center gap-2.5">
+      <button class="btn btn-sm" @click="node.builder.rows.push({ field: 'payload.text', op: 'contains', value: '' })">
+        <Plus :size="13" />添加一行
       </button>
-      <select v-if="node.builder.rows.length > 1" v-model="node.builder.join" class="input w-36">
-        <option value="and">全部满足</option>
-        <option value="or">满足任一</option>
-      </select>
+      <SelectMenu
+        v-if="node.builder.rows.length > 1"
+        v-model="node.builder.join"
+        size="xs"
+        class="w-32 shrink-0"
+        aria-label="组合方式"
+        :options="[
+          { value: 'and', label: '全部满足' },
+          { value: 'or', label: '满足任一' },
+        ]"
+      />
       <span v-if="!node.builder.rows.length" class="text-xs text-mute">一行都没有时总是成立。</span>
     </div>
   </template>
   <template v-else>
     <textarea
       v-model="node.expr"
-      class="input font-mono text-xs"
+      class="input font-mono text-xs leading-relaxed"
       rows="4"
       placeholder='payload.text contains "deploy" and actor.id in ["123", "456"]'
     />
-    <p class="mt-1 text-xs text-mute">
+    <p class="mt-1.5 text-xs leading-relaxed text-mute">
       expr 表达式。可用变量：payload、actor、conversation、type、source、raw，以及前面动作的输出 steps.&lt;标识&gt;。{{
         node.choices.length ? '它算出来的值和哪个选项一样，就走哪个选项。' : '留空表示总是成立。'
       }}
     </p>
   </template>
 
-  <label class="label mt-4">结果</label>
-  <div class="seg">
-    <button class="!py-0.5 !text-xs" :class="{ on: !node.choices.length }" @click="setChoices(node, false)">
-      是 / 否
-    </button>
-    <button class="!py-0.5 !text-xs" :class="{ on: node.choices.length }" @click="setChoices(node, true)">
-      多个选项
-    </button>
-  </div>
+  <label class="label mt-5">结果分支</label>
+  <SegmentedControl
+    v-model="resultMode"
+    :options="[
+      { value: 'bool', label: '是 / 否' },
+      { value: 'choices', label: '多个选项' },
+    ]"
+    compact
+  />
+
   <template v-if="node.choices.length">
-    <div v-for="(c, i) in node.choices" :key="i" class="mt-2 flex items-center gap-2">
-      <input
-        class="input min-w-0 flex-1"
-        :value="c"
-        aria-label="选项"
-        @change="renameChoice(node, i, $event.target as HTMLInputElement)"
-      />
-      <button
-        class="btn btn-ghost px-1.5"
-        aria-label="删除这个选项"
-        :disabled="node.choices.length < 2"
-        @click="removeChoice(node, i)"
-      >
-        <Trash2 :size="14" />
-      </button>
+    <div class="mt-2.5 space-y-2">
+      <div v-for="(c, i) in node.choices" :key="i" class="flex items-center gap-2">
+        <input
+          class="input min-w-0 flex-1 !py-1.5 text-xs"
+          :value="c"
+          aria-label="选项"
+          @change="renameChoice(node, i, $event.target as HTMLInputElement)"
+        />
+        <button
+          class="btn btn-ghost btn-icon !h-7 !w-7"
+          aria-label="删除这个选项"
+          :disabled="node.choices.length < 2"
+          @click="removeChoice(node, i)"
+        >
+          <Trash2 :size="13.5" />
+        </button>
+      </div>
     </div>
-    <button class="btn mt-2" @click="addChoice(node)"><Plus :size="14" />添加选项</button>
-    <p class="mt-1 text-xs text-mute">每个选项在节点右边有一个出口，另有一个「其他」。</p>
+    <button class="btn btn-sm mt-2" @click="addChoice(node)"><Plus :size="13" />添加选项</button>
+    <p class="mt-1.5 text-xs text-mute">每个选项在节点右边有一个出口，另有一个「其他」。</p>
   </template>
 
   <TrialResult :step="trialStep(node.id)" :times="trialSteps(node.id).length" />
+
   <p v-if="node.ask || node.choices.length" class="mt-4 text-xs text-mute">
     用上面的「试运行」拿一个收到过的事件走一遍，看它在这里{{ node.ask ? '被判断成什么' : '走哪个选项' }}。
   </p>
-  <div v-else class="mt-4 flex items-center gap-2">
-    <select v-model="testEventId" class="input min-w-0 flex-1 text-xs">
-      <option value="">用最近一个事件测试</option>
-      <option v-for="e in scopedEvents" :key="e.id" :value="e.id">
-        {{ clock(e.time) }} · {{ eventTitle(hub.plugins, e) }} · {{ summarize(e).slice(0, 60) }}
-      </option>
-    </select>
-    <button class="btn" :disabled="testing" @click="test(node)">{{ testing ? '测试中…' : '测试' }}</button>
-    <Transition name="swap" mode="out-in">
-      <span
-        v-if="testResult"
-        :key="testResult.error ? 'e' : testResult.matched ? 'y' : 'n'"
-        class="flex shrink-0 items-center gap-1.5 text-sm font-medium"
-      >
-        <span class="dot" :class="testResult.error ? 'bad' : testResult.matched ? 'ok' : ''" />
-        {{ testResult.error ? '出错' : testResult.matched ? '是' : '否' }}
-      </span>
-    </Transition>
+  <div v-else class="mt-5 rounded-xl border border-line bg-sunken/45 p-3">
+    <div class="label !mb-2">快速测试条件</div>
+    <div class="flex items-center gap-2">
+      <SelectMenu
+        v-model="testEventId"
+        size="xs"
+        class="min-w-0 flex-1"
+        aria-label="测试事件"
+        :options="[
+          { value: '', label: '用最近一个事件测试' },
+          ...scopedEvents.map((e) => ({
+            value: e.id,
+            label: `${clock(e.time)} · ${eventTitle(hub.plugins, e)} · ${summarize(e).slice(0, 60)}`,
+          })),
+        ]"
+      />
+      <button class="btn btn-sm shrink-0" :disabled="testing" @click="test(node)">
+        {{ testing ? '测试中…' : '测试' }}
+      </button>
+      <Transition name="swap" mode="out-in">
+        <span
+          v-if="testResult"
+          :key="testResult.error ? 'e' : testResult.matched ? 'y' : 'n'"
+          class="pill shrink-0"
+          :class="testResult.error ? 'pill-bad' : testResult.matched ? 'pill-ok' : 'pill-mute'"
+        >
+          <span class="dot !h-1.5 !w-1.5" :class="testResult.error ? 'bad' : testResult.matched ? 'ok' : ''" />
+          {{ testResult.error ? '出错' : testResult.matched ? '是' : '否' }}
+        </span>
+      </Transition>
+    </div>
+    <p v-if="testResult?.error" class="mt-2 rounded-lg bg-bad-soft px-2.5 py-1.5 text-xs text-bad">
+      {{ testResult.error }}
+    </p>
   </div>
-  <p v-if="testResult?.error && !node.ask && !node.choices.length" class="mt-1 text-xs text-bad">
-    {{ testResult.error }}
-  </p>
 </template>

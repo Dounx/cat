@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Zap } from 'lucide-vue-next'
 import { useHub, summarize } from '../../hub'
 import { relativeTime } from '../../metrics'
 import { useEditor } from '../../editor/context'
 import { typesOf, type ENode } from '../../graph'
 import SchemaForm from '../SchemaForm.vue'
+import SegmentedControl from '../SegmentedControl.vue'
 import PanelHead from './PanelHead.vue'
 
 const props = defineProps<{ node: ENode }>()
@@ -56,37 +57,54 @@ function resource() {
   pickSource('换一个来源', (instance) => (props.node.sources = instance ? [instance] : []))
 }
 const several = ref(props.node.sources.length > 1)
+
+const eventMode = computed<'any' | 'specific'>({
+  get: () => (anyType(props.node) ? 'any' : 'specific'),
+  set: (v) => {
+    if (v === 'any') anyOfThem(props.node)
+    else narrowed.add(props.node.id + ':type')
+  },
+})
 </script>
 
 <template>
-  <PanelHead title="触发：什么事件会启动这条规则" :removable="triggers.length > 1" @remove="$emit('remove')" />
+  <PanelHead
+    kind="trigger"
+    title="触发：什么事件会启动这条规则"
+    :removable="triggers.length > 1"
+    @remove="$emit('remove')"
+  />
   <label class="label">从哪里来</label>
-  <button class="input flex w-full cursor-pointer items-center gap-2 text-left" title="换一个来源" @click="resource">
-    <component
-      :is="node.sources.length === 1 ? targetIcon(node.sources[0]) : Zap"
-      :size="14"
-      class="shrink-0 text-mute"
-    />
-    <span class="min-w-0 flex-1 truncate">{{ triggerTitle(node) }}</span>
-    <span class="shrink-0 text-xs text-mute">更换</span>
+  <button class="input flex w-full cursor-pointer items-center gap-2.5 text-left" title="换一个来源" @click="resource">
+    <span class="icon-tile icon-tile-warn h-6 w-6 !rounded-md">
+      <component :is="node.sources.length === 1 ? targetIcon(node.sources[0]) : Zap" :size="13" />
+    </span>
+    <span class="min-w-0 flex-1 truncate font-medium">{{ triggerTitle(node) }}</span>
+    <span class="shrink-0 rounded-md bg-sunken px-2 py-0.5 text-[11px] font-medium text-mute">更换</span>
   </button>
+
   <SchemaForm
     v-if="triggerSchema(node)"
-    class="mt-3"
+    class="mt-3.5"
     :model-value="node.params"
     :schema="triggerSchema(node)"
     :options-from="node.sources.length === 1 ? `/instances/${node.sources[0]}/options?action=%40trigger` : undefined"
     @update:model-value="node.params = $event"
   />
+
   <details
     v-if="sourceInstances.length > 1"
-    class="mt-3 text-xs text-mute"
+    class="disclosure mt-3.5"
     :open="several"
     @toggle="several = ($event.target as HTMLDetailsElement).open"
   >
-    <summary class="cursor-pointer">同时听多个接入</summary>
-    <div class="list mt-2">
-      <label v-for="s in sourceInstances" :key="s.id" class="row link flex cursor-pointer items-center gap-3 px-3 py-2">
+    <summary>同时听多个接入</summary>
+    <div class="list mt-2.5">
+      <label
+        v-for="s in sourceInstances"
+        :key="s.id"
+        class="row link flex cursor-pointer items-center gap-3 px-3 py-2.5"
+      >
         <div class="min-w-0 flex-1">
           <div class="text-sm font-medium text-ink">{{ s.name }}</div>
           <div class="truncate text-xs text-mute">
@@ -100,36 +118,40 @@ const several = ref(props.node.sources.length > 1)
         <input type="checkbox" :checked="node.sources.includes(s.id)" @change="toggle(node.sources, s.id)" />
       </label>
     </div>
-    <p class="mt-1">一个都不选时，听所有接入。</p>
+    <p class="mt-1.5 text-[11.5px] text-mute">一个都不选时，听所有接入。</p>
   </details>
-  <p v-if="!sourceInstances.length" class="mt-1 text-xs text-mute">
+  <p v-if="!sourceInstances.length" class="mt-1.5 text-xs text-mute">
     还没有能发出事件的接入，点上面的「更换」接入一个。
   </p>
 
   <label class="label mt-5">发生什么事时触发</label>
-  <div class="seg mb-2">
-    <button :class="{ on: anyType(node) }" @click="anyOfThem(node)">任何事件</button>
-    <button :class="{ on: !anyType(node) }" @click="narrowed.add(node.id + ':type')">只在指定的事发生时</button>
-  </div>
+  <SegmentedControl
+    v-model="eventMode"
+    class="mb-2.5"
+    :options="[
+      { value: 'any', label: '任何事件' },
+      { value: 'specific', label: '只在指定的事发生时' },
+    ]"
+    compact
+  />
+
   <template v-if="!anyType(node)">
     <div v-if="offered(node).length" class="list">
       <label
         v-for="e in offered(node)"
         :key="e.type"
-        class="row link flex cursor-pointer items-center gap-3 px-3 py-2"
+        class="row link flex cursor-pointer items-center gap-3 px-3.5 py-2.5"
         :title="e.type"
       >
         <div class="min-w-0 flex-1">
-          <div class="text-sm font-medium">{{ e.title }}</div>
+          <div class="text-sm font-medium text-ink">{{ e.title }}</div>
           <div v-if="e.stray" class="truncate text-xs text-warn">上面选的接入不会发出这个事件</div>
           <template v-else>
             <div class="truncate text-xs text-mute">来自 {{ e.from.join('、') }}</div>
-            <div class="truncate text-xs text-mute">
-              <template v-if="e.last"
-                >最近一次（{{ relativeTime(e.last.time) }}）：{{
-                  summarize(e.last).slice(0, 80) || '（无内容）'
-                }}</template
-              >
+            <div class="truncate text-[11.5px] text-faint">
+              <template v-if="e.last">
+                最近一次（{{ relativeTime(e.last.time) }}）：{{ summarize(e.last).slice(0, 80) || '（无内容）' }}
+              </template>
               <template v-else>还没收到过</template>
             </div>
           </template>
@@ -141,15 +163,17 @@ const several = ref(props.node.sources.length > 1)
         />
       </label>
     </div>
-    <p v-if="!typesOf(node).length" class="mt-1 text-xs text-warn">还没有选。一个都不选时，按「任何事件」处理。</p>
-    <details class="mt-3 text-xs text-mute" :open="!!node.otherTypes">
-      <summary class="cursor-pointer">高级：按类型名匹配</summary>
+    <p v-if="!typesOf(node).length" class="mt-2 rounded-xl bg-warn-soft px-3 py-2 text-xs text-warn">
+      还没有选。一个都不选时，按「任何事件」处理。
+    </p>
+    <details class="disclosure mt-3" :open="!!node.otherTypes">
+      <summary>高级：按类型名匹配</summary>
       <input
         v-model="node.otherTypes"
-        class="input mt-2 font-mono text-xs"
+        class="input mt-2.5 font-mono text-xs"
         placeholder="例如 message.*，多个用逗号分隔"
       />
-      <p class="mt-1">用来匹配上面没列出的事件，支持 * 通配。</p>
+      <p class="mt-1.5 text-[11.5px] text-mute">用来匹配上面没列出的事件，支持 * 通配。</p>
     </details>
   </template>
 </template>

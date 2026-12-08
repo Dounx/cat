@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
-import { AlertTriangle, X } from 'lucide-vue-next'
+import { AlertTriangle, HelpCircle, X } from 'lucide-vue-next'
 import { activeConfirm, resolveConfirm } from '../confirm'
 import { useOverlay } from '../composables/useOverlay'
 
@@ -26,7 +26,7 @@ watch(activeConfirm, async (next) => {
     <Transition name="modal">
       <div
         v-if="activeConfirm"
-        class="scrim fixed inset-0 z-[60] flex items-center justify-center p-4"
+        class="scrim fixed inset-0 z-[70] flex items-center justify-center p-4"
         @click.self="resolveConfirm(false)"
       >
         <section
@@ -37,19 +37,19 @@ watch(activeConfirm, async (next) => {
           :aria-describedby="activeConfirm.message ? descId : undefined"
           class="pop flex w-full max-w-sm flex-col overflow-hidden"
         >
-          <header class="flex items-start justify-between gap-3 px-5 pt-4 pb-2">
-            <div class="flex items-center gap-2.5">
-              <span
-                v-if="activeConfirm.danger"
-                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-bad/12 text-bad"
-              >
-                <AlertTriangle :size="15" />
+          <header class="flex items-start justify-between gap-3 px-5 pt-5 pb-2.5">
+            <div class="flex items-center gap-3">
+              <span class="icon-tile h-9 w-9" :class="activeConfirm.danger ? 'icon-tile-bad' : 'icon-tile-accent'">
+                <AlertTriangle v-if="activeConfirm.danger" :size="17" />
+                <HelpCircle v-else :size="17" />
               </span>
-              <h2 :id="titleId" class="text-[15px] font-semibold text-ink">{{ activeConfirm.title }}</h2>
+              <h2 :id="titleId" class="text-[15.5px] font-semibold tracking-[-0.015em] text-ink">
+                {{ activeConfirm.title }}
+              </h2>
             </div>
             <button
               type="button"
-              class="btn btn-ghost -mt-1 -mr-1.5 px-1.5"
+              class="btn btn-ghost btn-icon -mt-1 -mr-1.5"
               aria-label="关闭"
               @click="resolveConfirm(false)"
             >
@@ -59,11 +59,11 @@ watch(activeConfirm, async (next) => {
           <p
             v-if="activeConfirm.message"
             :id="descId"
-            class="px-5 pb-4 text-sm leading-relaxed whitespace-pre-line text-mute"
+            class="px-5 pb-5 text-[13.5px] leading-relaxed whitespace-pre-line text-mute"
           >
             {{ activeConfirm.message }}
           </p>
-          <footer class="flex justify-end gap-2 border-t border-line px-5 py-3">
+          <footer class="flex justify-end gap-2 border-t border-line bg-sunken/40 px-5 py-3">
             <button ref="cancelEl" type="button" class="btn" @click="resolveConfirm(false)">
               {{ activeConfirm.cancelText || '取消' }}
             </button>

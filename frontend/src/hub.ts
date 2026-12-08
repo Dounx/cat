@@ -24,6 +24,7 @@ let statsRefreshTimer: ReturnType<typeof setTimeout> | undefined
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 let toastRemaining = 0
 let toastStartedAt = 0
+let toastSeq = 0
 let stream: EventSource | null = null
 let hadStreamOpen = false
 let pendingUpdateNotice = false
@@ -75,7 +76,7 @@ export const useHub = defineStore('hub', {
     desktop: false,
     resyncSeq: 0,
     updateCheckSeq: 0,
-    toast: null as null | { text: string; bad: boolean },
+    toast: null as null | { id: number; text: string; bad: boolean; duration: number; paused: boolean },
     signals: {} as Record<string, unknown>,
     lastLog: null as LogEntry | null,
     lastRun: null as Run | null,
@@ -280,8 +281,8 @@ export const useHub = defineStore('hub', {
     },
     notify(text: string, bad = false) {
       clearTimeout(toastTimer)
-      this.toast = { text, bad }
-      toastRemaining = bad ? 6000 : 2500
+      toastRemaining = bad ? 6000 : 2800
+      this.toast = { id: ++toastSeq, text, bad, duration: toastRemaining, paused: false }
       toastStartedAt = Date.now()
       toastTimer = setTimeout(() => {
         this.toast = null
@@ -292,10 +293,12 @@ export const useHub = defineStore('hub', {
       if (!this.toast || !toastTimer) return
       clearTimeout(toastTimer)
       toastTimer = undefined
+      this.toast.paused = true
       toastRemaining = Math.max(400, toastRemaining - (Date.now() - toastStartedAt))
     },
     resumeToast() {
       if (!this.toast || toastTimer) return
+      this.toast.paused = false
       toastStartedAt = Date.now()
       toastTimer = setTimeout(() => {
         this.toast = null

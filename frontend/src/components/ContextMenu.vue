@@ -29,8 +29,8 @@ function place() {
     const el = root.value
     if (!el) return
     pos.value = {
-      left: Math.max(4, Math.min(props.x, window.innerWidth - el.offsetWidth - 4)),
-      top: Math.max(4, Math.min(props.y, window.innerHeight - el.offsetHeight - 4)),
+      left: Math.max(6, Math.min(props.x, window.innerWidth - el.offsetWidth - 6)),
+      top: Math.max(6, Math.min(props.y, window.innerHeight - el.offsetHeight - 6)),
     }
     el.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true })
   })
@@ -67,14 +67,15 @@ function step(e: KeyboardEvent, d: number) {
   <div
     ref="root"
     role="menu"
-    class="pop fixed z-50 min-w-44 p-1"
+    class="pop glass fixed z-50 min-w-48 !rounded-xl p-1.5"
     :style="{ left: pos.left + 'px', top: pos.top + 'px' }"
     @contextmenu.prevent
     @keydown.down.prevent="step($event, 1)"
     @keydown.up.prevent="step($event, -1)"
+    @keydown.tab="close"
   >
     <template v-for="item in items" :key="item.label">
-      <div v-if="item.divided" class="mx-1 my-1 border-t border-line" />
+      <div v-if="item.divided" class="mx-1.5 my-1.5 border-t border-line" />
       <button
         type="button"
         role="menuitem"
@@ -83,9 +84,9 @@ function step(e: KeyboardEvent, d: number) {
         :disabled="item.disabled"
         @click="choose(item)"
       >
-        <component :is="item.icon" v-if="item.icon" :size="14" class="shrink-0" />
-        {{ item.label }}
-        <span v-if="item.hint" class="ml-auto pl-6 text-[11px] text-mute">{{ item.hint }}</span>
+        <component :is="item.icon" v-if="item.icon" :size="14" class="shrink-0 opacity-80" />
+        <span>{{ item.label }}</span>
+        <span v-if="item.hint" class="ml-auto pl-6 font-mono text-[11px] text-faint">{{ item.hint }}</span>
       </button>
     </template>
   </div>
@@ -96,21 +97,25 @@ function step(e: KeyboardEvent, d: number) {
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 8px;
-  padding: 5px 10px;
-  border-radius: 7px;
+  gap: 9px;
+  padding: 6px 10px;
+  border-radius: 8px;
   font-size: 13px;
   text-align: left;
   white-space: nowrap;
+  color: var(--color-ink);
   cursor: pointer;
   outline: none;
+  transition:
+    background-color 0.12s var(--ease-smooth),
+    color 0.12s var(--ease-smooth);
 }
 .item:hover,
 .item:focus-visible {
   background: var(--hover);
 }
 .item:disabled {
-  opacity: 0.4;
+  opacity: 0.38;
   cursor: default;
   pointer-events: none;
 }
@@ -119,6 +124,6 @@ function step(e: KeyboardEvent, d: number) {
 }
 .item.danger:hover,
 .item.danger:focus-visible {
-  background: color-mix(in srgb, var(--color-bad) 12%, transparent);
+  background: var(--color-bad-soft);
 }
 </style>

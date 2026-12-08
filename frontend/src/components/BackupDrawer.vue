@@ -17,6 +17,7 @@ import { useClipboard } from '../composables/useClipboard'
 import { useHub } from '../hub'
 import type { BackupImportResult, WorkspaceBackup } from '../types'
 import Drawer from './Drawer.vue'
+import SegmentedControl from './SegmentedControl.vue'
 
 const emit = defineEmits<{ close: [] }>()
 const hub = useHub()
@@ -60,6 +61,7 @@ function downloadBackup() {
 const importText = ref('')
 const importMode = ref<'merge' | 'replace'>('merge')
 const importing = ref(false)
+const dragging = ref(false)
 const importError = ref('')
 const importResult = ref<BackupImportResult | null>(null)
 
@@ -83,14 +85,22 @@ const parsedPreview = computed(() => {
   }
 })
 
-async function pickFile(e: Event) {
-  const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
+async function loadFile(file?: File) {
   if (!file) return
   importText.value = await file.text()
   importError.value = ''
   importResult.value = null
+}
+
+async function pickFile(e: Event) {
+  const input = e.target as HTMLInputElement
+  await loadFile(input.files?.[0])
   input.value = ''
+}
+
+async function onDrop(e: DragEvent) {
+  dragging.value = false
+  await loadFile(e.dataTransfer?.files?.[0])
 }
 
 async function runImport() {
@@ -133,12 +143,15 @@ async function runImport() {
 <template>
   <Drawer title="备份与迁移" wide @close="emit('close')">
     <template #top>
-      <div class="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
-        <div class="seg">
-          <button :class="{ on: tab === 'export' }" @click="tab = 'export'">导出工作区配置</button>
-          <button :class="{ on: tab === 'import' }" @click="tab = 'import'">导入工作区配置</button>
-        </div>
-        <button v-if="tab === 'export'" class="btn btn-ghost text-xs" :disabled="loadingExport" @click="loadBackup">
+      <div class="flex items-center justify-between gap-3 border-b border-line bg-sunken/35 px-5 py-3">
+        <SegmentedControl
+          v-model="tab"
+          :options="[
+            { value: 'export', label: '导出工作区配置' },
+            { value: 'import', label: '导入工作区配置' },
+          ]"
+        />
+        <button v-if="tab === 'export'" class="btn btn-ghost btn-sm" :disabled="loadingExport" @click="loadBackup">
           <RefreshCw :size="13" :class="{ spin: loadingExport }" />刷新快照
         </button>
       </div>
@@ -146,22 +159,22 @@ async function runImport() {
 
     <Transition name="swap" mode="out-in">
       <div v-if="tab === 'export'" key="export" class="flex h-full flex-col gap-4">
-        <p class="text-sm text-mute">
+        <p class="text-sm leading-relaxed text-mute">
           一次性打包当前工作区的全局设置、全部接入配置与规则，用于备份或迁移到新机器。所有密码与令牌字段会自动脱敏，不会包含明文密钥。
         </p>
 
-        <div v-if="backup" class="grid grid-cols-3 gap-2.5">
-          <div class="card px-3.5 py-2.5">
+        <div v-if="backup" class="grid grid-cols-3 gap-3">
+          <div class="card px-4 py-3">
             <div class="text-xs text-mute">接入数量</div>
-            <div class="mt-0.5 text-lg font-semibold tabular-nums">{{ backup.instances.length }}</div>
+            <div class="mt-0.5 text-xl font-semibold tabular-nums text-ink">{{ backup.instances.length }}</div>
           </div>
-          <div class="card px-3.5 py-2.5">
+          <div class="card px-4 py-3">
             <div class="text-xs text-mute">规则数量</div>
-            <div class="mt-0.5 text-lg font-semibold tabular-nums">{{ backup.rules.length }}</div>
+            <div class="mt-0.5 text-xl font-semibold tabular-nums text-ink">{{ backup.rules.length }}</div>
           </div>
-          <div class="card px-3.5 py-2.5">
+          <div class="card px-4 py-3">
             <div class="text-xs text-mute">对外地址</div>
-            <div class="mt-1 truncate font-mono text-xs text-ink" :title="backup.settings.public_url || '未设置'">
+            <div class="mt-1.5 truncate font-mono text-xs text-ink" :title="backup.settings.public_url || '未设置'">
               {{ backup.settings.public_url || '未设置' }}
             </div>
           </div>
@@ -169,15 +182,15 @@ async function runImport() {
 
         <div
           v-if="maskedInstances.length"
-          class="flex items-start gap-2.5 rounded-xl border border-warn/30 bg-warn/8 px-3.5 py-2.5 text-xs text-warn"
+          class="flex items-start gap-2.5 rounded-2xl border border-warn/30 bg-warn-soft px-4 py-3 text-xs text-warn"
         >
           <KeyRound :size="15" class="mt-0.5 shrink-0" />
-          <div class="min-w-0 space-y-1">
+          <div class="min-w-0 space-y-1.5">
             <p class="font-medium">
               以下接入包含已脱敏密钥（<code class="font-mono">••••••••</code>），迁移到新机器后需重新填写：
             </p>
             <div class="flex flex-wrap gap-1.5">
-              <span v-for="inst in maskedInstances" :key="inst.id" class="chip !bg-surface/80 !font-sans !text-ink">
+              <span v-for="inst in maskedInstances" :key="inst.id" class="chip !bg-surface !font-sans !text-ink">
                 {{ inst.name }}
                 <span class="ml-1 font-mono text-[10px] text-mute">({{ inst.masked_secrets?.join(', ') }})</span>
               </span>
@@ -188,7 +201,7 @@ async function runImport() {
         <div class="flex min-h-0 flex-1 flex-col">
           <div class="mb-1.5 flex items-center justify-between">
             <span class="label !mb-0">备份 JSON 预览</span>
-            <span v-if="backup?.exported_at" class="text-[11px] text-faint">
+            <span v-if="backup?.exported_at" class="text-[11px] text-faint tabular-nums">
               版本 v{{ backup.version }} ·
               {{ new Date(backup.exported_at).toLocaleTimeString('zh-CN', { hour12: false }) }}
             </span>
@@ -201,38 +214,53 @@ async function runImport() {
         </div>
       </div>
 
-      <div v-else key="import" class="space-y-4">
-        <p class="text-sm text-mute">
-          上传 <code class="chip">.cat-backup.json</code> 文件或粘贴备份 JSON。导入时会保留原接入 ID 与规则
+      <div
+        v-else
+        key="import"
+        class="space-y-4"
+        @dragover.prevent="dragging = true"
+        @dragleave.self="dragging = false"
+        @drop.prevent="onDrop"
+      >
+        <p class="text-sm leading-relaxed text-mute">
+          上传、拖入 <code class="chip">.cat-backup.json</code> 文件或粘贴备份 JSON。导入时会保留原接入 ID 与规则
           ID，确保规则引用关系完整不断裂。
         </p>
 
         <div>
           <label class="label">导入模式</label>
-          <div class="grid grid-cols-2 gap-2.5">
+          <div class="grid grid-cols-2 gap-3" role="radiogroup" aria-label="导入模式">
             <button
               type="button"
-              class="card cursor-pointer px-3.5 py-2.5 text-left transition-colors"
-              :class="importMode === 'merge' ? 'border-accent bg-accent-soft/50' : 'hover:bg-sunken/50'"
+              role="radio"
+              :aria-checked="importMode === 'merge'"
+              class="card card-link px-4 py-3 text-left"
+              :class="importMode === 'merge' ? '!border-accent bg-accent-soft/45' : ''"
               @click="importMode = 'merge'"
             >
-              <div class="flex items-center justify-between text-sm font-medium">
+              <div class="flex items-center justify-between text-sm font-semibold text-ink">
                 <span>合并（保留已有）</span>
-                <span class="chip !font-sans">推荐</span>
+                <span class="pill pill-accent !py-0 !text-[10.5px]">推荐</span>
               </div>
-              <p class="mt-1 text-xs text-mute">跳过本机已存在的同 ID 接入与规则，只补充缺失项，不覆盖已有密钥。</p>
+              <p class="mt-1 text-xs leading-relaxed text-mute">
+                跳过本机已存在的同 ID 接入与规则，只补充缺失项，不覆盖已有密钥。
+              </p>
             </button>
             <button
               type="button"
-              class="card cursor-pointer px-3.5 py-2.5 text-left transition-colors"
-              :class="importMode === 'replace' ? 'border-bad/60 bg-bad/5' : 'hover:bg-sunken/50'"
+              role="radio"
+              :aria-checked="importMode === 'replace'"
+              class="card card-link px-4 py-3 text-left"
+              :class="importMode === 'replace' ? '!border-bad/60 bg-bad-soft/60' : ''"
               @click="importMode = 'replace'"
             >
-              <div class="flex items-center justify-between text-sm font-medium">
+              <div class="flex items-center justify-between text-sm font-semibold text-ink">
                 <span>覆盖</span>
-                <span class="chip !font-sans text-bad">替换现有</span>
+                <span class="pill pill-bad !py-0 !text-[10.5px]">替换现有</span>
               </div>
-              <p class="mt-1 text-xs text-mute">清除当前非内置接入和全部规则，按备份重建（同机同 ID 仍保留密钥）。</p>
+              <p class="mt-1 text-xs leading-relaxed text-mute">
+                清除当前非内置接入和全部规则，按备份重建（同机同 ID 仍保留密钥）。
+              </p>
             </button>
           </div>
         </div>
@@ -240,56 +268,63 @@ async function runImport() {
         <div>
           <div class="mb-1.5 flex items-center justify-between">
             <label class="label !mb-0">备份内容</label>
-            <label class="btn relative cursor-pointer !py-1 text-xs">
+            <label class="btn btn-sm relative cursor-pointer">
               <FileUp :size="13" />选择备份文件
               <input type="file" accept=".json,.cat-backup.json,application/json" class="sr-only" @change="pickFile" />
             </label>
           </div>
-          <textarea
-            v-model="importText"
-            class="input min-h-44 font-mono text-xs leading-relaxed"
-            placeholder='{ "format": "cat-backup", "version": 1, ... }'
-            spellcheck="false"
-          />
-          <div v-if="parsedPreview" class="mt-1.5 text-xs">
-            <span v-if="parsedPreview.valid" class="inline-flex items-center gap-1.5 text-ok">
-              <CheckCircle2 :size="13" />
+          <div
+            class="rounded-xl transition-all"
+            :class="dragging ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface' : ''"
+          >
+            <textarea
+              v-model="importText"
+              class="input min-h-44 font-mono text-xs leading-relaxed"
+              placeholder='{ "format": "cat-backup", "version": 1, ... }'
+              spellcheck="false"
+            />
+          </div>
+          <div v-if="parsedPreview" class="mt-2 text-xs">
+            <span v-if="parsedPreview.valid" class="inline-flex items-center gap-1.5 font-medium text-ok">
+              <CheckCircle2 :size="14" />
               已识别备份：{{ parsedPreview.instances }} 个接入、{{ parsedPreview.rules }} 条规则
               <template v-if="parsedPreview.exportedAt">（导出于 {{ parsedPreview.exportedAt }}）</template>
             </span>
             <span v-else class="inline-flex items-center gap-1.5 text-bad">
-              <AlertTriangle :size="13" />{{ parsedPreview.error }}
+              <AlertTriangle :size="14" />{{ parsedPreview.error }}
             </span>
           </div>
         </div>
 
-        <div v-if="importError" class="rounded-xl border border-bad/30 bg-bad/10 px-3.5 py-2.5 text-sm text-bad">
+        <div v-if="importError" class="rounded-xl border border-bad/30 bg-bad-soft px-4 py-3 text-sm text-bad">
           {{ importError }}
         </div>
 
         <div v-if="importResult" class="card space-y-3 p-4">
           <div class="flex items-center gap-2 text-sm font-semibold text-ok">
-            <CheckCircle2 :size="16" />工作区导入完成
-            <span v-if="importResult.settings_updated" class="chip !font-sans">全局设置已更新</span>
+            <CheckCircle2 :size="16" class="tick" />工作区导入完成
+            <span v-if="importResult.settings_updated" class="pill pill-accent !py-0 !text-[10.5px]"
+              >全局设置已更新</span
+            >
           </div>
           <div class="grid grid-cols-4 gap-2 text-center">
-            <div class="rounded-lg bg-sunken/70 px-2.5 py-2">
+            <div class="rounded-xl bg-sunken/70 px-2.5 py-2.5">
               <div class="text-[11px] text-mute">导入接入</div>
               <div class="mt-0.5 text-base font-semibold text-ok tabular-nums">
                 {{ importResult.instances_imported }}
               </div>
             </div>
-            <div class="rounded-lg bg-sunken/70 px-2.5 py-2">
+            <div class="rounded-xl bg-sunken/70 px-2.5 py-2.5">
               <div class="text-[11px] text-mute">跳过接入</div>
               <div class="mt-0.5 text-base font-semibold text-mute tabular-nums">
                 {{ importResult.instances_skipped }}
               </div>
             </div>
-            <div class="rounded-lg bg-sunken/70 px-2.5 py-2">
+            <div class="rounded-xl bg-sunken/70 px-2.5 py-2.5">
               <div class="text-[11px] text-mute">导入规则</div>
               <div class="mt-0.5 text-base font-semibold text-ok tabular-nums">{{ importResult.rules_imported }}</div>
             </div>
-            <div class="rounded-lg bg-sunken/70 px-2.5 py-2">
+            <div class="rounded-xl bg-sunken/70 px-2.5 py-2.5">
               <div class="text-[11px] text-mute">跳过规则</div>
               <div class="mt-0.5 text-base font-semibold text-mute tabular-nums">{{ importResult.rules_skipped }}</div>
             </div>
@@ -297,7 +332,7 @@ async function runImport() {
 
           <div
             v-if="importResult.needs_secrets.length"
-            class="rounded-xl border border-warn/35 bg-warn/10 px-3.5 py-2.5 text-xs text-warn"
+            class="rounded-xl border border-warn/30 bg-warn-soft px-3.5 py-2.5 text-xs text-warn"
           >
             <div class="flex items-center gap-1.5 font-medium">
               <KeyRound :size="14" />以下接入需要重新填写密钥（备份中已脱敏）：
@@ -326,7 +361,9 @@ async function runImport() {
     <template #footer>
       <template v-if="tab === 'export'">
         <button class="btn" :disabled="!exportedText" @click="copyBackup">
-          <component :is="copied ? Check : Copy" :size="14" />{{ copied ? '已复制' : '复制 JSON' }}
+          <Check v-if="copied" :size="14" class="tick text-ok" />
+          <Copy v-else :size="14" />
+          {{ copied ? '已复制' : '复制 JSON' }}
         </button>
         <button class="btn btn-primary" :disabled="!exportedText" @click="downloadBackup">
           <Download :size="14" />导出工作区配置

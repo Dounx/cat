@@ -1,16 +1,40 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { Archive, ArrowUpCircle, ExternalLink, FolderOpen, RefreshCw } from 'lucide-vue-next'
+import {
+  Archive,
+  ArrowUpCircle,
+  Check,
+  ExternalLink,
+  FolderOpen,
+  Globe,
+  Laptop,
+  Monitor,
+  Moon,
+  Palette,
+  RefreshCw,
+  Sparkles,
+  Sun,
+} from 'lucide-vue-next'
 import { UPDATE_CHANNELS, clock, useHub } from '../hub'
 import { get, post, put } from '../api'
+import { useTheme, type ThemeMode } from '../composables/useTheme'
+import type { UpdateChannel } from '../types'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
 import McpPanel from '../components/McpPanel.vue'
 import BackupDrawer from '../components/BackupDrawer.vue'
+import SegmentedControl from '../components/SegmentedControl.vue'
 
 const hub = useHub()
+const { themeMode, motionMode, setTheme, setMotion } = useTheme()
 const origin = location.origin
 const backupOpen = ref(false)
+
+const themeCards: { id: ThemeMode; label: string; desc: string; icon: typeof Sun }[] = [
+  { id: 'system', label: '跟随系统', desc: '自动匹配系统浅色或深色', icon: Monitor },
+  { id: 'light', label: '浅色外观', desc: '温暖石膏灰与高亮白卡片', icon: Sun },
+  { id: 'dark', label: '深色外观', desc: '曜石黑画布与柔和边缘光', icon: Moon },
+]
 
 const autostartReady = ref(false)
 const autostartEnabled = ref(false)
@@ -36,6 +60,17 @@ const downloaded = computed(() => {
 })
 const onMainBuild = computed(() => hub.update.version.includes('-main.'))
 const activeChannel = computed(() => UPDATE_CHANNELS.find((c) => c.id === hub.update.channel))
+const channelModel = computed<UpdateChannel>({
+  get: () => hub.update.channel || 'latest',
+  set: (v) => void hub.selectUpdateChannel(v),
+})
+const channelOptions = computed(() =>
+  UPDATE_CHANNELS.map((c) => ({
+    value: c.id,
+    label: c.label,
+    disabled: hub.update.channel_locked || hub.switchingChannel || hub.update.state === 'restarting',
+  })),
+)
 
 async function loadAutostart() {
   if (!hub.desktop) return
@@ -80,6 +115,11 @@ async function loadMarketInfo() {
     () => null,
   )
   if (m) market.value = m
+}
+
+function onEnterSave(e: KeyboardEvent, fn: () => void) {
+  if (e.isComposing || e.keyCode === 229) return
+  fn()
 }
 
 async function savePublicURL() {
@@ -135,18 +175,83 @@ onMounted(() => {
       title="设置"
       :hint="
         hub.desktop
-          ? '桌面启动、AI 接入、对外地址、插件市场、备份迁移与版本更新'
-          : '把 Cat 接入外部 AI 应用，以及对外地址、插件市场、备份迁移与版本更新'
+          ? '外观偏好、桌面启动、AI 接入、对外地址、插件市场、备份迁移与版本更新'
+          : '外观偏好、外部 AI 接入、对外地址、插件市场、备份迁移与版本更新'
       "
     />
 
-    <div class="gutter flex-1 space-y-8 overflow-y-auto pb-10">
-      <section v-if="hub.desktop">
-        <h2 class="mb-3 text-sm font-semibold">桌面应用</h2>
-        <div class="list">
-          <div v-if="autostartReady" class="row flex items-center gap-4 px-4 py-3">
+    <div class="gutter flex-1 space-y-7 overflow-y-auto pb-12">
+      <section>
+        <div class="mb-3 flex items-center gap-2">
+          <span class="icon-tile icon-tile-accent h-6 w-6 !rounded-lg"><Palette :size="13" /></span>
+          <h2 class="text-sm font-semibold text-ink">外观与体验</h2>
+        </div>
+
+        <div class="grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="界面外观">
+          <button
+            v-for="t in themeCards"
+            :key="t.id"
+            type="button"
+            role="radio"
+            :aria-checked="themeMode === t.id"
+            class="card card-link relative overflow-hidden p-3.5 text-left"
+            :class="themeMode === t.id ? '!border-accent ring-2 ring-accent/20' : ''"
+            @click="setTheme(t.id)"
+          >
+            <div class="theme-preview mb-3" :class="t.id">
+              <div class="tp-rail">
+                <span class="tp-dot" />
+                <span class="tp-bar active" />
+                <span class="tp-bar" />
+                <span class="tp-bar short" />
+              </div>
+              <div class="tp-body">
+                <div class="tp-card" />
+                <div class="tp-card short" />
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                <component :is="t.icon" :size="14" class="text-mute" />{{ t.label }}
+              </span>
+              <span
+                v-if="themeMode === t.id"
+                class="flex h-5 w-5 items-center justify-center rounded-full bg-accent text-accent-fg"
+              >
+                <Check :size="11" :stroke-width="3" class="tick" />
+              </span>
+            </div>
+            <p class="mt-0.5 text-xs text-mute">{{ t.desc }}</p>
+          </button>
+        </div>
+
+        <div class="list mt-3">
+          <div class="row flex items-center gap-4 px-4 py-3.5">
             <div class="min-w-0 flex-1">
-              <div class="text-sm font-medium">登录时启动</div>
+              <div class="text-sm font-medium text-ink">减弱动态效果</div>
+              <p class="mt-0.5 text-xs text-mute">
+                减少页面切换、弹层与画布连线的过渡动效；开启系统「减弱动态效果」时会自动生效。
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              :checked="motionMode === 'reduced'"
+              aria-label="减弱动态效果"
+              @change="setMotion(($event.target as HTMLInputElement).checked ? 'reduced' : 'full')"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section v-if="hub.desktop">
+        <div class="mb-3 flex items-center gap-2">
+          <span class="icon-tile icon-tile-mute h-6 w-6 !rounded-lg"><Laptop :size="13" /></span>
+          <h2 class="text-sm font-semibold text-ink">桌面应用</h2>
+        </div>
+        <div class="list">
+          <div v-if="autostartReady" class="row flex items-center gap-4 px-4 py-3.5">
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-medium text-ink">登录时启动</div>
               <p class="mt-0.5 text-xs text-mute">系统登录时自动在后台托盘启动 Cat，保持规则持续运行。</p>
             </div>
             <input
@@ -158,9 +263,9 @@ onMounted(() => {
             />
           </div>
 
-          <div class="row flex items-center gap-4 px-4 py-3">
+          <div class="row flex items-center gap-4 px-4 py-3.5">
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2 text-sm font-medium">
+              <div class="flex items-center gap-2 text-sm font-medium text-ink">
                 在浏览器中打开
                 <span class="chip truncate">{{ origin }}</span>
               </div>
@@ -169,9 +274,9 @@ onMounted(() => {
             <button class="btn shrink-0" @click="openInBrowser"><ExternalLink :size="14" />在浏览器中打开</button>
           </div>
 
-          <div class="row flex items-center gap-4 px-4 py-3">
+          <div class="row flex items-center gap-4 px-4 py-3.5">
             <div class="min-w-0 flex-1">
-              <div class="text-sm font-medium">本地日志目录</div>
+              <div class="text-sm font-medium text-ink">本地日志目录</div>
               <p class="mt-0.5 text-xs text-mute">在系统文件管理器中打开 Cat 的本地运行日志文件夹，便于排查问题。</p>
             </div>
             <button class="btn shrink-0" @click="openLogs"><FolderOpen :size="14" />打开日志目录</button>
@@ -182,11 +287,14 @@ onMounted(() => {
       <McpPanel />
 
       <section>
-        <h2 class="mb-3 text-sm font-semibold">网络与插件市场</h2>
+        <div class="mb-3 flex items-center gap-2">
+          <span class="icon-tile icon-tile-ok h-6 w-6 !rounded-lg"><Globe :size="13" /></span>
+          <h2 class="text-sm font-semibold text-ink">网络与插件市场</h2>
+        </div>
         <div class="list">
-          <div class="row flex items-center gap-4 px-4 py-3">
+          <div class="row flex items-center gap-4 px-4 py-3.5">
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2 text-sm font-medium">
+              <div class="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
                 对外地址
                 <span v-if="hub.publicURL" class="chip truncate">{{ hub.publicURL }}</span>
                 <span v-else class="chip !font-sans">默认</span>
@@ -205,9 +313,9 @@ onMounted(() => {
             </button>
           </div>
 
-          <div class="row flex items-center gap-4 px-4 py-3">
+          <div class="row flex items-center gap-4 px-4 py-3.5">
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2 text-sm font-medium">
+              <div class="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
                 插件市场地址
                 <span v-if="market.locked" class="chip !font-sans">已由启动参数锁定</span>
                 <span v-else-if="hub.marketURL === 'off'" class="chip !font-sans">已停用</span>
@@ -226,11 +334,14 @@ onMounted(() => {
       </section>
 
       <section>
-        <h2 class="mb-3 text-sm font-semibold">数据与备份</h2>
+        <div class="mb-3 flex items-center gap-2">
+          <span class="icon-tile icon-tile-warn h-6 w-6 !rounded-lg"><Archive :size="13" /></span>
+          <h2 class="text-sm font-semibold text-ink">数据与备份</h2>
+        </div>
         <div class="list">
-          <div class="row flex items-center gap-4 px-4 py-3">
+          <div class="row flex items-center gap-4 px-4 py-3.5">
             <div class="min-w-0 flex-1">
-              <div class="text-sm font-medium">备份与迁移</div>
+              <div class="text-sm font-medium text-ink">备份与迁移</div>
               <p class="mt-0.5 text-xs text-mute">
                 导出或导入当前工作区的全局设置、全部接入配置与规则，密钥字段会自动脱敏。
               </p>
@@ -241,31 +352,39 @@ onMounted(() => {
       </section>
 
       <section v-if="showUpdateSection">
-        <h2 class="mb-3 text-sm font-semibold">版本与更新</h2>
+        <div class="mb-3 flex items-center gap-2">
+          <span class="icon-tile icon-tile-ai h-6 w-6 !rounded-lg"><Sparkles :size="13" /></span>
+          <h2 class="text-sm font-semibold text-ink">版本与更新</h2>
+        </div>
         <div class="list">
-          <div class="row flex flex-wrap items-center gap-4 px-4 py-3">
+          <div class="row flex flex-wrap items-center gap-4 px-4 py-3.5">
             <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-2 text-sm font-medium">
+              <div class="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
                 当前版本
                 <span v-if="hub.update.version" class="chip tabular-nums">{{ hub.update.version }}</span>
-                <span v-if="hub.update.state === 'ready'" class="chip !font-sans text-accent">
+                <span v-if="hub.update.state === 'ready'" class="pill pill-accent !py-0 !text-[11px]">
                   有新版本 {{ hub.update.latest }}
                 </span>
-                <span v-else-if="hub.update.state === 'downloading'" class="chip !font-sans tabular-nums">
+                <span
+                  v-else-if="hub.update.state === 'downloading'"
+                  class="pill pill-accent !py-0 !text-[11px] tabular-nums"
+                >
                   正在下载 {{ hub.update.latest }}{{ downloaded }}
                 </span>
-                <span v-else-if="hub.update.state === 'restarting'" class="chip !font-sans">正在重新启动…</span>
-                <span v-else-if="hub.update.state === 'manual'" class="chip !font-sans text-accent">
+                <span v-else-if="hub.update.state === 'restarting'" class="pill pill-warn !py-0 !text-[11px]">
+                  正在重新启动…
+                </span>
+                <span v-else-if="hub.update.state === 'manual'" class="pill pill-accent !py-0 !text-[11px]">
                   有新版本 {{ hub.update.latest }}
                 </span>
-                <span v-else-if="hub.update.state === 'failed'" class="chip !font-sans text-bad">检查失败</span>
-                <span v-else-if="hub.checkingUpdate" class="chip !font-sans">正在检查…</span>
+                <span v-else-if="hub.update.state === 'failed'" class="pill pill-bad !py-0 !text-[11px]">检查失败</span>
+                <span v-else-if="hub.checkingUpdate" class="pill pill-mute !py-0 !text-[11px]">正在检查…</span>
               </div>
               <p
-                class="mt-0.5 text-xs"
+                class="mt-1 text-xs"
                 :class="!hub.checkingUpdate && hub.update.state === 'failed' ? 'text-bad' : 'text-mute'"
               >
-                <template v-if="hub.checkingUpdate && hub.update.state !== 'ready'"> 正在检查更新，请稍候… </template>
+                <template v-if="hub.checkingUpdate && hub.update.state !== 'ready'">正在检查更新，请稍候…</template>
                 <template v-else-if="hub.update.state === 'ready'">
                   新版本已下载完成，安装时 Cat 会重新启动，正在执行的规则会中断。
                 </template>
@@ -320,10 +439,10 @@ onMounted(() => {
 
           <div
             v-if="hub.update.state !== 'off' && hub.update.channel"
-            class="row flex flex-wrap items-center gap-4 px-4 py-3"
+            class="row flex flex-wrap items-center gap-4 px-4 py-3.5"
           >
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2 text-sm font-medium">
+              <div class="flex items-center gap-2 text-sm font-medium text-ink">
                 更新通道
                 <span v-if="hub.update.channel_locked" class="chip !font-sans">已由启动参数固定</span>
               </div>
@@ -334,20 +453,7 @@ onMounted(() => {
                 </template>
               </p>
             </div>
-            <div class="seg shrink-0" role="group" aria-label="更新通道">
-              <button
-                v-for="ch in UPDATE_CHANNELS"
-                :key="ch.id"
-                type="button"
-                class="disabled:pointer-events-none disabled:opacity-50"
-                :class="{ on: hub.update.channel === ch.id }"
-                :aria-pressed="hub.update.channel === ch.id"
-                :disabled="hub.update.channel_locked || hub.switchingChannel || hub.update.state === 'restarting'"
-                @click="hub.selectUpdateChannel(ch.id)"
-              >
-                {{ ch.label }}
-              </button>
-            </div>
+            <SegmentedControl v-model="channelModel" :options="channelOptions" compact aria-label="更新通道" />
           </div>
         </div>
       </section>
@@ -355,18 +461,19 @@ onMounted(() => {
 
     <Transition name="drawer">
       <Drawer v-if="publicURL !== null" title="对外地址" @close="publicURL = null">
-        <p class="mb-4 text-sm text-mute">
+        <p class="mb-4 text-sm leading-relaxed text-mute">
           外面的服务访问 Cat 用的地址：反向代理的域名，或内网穿透给的地址。Webhook
           这类接入显示和复制的接收地址会以它开头。
         </p>
         <label class="label">对外地址</label>
         <input
           v-model="publicURL"
+          autofocus
           class="input font-mono"
           placeholder="https://cat.example.com"
-          @keydown.enter="savePublicURL"
+          @keydown.enter="onEnterSave($event, savePublicURL)"
         />
-        <p class="mt-2 text-xs text-mute">
+        <p class="mt-2 text-xs leading-relaxed text-mute">
           这里只改显示的地址，Cat 监听在哪、谁能访问到它不会变。留空就用打开这个页面的地址（{{ origin }}）。
         </p>
         <template #footer>
@@ -380,17 +487,18 @@ onMounted(() => {
 
     <Transition name="drawer">
       <Drawer v-if="marketURL !== null" title="插件市场地址" @close="marketURL = null">
-        <p class="mb-4 text-sm text-mute">
+        <p class="mb-4 text-sm leading-relaxed text-mute">
           「添加接入」里显示和安装未捆绑插件时读取的索引地址（<code class="chip">index.json</code>）。
         </p>
         <label class="label">索引地址</label>
         <input
           v-model="marketURL"
+          autofocus
           class="input font-mono"
           :placeholder="market.default_url || 'https://example.com/cat-market/index.json'"
-          @keydown.enter="saveMarketURL"
+          @keydown.enter="onEnterSave($event, saveMarketURL)"
         />
-        <p class="mt-2 text-xs text-mute">
+        <p class="mt-2 text-xs leading-relaxed text-mute">
           官方插件已随安装包内置；留空或填
           <code class="chip">off</code> 不使用插件市场，填入第三方或自建市场的地址即可在线安装扩展插件。
         </p>
@@ -408,3 +516,76 @@ onMounted(() => {
     </Transition>
   </div>
 </template>
+
+<style scoped>
+.theme-preview {
+  display: flex;
+  height: 58px;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+}
+.theme-preview.light {
+  background: #f6f6f3;
+}
+.theme-preview.dark {
+  background: #111216;
+}
+.theme-preview.system {
+  background: linear-gradient(125deg, #f6f6f3 50%, #111216 50.5%);
+}
+.tp-rail {
+  display: flex;
+  width: 28%;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 6px;
+  border-right: 1px solid rgba(128, 128, 145, 0.18);
+  background: rgba(128, 128, 145, 0.08);
+}
+.tp-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  background: #4f46e5;
+}
+.tp-bar {
+  height: 4px;
+  width: 85%;
+  border-radius: 99px;
+  background: rgba(128, 128, 145, 0.25);
+}
+.tp-bar.active {
+  background: #4f46e5;
+  opacity: 0.75;
+}
+.tp-bar.short {
+  width: 55%;
+}
+.tp-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+}
+.tp-card {
+  height: 18px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.theme-preview.dark .tp-card {
+  background: #1e2029;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+}
+.theme-preview.system .tp-card {
+  background: rgba(255, 255, 255, 0.5);
+  backdrop-filter: blur(2px);
+}
+.tp-card.short {
+  height: 13px;
+  width: 72%;
+  opacity: 0.72;
+}
+</style>

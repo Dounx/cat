@@ -3,11 +3,11 @@ defineProps<{ title: string; hint?: string }>()
 </script>
 
 <template>
-  <header class="gutter flex shrink-0 flex-wrap items-end justify-between gap-x-4 gap-y-2.5 pt-3 pb-4">
+  <header class="gutter flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 pt-6 pb-4">
     <div class="min-w-0">
-      <h1 class="text-lg font-semibold tracking-tight">{{ title }}</h1>
-      <p v-if="hint" class="truncate text-[13px] text-mute">{{ hint }}</p>
+      <h1 class="text-[22px] leading-tight font-semibold tracking-[-0.025em] text-ink">{{ title }}</h1>
+      <p v-if="hint" class="mt-0.5 truncate text-[13px] text-mute">{{ hint }}</p>
     </div>
-    <div class="flex flex-wrap items-center gap-2"><slot /></div>
+    <div v-if="$slots.default" class="flex flex-wrap items-center gap-2"><slot /></div>
   </header>
 </template>

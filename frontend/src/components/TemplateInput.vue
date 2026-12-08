@@ -91,7 +91,7 @@ watch(
 )
 
 function onKey(e: KeyboardEvent) {
-  if (e.key !== 'Enter' || e.isComposing) return
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return
   e.preventDefault()
   if (props.multiline) put('\n')
 }
@@ -179,30 +179,32 @@ defineExpose({ insert, replace })
 
 <style scoped>
 .template-input {
-  min-height: 2.1rem;
-  line-height: 1.55;
+  min-height: 2.3rem;
+  line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   cursor: text;
 }
 .template-input.multi {
-  min-height: 4.6rem;
+  min-height: 5rem;
   max-height: 16rem;
   overflow-y: auto;
 }
 .template-input:empty::before {
   content: attr(data-placeholder);
-  color: color-mix(in srgb, var(--color-mute) 60%, transparent);
+  color: var(--color-faint);
   pointer-events: none;
 }
 .template-input :deep(.var-chip) {
   display: inline-block;
-  margin: 0 1px;
+  margin: 0 2px;
   padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 26%, transparent);
   border-radius: 6px;
   background: var(--color-accent-soft);
   color: var(--color-accent);
   font-size: 12px;
+  font-weight: 500;
   line-height: 1.5;
   white-space: nowrap;
   user-select: all;

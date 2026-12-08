@@ -1,22 +1,27 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Check, ChevronRight, Inbox, RefreshCw, Search, ShieldCheck, X } from 'lucide-vue-next'
+import { Check, ChevronRight, Clock, Inbox, RefreshCw, RotateCcw, Search, ShieldCheck, X } from 'lucide-vue-next'
 import { useHub, clock, summarize, subscribeEvent, subscribeRun } from '../hub'
 import { get } from '../api'
 import type { ApprovalRequest, HubEvent, Rule, Run, StepResult } from '../types'
 import { eventTitle } from '../labels'
 import { runStatusDot as statusDot, runStatusText as statusText } from '../runMeta'
+import { iconForPlugin, tileForPlugin } from '../pluginMeta'
 import PageHeader from '../components/PageHeader.vue'
 import EventDetailDrawer from '../components/EventDetailDrawer.vue'
 import RunView from '../components/RunView.vue'
+import SegmentedControl from '../components/SegmentedControl.vue'
+import SelectMenu from '../components/SelectMenu.vue'
 
 const hub = useHub()
 const route = useRoute()
 const router = useRouter()
+const mod = /Mac|iP(hone|ad)/.test(navigator.platform) ? '⌘' : 'Ctrl+'
 const source = ref('')
 const ruleId = ref('')
-const onlyFailed = ref(false)
+const statusFilter = ref<'all' | 'failed'>('all')
+const onlyFailed = computed(() => statusFilter.value === 'failed')
 const keyword = ref('')
 const selected = ref<HubEvent | null>(null)
 const selectedRuns = ref<Run[]>([])
@@ -47,15 +52,22 @@ function markArrived(id: string) {
       const cleaned = new Set(arrivedIds.value)
       cleaned.delete(id)
       arrivedIds.value = cleaned
-    }, 1200),
+    }, 1500),
   )
 }
 
+let suppressFilterWatch = false
 function clearFilters() {
+  suppressFilterWatch = true
+  clearTimeout(searchTimer)
   source.value = ''
   ruleId.value = ''
-  onlyFailed.value = false
+  statusFilter.value = 'all'
   keyword.value = ''
+  void nextTick(() => {
+    suppressFilterWatch = false
+    void loadPage(false)
+  })
 }
 
 const sources = computed(() => hub.instances.filter((i) => hub.pluginOf(i.plugin)?.capabilities.includes('source')))
@@ -144,7 +156,11 @@ onBeforeUnmount(() => {
   unsubRun?.()
 })
 
-watch([source, ruleId, onlyFailed], () => loadPage(false))
+watch([source, ruleId, statusFilter], () => {
+  if (suppressFilterWatch) return
+  clearTimeout(searchTimer)
+  void loadPage(false)
+})
 watch(
   () => hub.resyncSeq,
   () => {
@@ -152,6 +168,7 @@ watch(
   },
 )
 watch(keyword, () => {
+  if (suppressFilterWatch) return
   clearTimeout(searchTimer)
   searchTimer = window.setTimeout(() => loadPage(false), 180)
 })
@@ -160,7 +177,7 @@ const approvalComments = ref<Record<string, string>>({})
 const deciding = ref<Record<string, boolean>>({})
 const approvalById = computed(() => new Map(hub.approvals.map((a) => [a.id, a])))
 function onApprovalKeydown(e: KeyboardEvent, req: ApprovalRequest) {
-  if (e.isComposing || e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return
+  if (e.isComposing || e.keyCode === 229 || e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return
   e.preventDefault()
   void decide(req, 'approve')
 }
@@ -197,31 +214,36 @@ function approvalOfStep(s: StepResult): ApprovalRequest | undefined {
   return id ? approvalById.value.get(id) : undefined
 }
 
-function outcome(e: HubEvent): { dot: string; text: string } | null {
+function outcome(e: HubEvent): { dot: string; pill: string; text: string } | null {
   const runs = runsOf.value.get(e.id)
   if (!runs?.length) return null
   const names = [...new Set(runs.map((r) => r.rule_name))]
   const pending = hub.pendingApprovals.find((a) => a.event_id === e.id)
-  if (pending) return { dot: 'warn', text: `${pending.rule_name || names.join('、')} · 待人工确认` }
+  if (pending) return { dot: 'warn', pill: 'pill-warn', text: `${pending.rule_name || names.join('、')} · 待人工确认` }
   const worst = runs.find(bad) || runs.find((r) => r.status === 'running') || runs[0]
   if (worst === runs[0] && worst.status === 'ok') {
     const heldStep = worst.steps?.find((s) => s.held)
     if (heldStep) {
-      if (heldStep.instance === 'delay') return { dot: 'warn', text: `${names.join('、')} · 延时等待中` }
+      if (heldStep.instance === 'delay')
+        return { dot: 'warn', pill: 'pill-warn', text: `${names.join('、')} · 延时等待中` }
       if (heldStep.instance === 'approval') {
         const ap = approvalOfStep(heldStep)
-        if (ap?.status === 'rejected') return { dot: '', text: `${names.join('、')} · 已拒绝` }
-        if (ap?.status === 'expired') return { dot: '', text: `${names.join('、')} · 已超时` }
-        return { dot: 'warn', text: `${names.join('、')} · 待人工确认` }
+        if (ap?.status === 'rejected') return { dot: '', pill: 'pill-mute', text: `${names.join('、')} · 已拒绝` }
+        if (ap?.status === 'expired') return { dot: '', pill: 'pill-mute', text: `${names.join('、')} · 已超时` }
+        return { dot: 'warn', pill: 'pill-warn', text: `${names.join('、')} · 待人工确认` }
       }
-      if (heldStep.instance === 'collect') return { dot: 'warn', text: `${names.join('、')} · 等待凑齐` }
-      if (heldStep.instance === 'cooldown') return { dot: '', text: `${names.join('、')} · 冷却跳过` }
+      if (heldStep.instance === 'collect')
+        return { dot: 'warn', pill: 'pill-warn', text: `${names.join('、')} · 等待凑齐` }
+      if (heldStep.instance === 'cooldown')
+        return { dot: '', pill: 'pill-mute', text: `${names.join('、')} · 冷却跳过` }
     }
   }
-  return { dot: statusDot[worst.status], text: `${names.join('、')} · ${statusText[worst.status]}` }
+  const pill =
+    worst.status === 'ok' ? 'pill-ok' : worst.status === 'running' ? 'pill-warn' : bad(worst) ? 'pill-bad' : 'pill-mute'
+  return { dot: statusDot[worst.status], pill, text: `${names.join('、')} · ${statusText[worst.status]}` }
 }
 const outcomeByEvent = computed(() => {
-  const m = new Map<string, { dot: string; text: string }>()
+  const m = new Map<string, { dot: string; pill: string; text: string }>()
   for (const e of filtered.value) {
     const out = outcome(e)
     if (out) m.set(e.id, out)
@@ -272,80 +294,113 @@ watch(
 
 <template>
   <div class="flex h-full flex-col">
-    <PageHeader title="记录" hint="收到了什么，规则对它做了什么，实时更新">
-      <label class="flex cursor-pointer items-center gap-2 text-sm text-mute"
-        ><input v-model="onlyFailed" type="checkbox" />只看失败</label
-      >
-      <div class="relative">
-        <Search :size="14" class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-mute" />
-        <input v-model="keyword" class="input w-48 !pr-7 !pl-8" placeholder="搜索内容、发送者" />
-        <button
-          v-if="keyword"
-          type="button"
-          class="absolute top-1/2 right-1.5 inline-flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-mute transition-colors hover:bg-[var(--hover)] hover:text-ink"
-          aria-label="清空搜索"
-          @click="keyword = ''"
-        >
-          <X :size="12" />
-        </button>
-      </div>
-      <select v-model="source" class="input w-36">
-        <option value="">全部接入</option>
-        <option v-for="s in sources" :key="s.id" :value="s.id">{{ s.name }}</option>
-      </select>
-      <select v-model="ruleId" class="input w-36">
-        <option value="">全部规则</option>
-        <option v-for="r in hub.rules" :key="r.id" :value="r.id">{{ r.name }}</option>
-      </select>
+    <PageHeader title="记录" hint="收到的事件与规则的每一步执行轨迹，实时更新">
+      <button class="btn" :disabled="loading" @click="loadPage(false)">
+        <RefreshCw :size="14" :class="{ spin: loading }" />刷新
+      </button>
     </PageHeader>
 
-    <div class="gutter flex-1 overflow-y-auto pb-6">
+    <div class="gutter flex-1 space-y-4 overflow-y-auto pb-8">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <SegmentedControl
+          v-model="statusFilter"
+          :options="[
+            { value: 'all', label: '全部记录' },
+            { value: 'failed', label: '仅看失败' },
+          ]"
+          aria-label="筛选记录状态"
+        />
+
+        <div class="relative min-w-44 flex-1 sm:max-w-64">
+          <Search :size="14" class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-faint" />
+          <input v-model="keyword" class="input !py-1.5 !pr-8 !pl-8.5 text-[13px]" placeholder="搜索内容、发送者…" />
+          <button
+            v-if="keyword"
+            type="button"
+            class="absolute top-1/2 right-1.5 inline-flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-mute transition-colors hover:bg-[var(--hover)] hover:text-ink"
+            aria-label="清空搜索"
+            @click="keyword = ''"
+          >
+            <X :size="12" />
+          </button>
+        </div>
+
+        <SelectMenu
+          v-model="source"
+          size="sm"
+          class="w-36"
+          aria-label="按接入筛选"
+          :options="[{ value: '', label: '全部接入' }, ...sources.map((s) => ({ value: s.id, label: s.name }))]"
+        />
+
+        <SelectMenu
+          v-model="ruleId"
+          size="sm"
+          class="w-36"
+          aria-label="按规则筛选"
+          :options="[
+            { value: '', label: '全部规则' },
+            ...hub.rules.map((r) => ({ value: r.id, label: r.name || '未命名规则' })),
+          ]"
+        />
+
+        <button v-if="filtering" class="btn btn-ghost btn-sm" @click="clearFilters">
+          <RotateCcw :size="12" />清空筛选
+        </button>
+      </div>
+
       <Transition name="item">
-        <section v-if="hub.pendingApprovals.length" class="mb-4" data-testid="pending-approvals">
-          <div class="mb-2 flex items-center gap-2">
-            <ShieldCheck :size="15" class="text-warn" />
+        <section v-if="hub.pendingApprovals.length" data-testid="pending-approvals">
+          <div class="mb-2.5 flex items-center gap-2">
+            <span class="icon-tile icon-tile-warn h-6 w-6 !rounded-lg">
+              <ShieldCheck :size="13.5" />
+            </span>
             <h2 class="text-xs font-semibold tracking-wide text-ink">待人工确认</h2>
-            <span
-              class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1.5 text-[10px] font-semibold text-warn-fg tabular-nums"
-              >{{ hub.pendingApprovals.length }}</span
-            >
+            <span class="pill pill-warn !px-2 !py-0 !text-[11px] tabular-nums">{{ hub.pendingApprovals.length }}</span>
           </div>
-          <TransitionGroup tag="div" name="item" class="space-y-2.5">
+          <TransitionGroup tag="div" name="item" class="space-y-3">
             <div
               v-for="req in hub.pendingApprovals"
               :key="req.id"
-              class="card border-warn/45 px-4 py-3.5"
+              class="card !border-warn/40 p-4"
+              style="
+                background: linear-gradient(
+                  135deg,
+                  color-mix(in srgb, var(--color-warn-soft) 50%, var(--color-surface)),
+                  var(--color-surface)
+                );
+              "
               data-testid="approval-card"
             >
               <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-mute">
-                <span class="flex items-center gap-2">
-                  <span class="dot warn" />
-                  <span class="font-medium text-ink">{{ req.rule_name || req.rule_id }}</span>
+                <span class="flex flex-wrap items-center gap-2">
+                  <span class="dot warn live" />
+                  <span class="font-semibold text-ink">{{ req.rule_name || req.rule_id }}</span>
                   <span class="font-mono tabular-nums">{{ clock(req.created_at) }}</span>
-                  <span v-if="req.expires_at" class="chip"
-                    >超时：{{ clock(req.expires_at) }}（{{
+                  <span v-if="req.expires_at" class="pill pill-warn !py-0 !text-[10.5px]">
+                    <Clock :size="10.5" />超时：{{ clock(req.expires_at) }}（{{
                       req.on_timeout === 'approve' ? '自动同意' : '自动拒绝'
-                    }}）</span
-                  >
+                    }}）
+                  </span>
                 </span>
                 <button
                   v-if="req.event_id && !req.event_id.startsWith('mock-')"
-                  class="btn btn-ghost !px-2 !py-0.5 !text-xs"
+                  class="btn btn-ghost btn-sm"
                   @click="openEventById(req.event_id)"
                 >
                   查看事件
                 </button>
               </div>
-              <h3 class="mt-1.5 text-[14.5px] font-semibold text-ink">{{ req.title }}</h3>
+              <h3 class="mt-2 text-[15px] font-semibold tracking-[-0.01em] text-ink">{{ req.title }}</h3>
               <pre
                 v-if="req.detail"
-                class="mt-2 max-h-32 overflow-y-auto rounded-lg bg-sunken px-3 py-2 font-sans text-xs whitespace-pre-wrap text-ink/90"
+                class="mt-2 max-h-36 overflow-y-auto rounded-xl border border-line/70 bg-surface/85 px-3.5 py-2.5 font-sans text-xs leading-relaxed whitespace-pre-wrap text-ink/90"
                 >{{ req.detail }}</pre>
               <div class="mt-3 flex flex-wrap items-center gap-2">
                 <input
                   v-model="approvalComments[req.id]"
-                  class="input min-w-48 flex-1 text-xs"
-                  placeholder="可选：填写审批备注…"
+                  class="input min-w-48 flex-1 !py-1.5 text-xs"
+                  :placeholder="`可选：填写审批备注（${mod}↵ 直接同意）…`"
                   :disabled="deciding[req.id]"
                   @keydown="onApprovalKeydown($event, req)"
                 />
@@ -362,58 +417,80 @@ watch(
       </Transition>
 
       <div v-if="loading && !filtered.length" class="card empty">
-        <RefreshCw :size="20" class="spin text-faint" />
+        <div class="empty-icon"><RefreshCw :size="20" class="spin text-accent" /></div>
         <p>正在加载记录…</p>
       </div>
+
       <div v-else-if="!filtered.length" class="card empty">
-        <Inbox :size="28" :stroke-width="1.5" />
+        <div class="empty-icon"><Inbox :size="22" :stroke-width="1.6" /></div>
         <template v-if="filtering">
-          <p>没有符合筛选条件的记录。</p>
+          <p class="font-medium text-ink">没有符合筛选条件的记录</p>
+          <p class="text-xs">试试放宽筛选范围或清空搜索词。</p>
           <button class="btn mt-2" @click="clearFilters">清除筛选条件</button>
         </template>
         <template v-else>
-          <p class="text-ink">还没有收到任何东西</p>
-          <p class="text-xs">接入一个渠道或监控之后，它收到的每条消息、发现的每次变化都会出现在这里。</p>
+          <p class="font-semibold text-ink">还没有收到任何事件</p>
+          <p class="max-w-sm text-xs leading-relaxed">
+            接入一个渠道或监控之后，它收到的每条消息、发现的每次变化都会实时出现在这里。
+          </p>
         </template>
       </div>
-      <div v-else class="list overflow-x-auto">
-        <table class="w-full min-w-[34rem] table-fixed text-left">
-          <tbody>
-            <tr
-              v-for="e in filtered"
-              :key="e.id"
-              tabindex="0"
-              class="cursor-pointer"
-              :class="{ 'row-arrived': arrivedIds.has(e.id) }"
-              @click="selected = e"
-              @keydown.enter="selected = e"
-              @keydown.space.prevent="selected = e"
-            >
-              <td class="w-28 py-2.5 pr-3 pl-4 font-mono text-xs whitespace-nowrap text-mute tabular-nums lg:w-36">
+
+      <div v-else class="list">
+        <div
+          v-for="e in filtered"
+          :key="e.id"
+          tabindex="0"
+          role="button"
+          class="row link group flex cursor-pointer items-center gap-3 px-4 py-3 outline-none"
+          :class="{ 'row-arrived': arrivedIds.has(e.id) }"
+          @click="selected = e"
+          @keydown.enter="selected = e"
+          @keydown.space.prevent="selected = e"
+        >
+          <span class="icon-tile h-8 w-8 shrink-0" :class="tileForPlugin(hub.pluginOf(e.plugin))">
+            <component :is="iconForPlugin(hub.pluginOf(e.plugin))" :size="14.5" />
+          </span>
+
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span class="truncate text-[13.5px] font-semibold text-ink">{{ hub.instanceName(e.source) }}</span>
+              <span class="chip !py-0 !font-sans !text-[11px]" :title="e.type">{{ eventTitle(hub.plugins, e) }}</span>
+              <span class="ml-auto font-mono text-[11.5px] whitespace-nowrap text-faint tabular-nums sm:ml-0">
                 {{ clock(e.time) }}
-              </td>
-              <td class="w-28 truncate py-2.5 pr-3 text-sm font-medium lg:w-32">{{ hub.instanceName(e.source) }}</td>
-              <td class="hidden w-28 truncate py-2.5 pr-3 text-xs text-mute md:table-cell" :title="e.type">
-                {{ eventTitle(hub.plugins, e) }}
-              </td>
-              <td class="truncate py-2.5 pr-3 text-sm">
-                <span v-if="e.actor?.name" class="mr-1.5 text-mute">{{ e.actor.name }}：</span>{{ summarize(e) }}
-              </td>
-              <td class="w-40 truncate py-2.5 pr-3 text-xs lg:w-52">
-                <span v-if="outcomeByEvent.get(e.id)" class="flex min-w-0 items-center gap-1.5">
-                  <span class="dot shrink-0" :class="outcomeByEvent.get(e.id)!.dot" />
-                  <span class="truncate">{{ outcomeByEvent.get(e.id)!.text }}</span>
-                </span>
-                <span v-else class="text-faint">没有触发规则</span>
-              </td>
-              <td class="w-8 pr-3 text-faint"><ChevronRight :size="15" /></td>
-            </tr>
-          </tbody>
-        </table>
+              </span>
+            </div>
+            <div class="mt-0.5 truncate text-[13px] text-ink/90">
+              <span v-if="e.actor?.name" class="mr-1 font-medium text-mute">{{ e.actor.name }}:</span>
+              <span>{{ summarize(e) || '（无文本内容）' }}</span>
+            </div>
+            <div v-if="outcomeByEvent.get(e.id)" class="mt-1.5 flex sm:hidden">
+              <span class="pill max-w-full !py-0 !text-[11px]" :class="outcomeByEvent.get(e.id)!.pill">
+                <span class="dot !h-1.5 !w-1.5 shrink-0" :class="outcomeByEvent.get(e.id)!.dot" />
+                <span class="truncate">{{ outcomeByEvent.get(e.id)!.text }}</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="hidden shrink-0 items-center justify-end sm:flex sm:max-w-56">
+            <span v-if="outcomeByEvent.get(e.id)" class="pill max-w-full" :class="outcomeByEvent.get(e.id)!.pill">
+              <span class="dot !h-1.5 !w-1.5 shrink-0" :class="outcomeByEvent.get(e.id)!.dot" />
+              <span class="truncate">{{ outcomeByEvent.get(e.id)!.text }}</span>
+            </span>
+            <span v-else class="text-xs text-faint">未触发规则</span>
+          </div>
+
+          <ChevronRight
+            :size="15"
+            class="shrink-0 text-faint transition-transform duration-200 ease-spring group-hover:translate-x-0.5 group-hover:text-mute"
+          />
+        </div>
       </div>
-      <div v-if="hasMore" class="mt-4 flex justify-center">
+
+      <div v-if="hasMore" class="flex justify-center pt-1">
         <button class="btn" :disabled="loadingMore" @click="loadPage(true)">
-          {{ loadingMore ? '加载中…' : '加载更多' }}
+          <RefreshCw v-if="loadingMore" :size="13.5" class="spin" />
+          {{ loadingMore ? '加载中…' : '加载更多记录' }}
         </button>
       </div>
     </div>

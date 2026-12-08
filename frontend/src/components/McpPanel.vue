@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Check, Copy, Download, LoaderCircle, Trash2 } from 'lucide-vue-next'
+import { Bot, Check, Copy, Download, LoaderCircle, Trash2 } from 'lucide-vue-next'
 import { useHub } from '../hub'
 import { del, get, post } from '../api'
 import { confirmAction } from '../confirm'
@@ -109,6 +109,13 @@ async function uninstallAll() {
 }
 
 const copy = () => copyText(state.value!.url, 'mcp')
+
+function descriptionOf(h: Harness): string {
+  if (h.stale) return `它那里的 Cat 指向 ${h.url}，不是这一个。重新安装会改成这一个。`
+  if (!h.found && h.installed) return '未检测到该应用，但配置文件中仍残留 Cat MCP 条目，可直接卸载清理。'
+  if (!h.found) return '这台电脑上没有找到它'
+  return h.about
+}
 </script>
 
 <template>
@@ -116,12 +123,13 @@ const copy = () => copyText(state.value!.url, 'mcp')
     <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-2">
-          <h2 class="text-sm font-semibold">让 AI 用 Cat（MCP）</h2>
-          <span class="chip !font-sans tabular-nums">
-            已检测 {{ foundHarnesses.length }} 个 · 已安装 {{ installedHarnesses.length }} 个
+          <span class="icon-tile icon-tile-ai h-6 w-6 !rounded-lg"><Bot :size="13.5" /></span>
+          <h2 class="text-sm font-semibold text-ink">让 AI 用 Cat（MCP）</h2>
+          <span class="pill pill-mute !py-0 !text-[11px] tabular-nums">
+            已检测 {{ foundHarnesses.length }} · 已安装 {{ installedHarnesses.length }}
           </span>
         </div>
-        <p class="mt-1 text-xs text-mute">
+        <p class="mt-1.5 text-xs leading-relaxed text-mute">
           把 Cat 作为 MCP 服务装进 AI 应用后，那里的 AI
           就能自己往渠道发消息、查收到的事件、新建和修改规则。在那边说一句「每天 9 点把 RSS
           汇总发到群里」，它会替你把规则建好。
@@ -129,7 +137,7 @@ const copy = () => copyText(state.value!.url, 'mcp')
       </div>
       <div class="flex shrink-0 items-center gap-2">
         <button
-          class="btn btn-primary"
+          class="btn btn-primary btn-sm"
           :disabled="!!busy || !installableHarnesses.length"
           :title="
             installableHarnesses.length
@@ -140,12 +148,12 @@ const copy = () => copyText(state.value!.url, 'mcp')
           "
           @click="installAll"
         >
-          <LoaderCircle v-if="busy === 'install-all'" :size="14" class="spin" />
-          <Download v-else :size="14" />
+          <LoaderCircle v-if="busy === 'install-all'" :size="13" class="spin" />
+          <Download v-else :size="13" />
           {{ busy === 'install-all' ? '正在安装…' : onlyStale ? '一键更新' : '一键安装' }}
         </button>
         <button
-          class="btn btn-danger"
+          class="btn btn-danger btn-sm"
           :disabled="!!busy || !installedHarnesses.length"
           :title="
             installedHarnesses.length
@@ -154,48 +162,59 @@ const copy = () => copyText(state.value!.url, 'mcp')
           "
           @click="uninstallAll"
         >
-          <LoaderCircle v-if="busy === 'uninstall-all'" :size="14" class="spin" />
-          <Trash2 v-else :size="14" />
+          <LoaderCircle v-if="busy === 'uninstall-all'" :size="13" class="spin" />
+          <Trash2 v-else :size="13" />
           {{ busy === 'uninstall-all' ? '正在卸载…' : '一键卸载' }}
         </button>
       </div>
     </div>
 
     <div class="list">
-      <div v-for="h in state.harnesses" :key="h.id" class="row flex items-center gap-4 px-4 py-3">
+      <div v-for="h in state.harnesses" :key="h.id" class="row flex items-center gap-3.5 px-4 py-3.5">
+        <span
+          class="icon-tile h-9 w-9"
+          :class="h.installed && !h.stale ? 'icon-tile-ok' : h.stale ? 'icon-tile-warn' : 'icon-tile-mute'"
+        >
+          <Bot :size="16" />
+        </span>
         <div class="min-w-0 flex-1" :class="{ 'opacity-50': !h.found && !h.installed }">
-          <div class="flex items-center gap-2 text-sm font-medium">
+          <div class="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
             {{ h.name }}
-            <span v-if="h.installed && !h.stale" class="chip !font-sans text-ok">已安装</span>
-            <span v-else-if="h.stale" class="chip !font-sans text-warn">装的是另一个地址</span>
+            <span v-if="h.installed && !h.stale" class="pill pill-ok !py-0 !text-[10.5px]">已安装</span>
+            <span v-else-if="h.stale" class="pill pill-warn !py-0 !text-[10.5px]">装的是另一个地址</span>
           </div>
-          <div class="truncate text-xs text-mute">
-            <template v-if="h.stale">它那里的 Cat 指向 {{ h.url }}，不是这一个。重新安装会改成这一个。</template>
-            <template v-else-if="!h.found && h.installed">
-              未检测到该应用，但配置文件中仍残留 Cat MCP 条目，可直接卸载清理。
-            </template>
-            <template v-else-if="!h.found">这台电脑上没有找到它</template>
-            <template v-else>{{ h.about }}</template>
+          <div class="mt-0.5 truncate text-xs text-mute" :title="descriptionOf(h)">
+            {{ descriptionOf(h) }}
           </div>
         </div>
-        <LoaderCircle v-if="isRowBusy(h)" :size="15" class="spin text-mute" />
+        <LoaderCircle v-if="isRowBusy(h)" :size="15" class="spin text-accent" />
         <div v-else-if="h.found || h.installed" class="flex shrink-0 items-center gap-2">
-          <button v-if="h.found && (!h.installed || h.stale)" class="btn" :disabled="!!busy" @click="set(h, true)">
+          <button
+            v-if="h.found && (!h.installed || h.stale)"
+            class="btn btn-sm"
+            :disabled="!!busy"
+            @click="set(h, true)"
+          >
             {{ h.stale ? '重新安装' : '安装' }}
           </button>
-          <button v-if="h.installed" class="btn btn-danger" :disabled="!!busy" @click="set(h, false)">卸载</button>
+          <button v-if="h.installed" class="btn btn-danger btn-sm" :disabled="!!busy" @click="set(h, false)">
+            卸载
+          </button>
         </div>
       </div>
     </div>
 
-    <p class="mt-2.5 flex flex-wrap items-center gap-1 text-xs text-mute">
-      别的支持 MCP 的应用，填这个地址（Streamable HTTP）：
+    <div
+      class="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface/70 px-3.5 py-2.5 text-xs text-mute"
+    >
+      <span>其他 MCP 客户端地址（Streamable HTTP）：</span>
       <code class="chip">{{ state.url }}</code>
-      <button class="btn btn-ghost px-1.5" title="复制" aria-label="复制" @click="copy">
-        <component :is="copied ? Check : Copy" :size="13" />
+      <button class="btn btn-ghost btn-icon !h-6 !w-6" title="复制" aria-label="复制" @click="copy">
+        <Check v-if="copied" :size="13" class="tick text-ok" />
+        <Copy v-else :size="13" />
       </button>
-    </p>
-    <p class="mt-1 text-xs text-mute">
+    </div>
+    <p class="mt-2 text-xs leading-relaxed text-mute">
       装上后那里的 AI 能做你在 Cat 里能做的事，包括用「运行脚本」执行命令。由聊天消息触发的 AI
       默认用不了这些工具，除非你在它的「允许的工具」里放行。
     </p>

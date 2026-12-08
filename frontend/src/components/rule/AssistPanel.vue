@@ -2,9 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import {
   AlertTriangle,
+  ArrowRight,
   ArrowUp,
+  Bot,
   Check,
   FlaskConical,
+  LoaderCircle,
   Plus,
   RotateCcw,
   Sparkles,
@@ -21,7 +24,9 @@ import {
   visibleStreamText,
   type AssistMessage,
 } from '../../assist'
+import { iconForPlugin, tileForPlugin } from '../../pluginMeta'
 import type { Plugin, Rule, TrialOutcome } from '../../types'
+import SelectMenu from '../SelectMenu.vue'
 
 interface ChatItem {
   id: number
@@ -240,7 +245,7 @@ async function send(text?: string, autoApply = false) {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
     e.preventDefault()
     void send()
   }
@@ -269,164 +274,212 @@ onBeforeUnmount(() => stop())
 
 <template>
   <div class="flex h-full flex-col">
-    <div class="mb-2.5 flex items-center gap-1.5 border-b border-line pb-2.5">
-      <span class="glyph-sm"><Sparkles :size="14" /></span>
-      <h3 class="mr-auto text-sm font-semibold">AI 规则助手</h3>
-      <button v-if="items.length" class="btn btn-ghost px-1.5" title="清空对话" aria-label="清空对话" @click="clear">
+    <div class="mb-3 flex items-center gap-2 border-b border-line pb-3">
+      <span class="icon-tile icon-tile-ai h-7 w-7 !rounded-lg">
+        <Sparkles :size="14" />
+      </span>
+      <div class="mr-auto min-w-0">
+        <h3 class="text-[14.5px] leading-tight font-semibold tracking-[-0.015em]">AI 规则助手</h3>
+      </div>
+      <button
+        v-if="items.length"
+        class="btn btn-ghost btn-icon !h-7 !w-7"
+        title="清空对话"
+        aria-label="清空对话"
+        @click="clear"
+      >
         <Trash2 :size="14" />
       </button>
-      <button class="btn btn-ghost px-1.5" title="收起（Esc）" aria-label="收起 AI 助手" @click="emit('close')">
+      <button
+        class="btn btn-ghost btn-icon !h-7 !w-7"
+        title="收起（Esc）"
+        aria-label="收起 AI 助手"
+        @click="emit('close')"
+      >
         <X :size="14" />
       </button>
     </div>
 
-    <div v-if="!aiInstances.length" class="flex flex-1 flex-col justify-center gap-4 px-1">
+    <div v-if="!aiInstances.length" class="flex flex-1 flex-col items-center justify-center gap-4 px-3 text-center">
+      <span class="icon-tile icon-tile-ai h-12 w-12"><Bot :size="22" /></span>
       <div class="space-y-1.5">
-        <p class="text-sm font-medium">还没有可用的 AI 接入</p>
+        <p class="text-sm font-semibold text-ink">还没有可用的 AI 接入</p>
         <p class="text-xs leading-relaxed text-mute">
           接入一个大模型或本地 AI 后，就可以直接用自然语言起草、修改和排查规则。助手只会修改当前草稿，不会自动保存。
         </p>
       </div>
-      <div v-if="aiPlugins.length" class="list">
+      <div v-if="aiPlugins.length" class="list w-full text-left">
         <button
           v-for="p in aiPlugins"
           :key="p.id"
-          class="row link flex w-full cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left"
+          class="row link flex w-full cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left"
           @click="emit('connect', p)"
         >
+          <span class="icon-tile h-8 w-8" :class="tileForPlugin(p)">
+            <component :is="iconForPlugin(p)" :size="15" />
+          </span>
           <span class="min-w-0 flex-1">
-            <span class="block text-sm font-medium">{{ p.name }}</span>
+            <span class="block text-sm font-medium text-ink">{{ p.name }}</span>
             <span class="block truncate text-xs text-mute">{{ p.description }}</span>
           </span>
-          <span class="btn shrink-0 px-2 py-1 text-xs"><Plus :size="12" />接入</span>
+          <span class="btn btn-sm shrink-0"><Plus :size="12" />接入</span>
         </button>
       </div>
-      <p v-else class="text-xs text-mute">没有检测到支持对话的 AI 插件，请先到「接入」页安装并配置一个 AI 插件。</p>
+      <div v-else class="flex flex-col items-center gap-3">
+        <p class="text-xs leading-relaxed text-mute">
+          当前没有检测到支持对话的 AI 插件，请先到「接入」页安装并配置一个 AI 插件。
+        </p>
+        <RouterLink to="/connections" class="btn btn-primary btn-sm"> 前往接入页<ArrowRight :size="13" /> </RouterLink>
+      </div>
     </div>
 
     <template v-else>
-      <div class="mb-2.5 flex items-center gap-2">
-        <select v-model="selectedId" class="input min-w-0 flex-1 !py-1 text-xs" aria-label="选择 AI 接入">
-          <option v-for="inst in aiInstances" :key="inst.id" :value="inst.id">
-            {{ inst.name }}{{ inst.status !== 'running' ? `（${inst.status === 'error' ? '异常' : '未运行'}）` : '' }}
-          </option>
-        </select>
+      <div class="mb-3 flex items-center gap-2">
+        <SelectMenu
+          v-model="selectedId"
+          size="xs"
+          class="min-w-0 flex-1"
+          aria-label="选择 AI 接入"
+          :options="
+            aiInstances.map((inst) => ({
+              value: inst.id,
+              label:
+                inst.name + (inst.status !== 'running' ? `（${inst.status === 'error' ? '异常' : '未运行'}）` : ''),
+            }))
+          "
+        />
         <span
           v-if="selectedInstance"
           class="dot shrink-0"
-          :class="selectedInstance.status === 'running' ? 'ok' : selectedInstance.status === 'error' ? 'bad' : ''"
+          :class="selectedInstance.status === 'running' ? 'ok live' : selectedInstance.status === 'error' ? 'bad' : ''"
           :title="selectedInstance.error || selectedInstance.status"
         />
       </div>
 
-      <div ref="listEl" class="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5 pb-2">
-        <div v-if="!items.length && !busy" class="space-y-3 pt-2">
-          <p class="text-xs leading-relaxed text-mute">
-            告诉我你想实现的自动化流程，或者想怎么修改当前画布。生成的改动只会写入草稿，确认后再保存。
-          </p>
-          <div class="space-y-1.5">
-            <p class="text-[11px] font-medium text-faint">试试这样说</p>
-            <button
-              v-for="s in suggestions"
-              :key="s"
-              type="button"
-              class="prompt-chip"
-              :disabled="!canSend"
-              @click="send(s)"
-            >
-              {{ s }}
-            </button>
-          </div>
-        </div>
-
-        <div
-          v-for="m in items"
-          :key="m.id"
-          class="flex flex-col gap-1.5"
-          :class="m.role === 'user' ? 'items-end' : 'items-start'"
-        >
-          <div
-            v-if="m.role === 'user'"
-            class="max-w-[88%] rounded-xl rounded-br-sm bg-accent px-3 py-2 text-[13px] whitespace-pre-wrap text-accent-fg"
-          >
-            {{ m.content }}
+      <div ref="listEl" class="min-h-0 flex-1 overflow-y-auto pr-0.5 pb-2">
+        <Transition name="swap" mode="out-in">
+          <div v-if="!items.length && !busy" key="empty" class="space-y-3 pt-1">
+            <div class="rounded-2xl border border-line bg-sunken/50 p-3.5">
+              <p class="text-xs leading-relaxed text-mute">
+                告诉我你想实现的自动化流程，或者想怎么修改当前画布。生成的改动只会写入草稿，确认后再保存。
+              </p>
+            </div>
+            <div class="space-y-1.5">
+              <p class="section-title px-1">试试这样说</p>
+              <button
+                v-for="s in suggestions"
+                :key="s"
+                type="button"
+                class="prompt-chip"
+                :disabled="!canSend"
+                @click="send(s)"
+              >
+                {{ s }}
+              </button>
+            </div>
           </div>
 
-          <div v-else class="w-full space-y-2">
-            <div v-if="m.error" class="rounded-lg border border-bad/35 bg-bad/8 px-3 py-2 text-xs text-bad">
-              {{ m.error }}
-            </div>
-            <div
-              v-else-if="m.content"
-              class="rounded-xl rounded-bl-sm bg-sunken px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap text-ink"
-            >
-              {{ m.content }}
-            </div>
-
-            <div
-              v-if="m.warnings?.length"
-              class="space-y-1 rounded-lg border border-warn/35 bg-warn/8 px-3 py-2 text-xs text-warn"
-            >
-              <div v-for="(w, idx) in m.warnings" :key="idx" class="flex items-start gap-1.5">
-                <AlertTriangle :size="13" class="mt-0.5 shrink-0" />
-                <span>{{ w }}</span>
-              </div>
-            </div>
-
-            <div v-if="m.rule" class="proposal-card">
-              <div class="flex items-center gap-2">
-                <span class="min-w-0 flex-1 truncate text-xs font-semibold">{{ m.rule.name || '规则草稿' }}</span>
-                <span v-if="m.repaired" class="chip text-[10.5px]">已自动修正</span>
-                <span v-if="m.applied" class="inline-flex items-center gap-1 text-[11px] font-medium text-ok">
-                  <Check :size="12" :stroke-width="2.5" />已应用
-                </span>
-              </div>
-              <ul v-if="m.diff?.length" class="mt-1.5 space-y-0.5 text-[11.5px] text-mute">
-                <li v-for="(line, i) in m.diff" :key="i">· {{ line }}</li>
-              </ul>
-              <div class="mt-2.5 flex items-center gap-1.5">
-                <button
-                  type="button"
-                  class="btn flex-1 !py-1 text-xs"
-                  :class="m.applied ? '' : 'btn-primary'"
-                  @click="applyItem(m)"
+          <div v-else key="chat" class="space-y-3">
+            <TransitionGroup name="item" tag="div" class="space-y-3">
+              <div
+                v-for="m in items"
+                :key="m.id"
+                class="flex flex-col gap-1.5"
+                :class="m.role === 'user' ? 'items-end' : 'items-start'"
+              >
+                <div
+                  v-if="m.role === 'user'"
+                  class="max-w-[88%] rounded-2xl rounded-br-sm bg-accent px-3.5 py-2 text-[13px] leading-relaxed whitespace-pre-wrap text-accent-fg shadow-xs"
                 >
-                  <template v-if="m.applied"><RotateCcw :size="12" />再次应用到画布</template>
-                  <template v-else><Check :size="12" />应用到画布</template>
-                </button>
-                <button
-                  v-if="m.applied"
-                  type="button"
-                  class="btn !px-2.5 !py-1 text-xs"
-                  title="拿历史事件或模拟事件试运行"
-                  @click="emit('tryRule')"
-                >
-                  <FlaskConical :size="12" />试运行
-                </button>
+                  {{ m.content }}
+                </div>
+
+                <div v-else class="w-full space-y-2">
+                  <div
+                    v-if="m.error"
+                    class="rounded-xl border border-bad/30 bg-bad-soft px-3.5 py-2.5 text-xs text-bad"
+                  >
+                    {{ m.error }}
+                  </div>
+                  <div
+                    v-else-if="m.content"
+                    class="rounded-2xl rounded-bl-sm border border-line/70 bg-sunken/75 px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap text-ink"
+                  >
+                    {{ m.content }}
+                  </div>
+
+                  <div
+                    v-if="m.warnings?.length"
+                    class="space-y-1 rounded-xl border border-warn/30 bg-warn-soft px-3.5 py-2.5 text-xs text-warn"
+                  >
+                    <div v-for="(w, idx) in m.warnings" :key="idx" class="flex items-start gap-1.5">
+                      <AlertTriangle :size="13" class="mt-0.5 shrink-0" />
+                      <span>{{ w }}</span>
+                    </div>
+                  </div>
+
+                  <div v-if="m.rule" class="proposal-card">
+                    <div class="flex items-center gap-2">
+                      <span class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{{
+                        m.rule.name || '规则草稿'
+                      }}</span>
+                      <span v-if="m.repaired" class="pill pill-accent !px-2 !py-0 !text-[10.5px]">已自动修正</span>
+                      <span v-if="m.applied" class="pill pill-ok !px-2 !py-0 !text-[10.5px]">
+                        <Check :size="11" :stroke-width="2.6" />已应用
+                      </span>
+                    </div>
+                    <ul v-if="m.diff?.length" class="mt-2 space-y-1 text-[11.5px] text-mute">
+                      <li v-for="(line, i) in m.diff" :key="i" class="flex items-start gap-1.5">
+                        <span class="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-ai/70" />
+                        <span>{{ line }}</span>
+                      </li>
+                    </ul>
+                    <div class="mt-3 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        class="btn btn-sm flex-1"
+                        :class="m.applied ? '' : 'btn-ai'"
+                        @click="applyItem(m)"
+                      >
+                        <template v-if="m.applied"><RotateCcw :size="12" />再次应用到画布</template>
+                        <template v-else><Check :size="12" />应用到画布</template>
+                      </button>
+                      <button
+                        v-if="m.applied"
+                        type="button"
+                        class="btn btn-sm"
+                        title="拿历史事件或模拟事件试运行"
+                        @click="emit('tryRule')"
+                      >
+                        <FlaskConical :size="12" />试运行
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </TransitionGroup>
+
+            <div v-if="busy" class="w-full space-y-2">
+              <div
+                v-if="streamView.text"
+                class="rounded-2xl rounded-bl-sm border border-line/70 bg-sunken/75 px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap text-ink"
+              >
+                {{ streamView.text }}<span class="stream-caret" aria-hidden="true" />
+              </div>
+              <div class="flex items-center gap-2 px-1 text-xs text-mute">
+                <LoaderCircle :size="14" class="spin shrink-0 text-ai" />
+                <span>{{ streamView.generatingRule ? '正在构建规则图…' : streamStatus || '正在思考…' }}</span>
               </div>
             </div>
           </div>
-        </div>
-
-        <div v-if="busy" class="w-full space-y-2">
-          <div
-            v-if="streamView.text"
-            class="rounded-xl rounded-bl-sm bg-sunken px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap text-ink"
-          >
-            {{ streamView.text }}
-          </div>
-          <div class="flex items-center gap-2 px-1 text-xs text-mute">
-            <span class="spinner" />
-            <span>{{ streamView.generatingRule ? '正在生成规则图…' : streamStatus || '正在思考…' }}</span>
-          </div>
-        </div>
+        </Transition>
       </div>
 
-      <div class="mt-2 border-t border-line pt-2.5">
+      <div class="mt-2 border-t border-line pt-3">
         <div
           v-if="trial"
-          class="mb-2 flex items-start gap-2 rounded-lg border px-2.5 py-2 text-[11.5px]"
-          :class="trialHasProblem ? 'border-bad/30 bg-bad/8 text-ink' : 'border-line bg-sunken text-mute'"
+          class="mb-2.5 flex items-start gap-2 rounded-xl border px-3 py-2 text-[11.5px]"
+          :class="trialHasProblem ? 'border-bad/30 bg-bad-soft text-ink' : 'border-line bg-sunken/70 text-mute'"
         >
           <span
             class="dot mt-1 !h-1.5 !w-1.5 shrink-0"
@@ -437,7 +490,7 @@ onBeforeUnmount(() => stop())
             <div v-if="trialHasProblem && canSend" class="flex items-center gap-2">
               <button
                 type="button"
-                class="inline-flex cursor-pointer items-center gap-1 rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent hover:opacity-85"
+                class="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-ai-soft px-2 py-0.5 text-[11px] font-medium text-ai transition-opacity hover:opacity-85"
                 @click="send('分析刚才试运行为什么没通过，并帮我修好')"
               >
                 <Sparkles :size="11" />分析并修复
@@ -453,7 +506,8 @@ onBeforeUnmount(() => stop())
             <X :size="13" />
           </button>
         </div>
-        <div class="composer">
+
+        <div class="composer ai-aura">
           <textarea
             ref="inputEl"
             v-model="draftText"
@@ -470,7 +524,7 @@ onBeforeUnmount(() => stop())
           <button
             v-if="busy"
             type="button"
-            class="btn btn-danger !px-2.5 !py-1.5"
+            class="btn btn-danger btn-icon !h-8 !w-8 !rounded-xl"
             title="停止生成"
             aria-label="停止生成"
             @click="stop"
@@ -480,13 +534,13 @@ onBeforeUnmount(() => stop())
           <button
             v-else
             type="button"
-            class="btn btn-primary !px-2.5 !py-1.5"
+            class="btn btn-ai btn-icon !h-8 !w-8 !rounded-xl"
             :disabled="!draftText.trim() || selectedInstance?.status !== 'running'"
             title="发送（Enter）"
             aria-label="发送"
             @click="send()"
           >
-            <ArrowUp :size="14" />
+            <ArrowUp :size="15" />
           </button>
         </div>
         <p class="mt-1.5 text-[11px] text-faint">Enter 发送 · Shift+Enter 换行 · 仅修改草稿，需手动保存</p>
@@ -496,36 +550,26 @@ onBeforeUnmount(() => stop())
 </template>
 
 <style scoped>
-.glyph-sm {
-  display: flex;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  border-radius: 7px;
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
-}
-
 .prompt-chip {
   display: block;
   width: 100%;
-  padding: 7px 10px;
+  padding: 8px 11px;
   border: 1px solid var(--color-line);
-  border-radius: 9px;
+  border-radius: 11px;
   background: var(--color-surface);
   font-size: 12.5px;
   text-align: left;
   color: var(--color-ink);
   cursor: pointer;
   transition:
-    border-color 0.12s,
-    background-color 0.12s;
+    border-color 0.16s var(--ease-smooth),
+    background-color 0.16s var(--ease-smooth),
+    transform 0.14s var(--ease-spring);
 }
 .prompt-chip:hover {
-  border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-line));
+  border-color: color-mix(in srgb, var(--color-ai) 45%, var(--color-line));
   background: var(--color-sunken);
+  transform: translateX(2px);
 }
 .prompt-chip:disabled {
   opacity: 0.45;
@@ -534,27 +578,23 @@ onBeforeUnmount(() => stop())
 }
 
 .proposal-card {
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--color-accent) 28%, var(--color-line));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--color-accent-soft) 35%, var(--color-surface));
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--color-ai) 28%, var(--color-line));
+  border-radius: 14px;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--color-ai-soft) 45%, var(--color-surface)),
+    var(--color-surface)
+  );
+  box-shadow: var(--card-edge);
 }
 
 .composer {
   display: flex;
   align-items: flex-end;
-  gap: 6px;
-  padding: 6px 6px 6px 10px;
-  border: 1px solid var(--color-line);
-  border-radius: 10px;
-  background: var(--color-surface);
-  transition:
-    border-color 0.12s,
-    box-shadow 0.12s;
-}
-.composer:focus-within {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 18%, transparent);
+  gap: 8px;
+  padding: 7px 7px 7px 12px;
+  border-radius: 14px;
 }
 .composer-input {
   flex: 1;
@@ -564,25 +604,11 @@ onBeforeUnmount(() => stop())
   border: none;
   background: transparent;
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--color-ink);
   outline: none;
 }
 .composer-input::placeholder {
-  color: color-mix(in srgb, var(--color-mute) 60%, transparent);
-}
-
-.spinner {
-  width: 12px;
-  height: 12px;
-  border: 1.5px solid var(--color-line);
-  border-top-color: var(--color-accent);
-  border-radius: 50%;
-  animation: spin 0.75s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
+  color: var(--color-faint);
 }
 </style>

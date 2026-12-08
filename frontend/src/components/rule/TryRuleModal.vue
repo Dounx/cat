@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId } from 'vue'
-import { RotateCcw, X } from 'lucide-vue-next'
+import { FlaskConical, Play, RotateCcw, ShieldCheck, X } from 'lucide-vue-next'
 import { useHub, clock, summarize } from '../../hub'
 import { post } from '../../api'
 import { useOverlay } from '../../composables/useOverlay'
@@ -17,6 +17,8 @@ import {
 } from '../../mockEvent'
 import { useEditor } from '../../editor/context'
 import type { Rule, Run, TrialOutcome } from '../../types'
+import SegmentedControl from '../SegmentedControl.vue'
+import SelectMenu from '../SelectMenu.vue'
 
 const props = defineProps<{ buildRule: () => Rule }>()
 const emit = defineEmits<{ done: [result: TrialOutcome]; close: [] }>()
@@ -179,50 +181,48 @@ async function tryOut() {
       tabindex="-1"
       class="pop flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden outline-none"
     >
-      <header class="flex items-center justify-between border-b border-line px-5 py-3">
-        <h2 :id="titleId" class="text-[15px] font-semibold">试运行</h2>
-        <button class="btn btn-ghost px-1.5" aria-label="关闭" @click="emit('close')"><X :size="16" /></button>
-      </header>
-      <div class="space-y-3.5 overflow-y-auto p-5">
-        <div class="seg w-full">
-          <button
-            type="button"
-            class="flex-1 justify-center"
-            :class="{ on: tryMode === 'history' }"
-            @click="tryMode = 'history'"
-          >
-            选择历史事件
-          </button>
-          <button
-            type="button"
-            class="flex-1 justify-center"
-            :class="{ on: tryMode === 'mock' }"
-            @click="tryMode = 'mock'"
-          >
-            模拟事件
-          </button>
+      <header class="flex items-center justify-between border-b border-line px-5 py-3.5">
+        <div class="flex items-center gap-2.5">
+          <span class="icon-tile icon-tile-accent h-7 w-7 !rounded-lg"><FlaskConical :size="14" /></span>
+          <h2 :id="titleId" class="text-[15.5px] font-semibold tracking-[-0.015em]">试运行</h2>
         </div>
+        <button class="btn btn-ghost btn-icon" aria-label="关闭" @click="emit('close')"><X :size="16" /></button>
+      </header>
+      <div class="space-y-4 overflow-y-auto p-5">
+        <SegmentedControl
+          v-model="tryMode"
+          full
+          :options="[
+            { value: 'history', label: '选择历史事件' },
+            { value: 'mock', label: '模拟事件' },
+          ]"
+        />
 
         <Transition name="swap" mode="out-in">
           <div v-if="tryMode === 'history'" key="history" class="space-y-3.5">
             <p class="text-sm text-mute">拿一条收到过的历史事件，把这条规则现在的样子跑一遍，不用先保存。</p>
             <div v-if="scopedEvents.length" class="space-y-2">
               <label class="label">用哪个事件</label>
-              <select v-model="testEventId" class="input">
-                <option value="">最近的一个</option>
-                <option v-for="e in scopedEvents" :key="e.id" :value="e.id">
-                  {{ clock(e.time) }} · {{ eventTitle(hub.plugins, e) }} · {{ summarize(e).slice(0, 50) }}
-                </option>
-              </select>
+              <SelectMenu
+                v-model="testEventId"
+                aria-label="选择历史事件"
+                :options="[
+                  { value: '', label: '最近的一个' },
+                  ...scopedEvents.map((e) => ({
+                    value: e.id,
+                    label: `${clock(e.time)} · ${eventTitle(hub.plugins, e)} · ${summarize(e).slice(0, 50)}`,
+                  })),
+                ]"
+              />
               <div class="flex justify-end">
-                <button type="button" class="btn btn-ghost text-xs" @click="cloneSelectedHistoryToMock">
+                <button type="button" class="btn btn-ghost btn-sm" @click="cloneSelectedHistoryToMock">
                   基于当前历史事件修改
                 </button>
               </div>
             </div>
-            <div v-else class="rounded-lg border border-dashed border-line bg-sunken/60 p-4 text-center">
+            <div v-else class="rounded-2xl border border-dashed border-line bg-sunken/50 p-5 text-center">
               <p class="text-sm text-mute">触发节点选的接入还没有收到过事件。</p>
-              <button type="button" class="btn mt-2.5 text-xs" @click="tryMode = 'mock'">改用模拟事件</button>
+              <button type="button" class="btn btn-sm mt-3" @click="tryMode = 'mock'">改用模拟事件</button>
             </div>
           </div>
 
@@ -230,15 +230,18 @@ async function tryOut() {
             <div class="grid grid-cols-2 gap-2.5">
               <div>
                 <label class="label">来源接入</label>
-                <select v-model="mockSource" class="input" @change="onMockSourceChange">
-                  <option value="">不指定（任意）</option>
-                  <option v-for="inst in sourceInstances" :key="inst.id" :value="inst.id">
-                    {{ inst.name || inst.id }}
-                  </option>
-                  <option v-if="mockSource && !sourceInstances.some((i) => i.id === mockSource)" :value="mockSource">
-                    {{ mockSource }}
-                  </option>
-                </select>
+                <SelectMenu
+                  v-model="mockSource"
+                  aria-label="来源接入"
+                  :options="[
+                    { value: '', label: '不指定（任意）' },
+                    ...sourceInstances.map((inst) => ({ value: inst.id, label: inst.name || inst.id })),
+                    ...(mockSource && !sourceInstances.some((i) => i.id === mockSource)
+                      ? [{ value: mockSource, label: mockSource }]
+                      : []),
+                  ]"
+                  @change="onMockSourceChange"
+                />
               </div>
               <div>
                 <label class="label">事件类型</label>
@@ -261,11 +264,11 @@ async function tryOut() {
             </div>
 
             <div>
-              <div class="mb-1 flex items-center justify-between">
+              <div class="mb-1.5 flex items-center justify-between">
                 <label class="label !mb-0">模拟事件 JSON</label>
                 <button
                   type="button"
-                  class="btn btn-ghost !px-1.5 !py-0.5 text-xs"
+                  class="btn btn-ghost btn-sm"
                   title="按当前来源和事件类型重新生成示例"
                   @click="resetMockSample()"
                 >
@@ -279,33 +282,42 @@ async function tryOut() {
                 spellcheck="false"
                 @input="mockDirty = true"
               />
-              <p v-if="mockParsed.error" class="mt-1 text-xs text-bad">{{ mockParsed.error }}</p>
-              <p v-else class="mt-1 text-xs text-mute">模拟事件仅用于本次试运行，不会写入事件历史。</p>
+              <p v-if="mockParsed.error" class="mt-1.5 text-xs text-bad">{{ mockParsed.error }}</p>
+              <p v-else class="mt-1.5 text-xs text-mute">模拟事件仅用于本次试运行，不会写入事件历史。</p>
             </div>
           </div>
         </Transition>
 
-        <div class="rounded-xl border border-line bg-sunken/50 p-3">
+        <div class="rounded-2xl border border-line bg-sunken/45 p-3.5">
           <label class="flex cursor-pointer items-center justify-between gap-3">
-            <span>
-              <span class="block text-sm font-medium text-ink">仅演练（不真实执行动作）</span>
-              <span class="block text-xs text-mute">校验触发、条件分支与参数模板渲染，避免误发消息或请求</span>
+            <span class="flex items-start gap-2.5">
+              <span
+                class="icon-tile mt-0.5 h-7 w-7 !rounded-lg"
+                :class="dryRun ? 'icon-tile-accent' : 'icon-tile-warn'"
+              >
+                <ShieldCheck v-if="dryRun" :size="14" />
+                <Play v-else :size="14" />
+              </span>
+              <span>
+                <span class="block text-sm font-medium text-ink">仅演练（不真实执行动作）</span>
+                <span class="block text-xs text-mute">校验触发、条件分支与参数模板渲染，避免误发消息或请求</span>
+              </span>
             </span>
             <input v-model="dryRun" type="checkbox" aria-label="仅演练（不真实执行动作）" />
           </label>
         </div>
 
-        <p v-if="dryRun" class="rounded-lg bg-accent-soft px-3 py-2 text-xs text-accent">
+        <p v-if="dryRun" class="rounded-xl bg-accent-soft px-3.5 py-2.5 text-xs leading-relaxed text-accent">
           演练模式：动作与模型判断不会真实调用，也不会写入运行记录；完成后点亮起节点可查看渲染后的参数。
         </p>
-        <p v-else class="rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn">
+        <p v-else class="rounded-xl bg-warn-soft px-3.5 py-2.5 text-xs leading-relaxed text-warn">
           真实执行：动作会真的执行——消息会发出去，AI 会被调用，HTTP 请求和脚本会运行。
         </p>
       </div>
-      <footer class="flex justify-end gap-2 border-t border-line px-5 py-3">
+      <footer class="flex justify-end gap-2 border-t border-line bg-sunken/35 px-5 py-3">
         <button class="btn" @click="emit('close')">取消</button>
         <button class="btn btn-primary" :disabled="!canTry" @click="tryOut">
-          {{ tryBusy ? '运行中…' : '试运行' }}
+          <FlaskConical :size="14" />{{ tryBusy ? '运行中…' : '试运行' }}
         </button>
       </footer>
     </section>

@@ -48,6 +48,17 @@ function topOverlay(): OverlayEntry | undefined {
   return undefined
 }
 
+function topTrappedOverlay(): OverlayEntry | undefined {
+  for (let i = stack.length - 1; i >= 0; i--) {
+    if (stack[i].trapFocus && isInteractiveOverlay(stack[i])) return stack[i]
+  }
+  return undefined
+}
+
+export function hasBlockingOverlay(): boolean {
+  return !!topTrappedOverlay()
+}
+
 function onGlobalKeydown(e: KeyboardEvent) {
   if (e.isComposing || e.keyCode === 229) return
   const top = topOverlay()
@@ -58,8 +69,10 @@ function onGlobalKeydown(e: KeyboardEvent) {
     top.onEscape()
     return
   }
-  if (e.key !== 'Tab' || !top.trapFocus) return
-  const root = top.el.value
+  if (e.key !== 'Tab') return
+  const trapped = topTrappedOverlay()
+  if (!trapped) return
+  const root = trapped.el.value
   if (!root) return
   const list = visibleFocusables(root)
   if (!list.length) {

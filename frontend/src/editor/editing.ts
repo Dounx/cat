@@ -19,6 +19,7 @@ import { EXPR, ROWS } from './picking'
 interface Canvas {
   center(): Point
   fit(): void
+  animateFrom?(snapshot: Record<string, Point>): void
 }
 
 export function useGraphEditing(editor: Editor, canvas: Ref<Canvas | undefined>) {
@@ -112,7 +113,9 @@ export function useGraphEditing(editor: Editor, canvas: Ref<Canvas | undefined>)
     hub.notify('已复制节点')
   }
   function tidy() {
+    const before = Object.fromEntries(doc.nodes.map((n) => [n.id, { x: n.x, y: n.y }]))
     layout(doc)
+    canvas.value?.animateFrom?.(before)
     nextTick(() => canvas.value?.fit())
   }
 

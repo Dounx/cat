@@ -6,6 +6,7 @@ import type { Schema } from '../types'
 import VarPicker, { type VarGroup } from './VarPicker.vue'
 import TemplateInput from './TemplateInput.vue'
 import MultiPick, { type Choice } from './MultiPick.vue'
+import SelectMenu from './SelectMenu.vue'
 
 export interface Picks {
   conversation?: VarGroup[]
@@ -212,13 +213,13 @@ function blurJSON(key: string) {
 </script>
 
 <template>
-  <div class="space-y-3">
+  <div class="space-y-3.5">
     <div v-for="[key, s] in fields" :key="key">
-      <div v-if="kind(s) !== 'boolean'" class="mb-1 flex items-center justify-between">
+      <div v-if="kind(s) !== 'boolean'" class="mb-1.5 flex items-center justify-between gap-2">
         <label class="label !mb-0">
           {{ s.title || key }}<span v-if="required.has(key)" class="text-bad"> *</span>
         </label>
-        <span class="flex items-center">
+        <span class="flex items-center gap-0.5">
           <VarPicker
             v-if="picksFor(key, s) && s['x-pick'] === 'option'"
             :groups="picksFor(key, s)!"
@@ -238,27 +239,33 @@ function blurJSON(key: string) {
           <VarPicker v-if="pickable(s)" :groups="variables!" @pick="els[key]?.insert($event)" />
         </span>
       </div>
-      <select
+      <SelectMenu
         v-if="kind(s) === 'enum'"
-        class="input"
-        :value="modelValue[key] ?? s.default ?? ''"
-        @change="set(key, ($event.target as HTMLSelectElement).value)"
-      >
-        <option v-if="!required.has(key) && s.default === undefined" value="">（默认）</option>
-        <option v-for="(o, i) in s.enum" :key="o" :value="o">{{ enumTitle(s, i) }}</option>
-      </select>
+        :aria-label="s.title || key"
+        :model-value="String(modelValue[key] ?? s.default ?? '')"
+        :options="[
+          ...(!required.has(key) && s.default === undefined ? [{ value: '', label: '（默认）' }] : []),
+          ...(s.enum || []).map((o, i) => ({ value: o, label: enumTitle(s, i) })),
+        ]"
+        @update:model-value="set(key, $event)"
+      />
       <div v-else-if="kind(s) === 'choice'" class="list">
-        <label v-for="(o, i) in s.enum" :key="o" class="row link flex cursor-pointer items-start gap-3 px-3 py-2">
+        <label
+          v-for="(o, i) in s.enum"
+          :key="o"
+          class="row link flex cursor-pointer items-start gap-3 px-3.5 py-2.5"
+          :class="(modelValue[key] ?? s.default) === o ? 'bg-accent-soft/45' : ''"
+        >
           <input
             type="radio"
-            class="mt-1"
+            class="mt-0.5"
             :name="`${formId}-${key}`"
             :checked="(modelValue[key] ?? s.default) === o"
             @change="set(key, o)"
           />
           <div class="min-w-0 flex-1">
             <div class="text-sm font-medium text-ink">{{ enumTitle(s, i) }}</div>
-            <div v-if="s['x-enum-notes']?.[i]" class="text-xs text-mute">{{ s['x-enum-notes'][i] }}</div>
+            <div v-if="s['x-enum-notes']?.[i]" class="mt-0.5 text-xs text-mute">{{ s['x-enum-notes'][i] }}</div>
           </div>
         </label>
       </div>
@@ -270,13 +277,13 @@ function blurJSON(key: string) {
         :empty="refused[key]"
         @update:model-value="set(key, $event)"
       />
-      <label v-else-if="kind(s) === 'boolean'" class="flex cursor-pointer items-center gap-2 text-sm">
+      <label v-else-if="kind(s) === 'boolean'" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
         <input
           type="checkbox"
           :checked="modelValue[key] ?? s.default ?? false"
           @change="set(key, ($event.target as HTMLInputElement).checked)"
         />
-        {{ s.title || key }}
+        <span>{{ s.title || key }}</span>
       </label>
       <input
         v-else-if="kind(s) === 'number'"
@@ -295,7 +302,7 @@ function blurJSON(key: string) {
       />
       <template v-else-if="kind(s) === 'json'">
         <textarea
-          class="input font-mono text-xs"
+          class="input font-mono text-xs leading-relaxed"
           :class="{ '!border-bad': jsonErrors[key] }"
           rows="3"
           :value="showJSON(key, s)"
@@ -303,7 +310,7 @@ function blurJSON(key: string) {
           @input="setJSON(key, ($event.target as HTMLTextAreaElement).value)"
           @blur="blurJSON(key)"
         />
-        <p v-if="jsonErrors[key]" class="mt-1 text-xs text-bad">{{ jsonErrors[key] }}</p>
+        <p v-if="jsonErrors[key]" class="mt-1.5 text-xs text-bad">{{ jsonErrors[key] }}</p>
       </template>
       <TemplateInput
         v-else-if="pickable(s)"
@@ -316,7 +323,7 @@ function blurJSON(key: string) {
       />
       <textarea
         v-else-if="kind(s) === 'textarea'"
-        class="input font-mono text-xs"
+        class="input font-mono text-xs leading-relaxed"
         rows="3"
         :value="show(key, s)"
         @input="setText(key, s, ($event.target as HTMLTextAreaElement).value)"
@@ -330,7 +337,7 @@ function blurJSON(key: string) {
         autocomplete="off"
         @input="setText(key, s, ($event.target as HTMLInputElement).value)"
       />
-      <p v-if="s.description" class="mt-1 text-xs text-mute">{{ s.description }}</p>
+      <p v-if="s.description" class="mt-1 text-xs leading-relaxed text-mute">{{ s.description }}</p>
     </div>
     <p v-if="!fields.length" class="text-xs text-mute">无需配置。</p>
   </div>

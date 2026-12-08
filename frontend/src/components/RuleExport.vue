@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
-import { Check, Copy, Download, X } from 'lucide-vue-next'
+import { AlertTriangle, Check, Copy, Download, X } from 'lucide-vue-next'
 import { useHub } from '../hub'
 import { exportRule, fileName } from '../share'
 import type { Rule } from '../types'
@@ -27,32 +27,39 @@ function download() {
 </script>
 
 <template>
-  <div class="scrim fixed inset-0 z-50 flex items-start justify-center p-4 pt-[10vh]" @click.self="emit('close')">
+  <div class="scrim fixed inset-0 z-50 flex items-start justify-center p-4 pt-[9vh]" @click.self="emit('close')">
     <section
       ref="panelEl"
       role="dialog"
       aria-modal="true"
       :aria-labelledby="titleId"
       tabindex="-1"
-      class="pop flex max-h-[78vh] w-full max-w-xl flex-col overflow-hidden outline-none"
+      class="pop flex max-h-[80vh] w-full max-w-xl flex-col overflow-hidden outline-none"
     >
-      <header class="flex items-center gap-2 border-b border-line px-4 py-3">
-        <h2 :id="titleId" class="mr-auto text-[15px] font-semibold">导出规则</h2>
-        <button class="btn btn-ghost px-1.5" aria-label="关闭" @click="emit('close')"><X :size="16" /></button>
+      <header class="flex items-center gap-2 border-b border-line px-5 py-3.5">
+        <h2 :id="titleId" class="mr-auto text-[15.5px] font-semibold tracking-[-0.015em]">导出规则</h2>
+        <button class="btn btn-ghost btn-icon" aria-label="关闭" @click="emit('close')"><X :size="16" /></button>
       </header>
-      <div class="flex min-h-0 flex-1 flex-col gap-3 p-4">
+      <div class="flex min-h-0 flex-1 flex-col gap-3.5 p-5">
         <p class="text-sm text-mute">
           把下面这段发给别人，或存成文件；对方在「规则」页点「导入」，选自己的接入来顶替你的，就得到同一条规则。
         </p>
-        <textarea class="input min-h-48 flex-1 font-mono text-xs" readonly :value="text" />
-        <p class="text-xs text-warn">
-          节点里填的内容会原样带上：地址、请求头里的密钥、会话
-          ID、提示词。发出去之前看一眼，该删的先删。接入本身的密钥不在里面。
-        </p>
+        <textarea class="input min-h-52 flex-1 font-mono text-xs leading-relaxed" readonly :value="text" />
+        <div
+          class="flex items-start gap-2.5 rounded-xl border border-warn/25 bg-warn-soft px-3.5 py-2.5 text-xs text-warn"
+        >
+          <AlertTriangle :size="14" class="mt-0.5 shrink-0" />
+          <p class="leading-relaxed">
+            节点里填的内容会原样带上：地址、请求头里的密钥、会话
+            ID、提示词。发出去之前看一眼，该删的先删。接入本身的密钥不在里面。
+          </p>
+        </div>
         <div class="flex justify-end gap-2">
           <button class="btn" @click="download"><Download :size="14" />存成文件</button>
           <button class="btn btn-primary" @click="copy">
-            <component :is="copied ? Check : Copy" :size="14" />{{ copied ? '已复制' : '复制' }}
+            <Check v-if="copied" :size="14" class="tick" />
+            <Copy v-else :size="14" />
+            {{ copied ? '已复制' : '复制' }}
           </button>
         </div>
       </div>
