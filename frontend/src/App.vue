@@ -5,9 +5,7 @@ import {
   Activity,
   AlertCircle,
   ArrowUpCircle,
-  Check,
   CheckCircle2,
-  ChevronUp,
   KeyRound,
   Monitor,
   Moon,
@@ -21,7 +19,7 @@ import {
   Workflow,
   X,
 } from 'lucide-vue-next'
-import { UPDATE_CHANNELS, clock, useHub } from './hub'
+import { useHub } from './hub'
 import { post } from './api'
 import { useTheme } from './composables/useTheme'
 import { hasBlockingOverlay, useOverlay } from './composables/useOverlay'
@@ -66,19 +64,14 @@ function placeIndicators(animate = true) {
 watch(
   () => route.path,
   () => {
-    updateMenuOpen.value = false
     void nextTick(() => placeIndicators(true))
   },
 )
-watch(commandOpen, (on) => {
-  if (on) updateMenuOpen.value = false
-})
 watch(
   () => hub.needAuth,
   (need) => {
     if (need) {
       commandOpen.value = false
-      updateMenuOpen.value = false
     }
   },
 )
@@ -106,8 +99,6 @@ const themeTitle = computed(() =>
       : '外观：跟随系统（点击切换）',
 )
 
-const updateMenuOpen = ref(false)
-const updateMenuEl = ref<HTMLElement | null>(null)
 const downloaded = computed(() => {
   const { done = 0, total = 0 } = hub.update
   return total > 0 ? ` ${Math.floor((done / total) * 100)}%` : ''
@@ -116,15 +107,6 @@ const downloadPct = computed(() => {
   const { done = 0, total = 0 } = hub.update
   return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : -1
 })
-const channelLabel = computed(() => (hub.update.channel === 'stable' ? '稳定版' : '最新版'))
-const onMainBuild = computed(() => hub.update.version.includes('-main.'))
-
-function onOutsidePointer(e: PointerEvent) {
-  if (!updateMenuOpen.value) return
-  if (updateMenuEl.value && !updateMenuEl.value.contains(e.target as Node)) {
-    updateMenuOpen.value = false
-  }
-}
 
 function onGlobalKey(e: KeyboardEvent) {
   if (e.isComposing || e.keyCode === 229) return
@@ -133,10 +115,6 @@ function onGlobalKey(e: KeyboardEvent) {
     if (!commandOpen.value && hasBlockingOverlay()) return
     e.preventDefault()
     commandOpen.value = !commandOpen.value
-    return
-  }
-  if (e.key === 'Escape' && updateMenuOpen.value) {
-    updateMenuOpen.value = false
   }
 }
 
@@ -152,11 +130,6 @@ function onResize() {
   placeIndicators(false)
 }
 
-async function applyUpdate() {
-  updateMenuOpen.value = false
-  await hub.applyUpdate()
-}
-
 async function login() {
   loginError.value = ''
   try {
@@ -170,7 +143,6 @@ async function login() {
 onMounted(() => {
   void hub.init()
   window.addEventListener('resize', onResize)
-  document.addEventListener('pointerdown', onOutsidePointer)
   document.addEventListener('keydown', onGlobalKey)
   document.addEventListener('click', onDesktopLinkClick)
   router.isReady().then(() => nextTick(() => placeIndicators(false)))
@@ -179,7 +151,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
-  document.removeEventListener('pointerdown', onOutsidePointer)
   document.removeEventListener('keydown', onGlobalKey)
   document.removeEventListener('click', onDesktopLinkClick)
 })
@@ -306,7 +277,7 @@ onBeforeUnmount(() => {
                 type="button"
                 class="btn btn-primary btn-sm mt-2 w-full"
                 :disabled="hub.applyingUpdate"
-                @click="applyUpdate"
+                @click="hub.applyUpdate()"
               >
                 <ArrowUpCircle :size="13" />立即更新并重启
               </button>
@@ -343,152 +314,20 @@ onBeforeUnmount(() => {
           </div>
         </Transition>
 
-        <div class="rounded-xl border border-line/80 bg-surface/75 p-2.5 shadow-2xs">
-          <div class="flex items-center justify-between gap-2 text-xs">
-            <span
-              class="flex min-w-0 items-center gap-2 text-ink"
-              :title="
-                !hub.connected
-                  ? '正在尝试重新连接'
-                  : hub.paused
-                    ? '已暂停规则执行，接入仍在线并照常记录事件'
-                    : '收到的事件和规则的执行结果会实时出现'
-              "
-            >
-              <span class="dot" :class="!hub.connected ? 'bad live' : hub.paused ? 'warn' : 'ok live'" />
-              <span class="truncate font-medium">
-                {{ !hub.connected ? '连接已断开' : hub.paused ? '已暂停' : '实时连接中' }}
-              </span>
-            </span>
-
-            <div v-if="hub.update.state !== 'off'" ref="updateMenuEl" class="relative shrink-0">
-              <button
-                type="button"
-                class="flex cursor-pointer items-center gap-0.5 rounded-md px-1.5 py-0.5 font-mono text-[11px] text-mute tabular-nums transition-colors hover:bg-[var(--hover)] hover:text-ink"
-                :title="`当前版本 ${hub.update.version}${hub.update.channel ? `（${channelLabel}）` : ''}，点击管理更新`"
-                :aria-expanded="updateMenuOpen"
-                aria-haspopup="menu"
-                @click="updateMenuOpen = !updateMenuOpen"
-              >
-                <span class="max-w-22 truncate">{{ hub.checkingUpdate ? '检查中…' : hub.update.version }}</span>
-                <ChevronUp
-                  :size="11"
-                  class="shrink-0 opacity-70 transition-transform duration-200 ease-glide"
-                  :class="{ 'rotate-180': !updateMenuOpen }"
-                />
-              </button>
-
-              <Transition name="popover">
-                <div v-if="updateMenuOpen" class="pop absolute bottom-full left-0 z-50 mb-2.5 w-72 p-3.5 text-xs">
-                  <div class="flex items-center justify-between gap-2 pb-3">
-                    <div class="min-w-0">
-                      <div class="text-[11px] text-mute">当前版本</div>
-                      <div class="truncate font-mono text-xs font-medium text-ink" :title="hub.update.version">
-                        {{ hub.update.version }}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      class="btn btn-sm"
-                      :disabled="
-                        hub.checkingUpdate || hub.update.state === 'downloading' || hub.update.state === 'restarting'
-                      "
-                      @click="hub.checkUpdate()"
-                    >
-                      <RefreshCw :size="12" :class="{ spin: hub.checkingUpdate }" />
-                      {{ hub.checkingUpdate ? '检查中' : '检查更新' }}
-                    </button>
-                  </div>
-
-                  <div v-if="hub.update.channel" class="border-t border-line pt-2.5">
-                    <div class="mb-1.5 flex items-center justify-between">
-                      <span class="text-[11px] font-medium text-mute">更新通道</span>
-                      <span v-if="hub.update.channel_locked" class="text-[11px] text-faint">已由启动参数固定</span>
-                    </div>
-                    <div class="space-y-1">
-                      <button
-                        v-for="ch in UPDATE_CHANNELS"
-                        :key="ch.id"
-                        type="button"
-                        class="flex w-full cursor-pointer items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-[var(--hover)] disabled:cursor-default disabled:opacity-60"
-                        :class="hub.update.channel === ch.id ? 'bg-accent-soft/75 text-ink' : 'text-ink'"
-                        :disabled="
-                          hub.update.channel_locked || hub.switchingChannel || hub.update.state === 'restarting'
-                        "
-                        @click="hub.selectUpdateChannel(ch.id)"
-                      >
-                        <div class="min-w-0">
-                          <div class="font-medium">{{ ch.label }}</div>
-                          <div class="text-[11px] text-mute">{{ ch.desc }}</div>
-                        </div>
-                        <Check v-if="hub.update.channel === ch.id" :size="14" class="mt-0.5 shrink-0 text-accent" />
-                      </button>
-                    </div>
-                    <p v-if="hub.update.channel === 'stable' && onMainBuild" class="mt-2 text-[11px] text-mute">
-                      切回稳定版不会降级，将等待下一个更高版本的正式标签发布后更新。
-                    </p>
-                  </div>
-
-                  <div
-                    v-if="
-                      hub.checkingUpdate ||
-                      hub.update.state === 'ready' ||
-                      hub.update.state === 'downloading' ||
-                      hub.update.state === 'restarting' ||
-                      hub.update.state === 'failed' ||
-                      hub.update.state === 'manual' ||
-                      (hub.update.state === 'current' && hub.update.checked_at)
-                    "
-                    class="mt-2.5 border-t border-line pt-2.5"
-                  >
-                    <p v-if="hub.checkingUpdate && hub.update.state !== 'ready'" class="text-[11px] text-mute">
-                      正在检查更新…
-                    </p>
-                    <button
-                      v-else-if="hub.update.state === 'ready'"
-                      type="button"
-                      class="btn btn-primary btn-sm w-full"
-                      :disabled="hub.applyingUpdate"
-                      @click="applyUpdate"
-                    >
-                      <ArrowUpCircle :size="13" />更新到 {{ hub.update.latest }}
-                    </button>
-                    <p v-else-if="hub.update.state === 'downloading'" class="text-[11px] text-mute">
-                      正在下载 {{ hub.update.latest }}{{ downloaded }}
-                    </p>
-                    <p v-else-if="hub.update.state === 'restarting'" class="text-[11px] text-mute">正在重新启动…</p>
-                    <a
-                      v-else-if="hub.update.state === 'manual'"
-                      class="flex items-center gap-1 text-accent hover:underline"
-                      :href="hub.update.notes"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      <ArrowUpCircle :size="13" />有新版本 {{ hub.update.latest }}，点击前往下载
-                    </a>
-                    <p v-else-if="hub.update.state === 'failed'" class="text-[11px] text-bad">
-                      {{ hub.update.reason || '检查更新失败' }}
-                    </p>
-                    <p
-                      v-else-if="hub.update.state === 'current' && hub.update.checked_at"
-                      class="text-[11px] text-mute"
-                    >
-                      已是最新版本 · 上次检查 {{ clock(hub.update.checked_at) }}
-                    </p>
-                    <p v-if="hub.checkingUpdate && hub.update.state === 'ready'" class="mt-1.5 text-[11px] text-mute">
-                      正在检查更新…
-                    </p>
-                  </div>
-                </div>
-              </Transition>
-            </div>
-            <span
-              v-else-if="hub.update.version && hub.update.version !== 'dev'"
-              class="font-mono text-[11px] text-mute tabular-nums"
-            >
-              {{ hub.update.version }}
-            </span>
-          </div>
+        <div
+          class="flex items-center gap-2 rounded-xl border border-line/80 bg-surface/75 p-2.5 text-xs text-ink shadow-2xs"
+          :title="
+            !hub.connected
+              ? '正在尝试重新连接'
+              : hub.paused
+                ? '已暂停规则执行，接入仍在线并照常记录事件'
+                : '收到的事件和规则的执行结果会实时出现'
+          "
+        >
+          <span class="dot" :class="!hub.connected ? 'bad live' : hub.paused ? 'warn' : 'ok live'" />
+          <span class="truncate font-medium">
+            {{ !hub.connected ? '连接已断开' : hub.paused ? '已暂停' : '实时连接中' }}
+          </span>
         </div>
       </div>
     </aside>
@@ -536,7 +375,7 @@ onBeforeUnmount(() => {
           class="btn btn-primary btn-sm !px-2 !text-[11px]"
           :disabled="hub.applyingUpdate"
           :title="`更新到 ${hub.update.latest}`"
-          @click="applyUpdate"
+          @click="hub.applyUpdate()"
         >
           <ArrowUpCircle :size="13" />更新
         </button>
