@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -58,11 +59,17 @@ func main() {
 	wails := application.New(application.Options{
 		Name: "Cat",
 		Icon: appIcon,
-		Mac:  application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
+		Mac: application.MacOptions{
+			ActivationPolicy: application.ActivationPolicyAccessory,
+			ApplicationShouldTerminateAfterLastWindowClosed: false,
+		},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID:               instanceID,
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) { show() },
 		},
+	})
+	wails.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
+		show()
 	})
 
 	var secrets engine.Secrets
@@ -123,6 +130,14 @@ func main() {
 		window.Hide()
 		e.Cancel()
 	})
+	if !*hidden {
+		var focusOnce sync.Once
+		window.OnWindowEvent(events.Mac.WebViewDidFinishNavigation, func(*application.WindowEvent) {
+			focusOnce.Do(func() {
+				window.Focus()
+			})
+		})
+	}
 
 	tray := wails.SystemTray.New()
 	if runtime.GOOS == "darwin" {
