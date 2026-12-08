@@ -48,12 +48,13 @@ func main() {
 	windowShown.Store(!*hidden)
 	show := func() {
 		if window != nil {
+			windowShown.Store(true)
+			setWindowActivationPolicy(true)
 			if window.IsMinimised() {
 				window.UnMinimise()
 			}
 			window.Show()
 			window.Focus()
-			windowShown.Store(true)
 		}
 	}
 
@@ -65,7 +66,7 @@ func main() {
 		Name: "Cat",
 		Icon: appIcon,
 		Mac: application.MacOptions{
-			ActivationPolicy: application.ActivationPolicyAccessory,
+			ActivationPolicy: initialActivationPolicy(*hidden),
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 		SingleInstance: &application.SingleInstanceOptions{
@@ -155,13 +156,16 @@ func main() {
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		window.Hide()
 		windowShown.Store(false)
+		setWindowActivationPolicy(false)
 		e.Cancel()
 	})
 	if !*hidden {
 		var focusOnce sync.Once
 		window.OnWindowEvent(events.Mac.WebViewDidFinishNavigation, func(*application.WindowEvent) {
 			focusOnce.Do(func() {
-				window.Focus()
+				if windowShown.Load() {
+					window.Focus()
+				}
 			})
 		})
 	}
@@ -258,6 +262,13 @@ func main() {
 		slog.Error("cat stopped", "err", err)
 		os.Exit(1)
 	}
+}
+
+func initialActivationPolicy(hidden bool) application.ActivationPolicy {
+	if hidden {
+		return application.ActivationPolicyAccessory
+	}
+	return application.ActivationPolicyRegular
 }
 
 func envOr(key, def string) string {

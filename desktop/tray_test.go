@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/dounx/cat/core/engine"
 	"github.com/dounx/cat/core/plugin"
 	"github.com/dounx/cat/core/store"
@@ -109,5 +111,14 @@ func TestStatusDotPNG(t *testing.T) {
 	_, _, _, cornerA := img.At(0, 0).RGBA()
 	if centerA == 0 || cornerA != 0 {
 		t.Fatalf("unexpected alpha center=%d corner=%d", centerA, cornerA)
+	}
+}
+
+func TestInitialActivationPolicy(t *testing.T) {
+	if got := initialActivationPolicy(false); got != application.ActivationPolicyRegular {
+		t.Fatalf("initialActivationPolicy(false) = %v, want regular", got)
+	}
+	if got := initialActivationPolicy(true); got != application.ActivationPolicyAccessory {
+		t.Fatalf("initialActivationPolicy(true) = %v, want accessory", got)
 	}
 }
