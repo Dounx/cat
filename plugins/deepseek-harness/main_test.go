@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,18 +19,8 @@ func fakeDeepSeek(t *testing.T) *httptest.Server {
 			w.WriteHeader(401)
 			return
 		}
-		switch r.URL.Path {
-		case "/models":
+		if r.URL.Path == "/models" {
 			w.Write([]byte(`{"data":[{"id":"deepseek-v4-pro","name":"DeepSeek-V4-Pro"}]}`))
-		case "/chat/completions":
-			var body struct {
-				Model    string              `json:"model"`
-				Messages []map[string]string `json:"messages"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{"message": map[string]any{
-				"role": "assistant", "content": body.Model + " saw " + string(rune('0'+len(body.Messages))) + " messages",
-			}}}})
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -84,67 +73,17 @@ func TestHarnessMissingCredential(t *testing.T) {
 	}
 }
 
-func TestAPIMode(t *testing.T) {
-	srv := fakeDeepSeek(t)
-	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"mode": "api", "api_key": "sk-good", "api_base": srv.URL}})
-	if err := h.Start(); err != nil {
-		t.Fatal(err)
-	}
-	ev := &cat.Event{Source: "qq", Conversation: &cat.Conversation{ID: "g1"}, Actor: &cat.Actor{ID: "u"}}
-	out, err := h.Invoke("chat", map[string]any{"prompt": "hi"}, ev)
-	if err != nil || out["text"] != "deepseek-flash saw 1 messages" {
-		t.Fatalf("first: %v %v", out, err)
-	}
-	out, _ = h.Invoke("chat", map[string]any{"prompt": "again"}, ev)
-	if out["text"] != "deepseek-flash saw 3 messages" {
-		t.Fatalf("second turn should include history: %v", out)
-	}
-	if opts, err := h.Options("chat", "model"); err != nil || len(opts) != 1 || opts[0].Value != "deepseek-v4-pro" {
-		t.Fatalf("options: %+v %v", opts, err)
-	}
-	out, _ = h.Invoke("chat", map[string]any{"prompt": "more", "model": "deepseek-v4-pro"}, ev)
-	if out["text"] != "deepseek-v4-pro saw 5 messages" {
-		t.Fatalf("the action's model should answer: %v", out)
-	}
-}
-
-func TestClaudeCodeMode(t *testing.T) {
-	bin := faketest.Bin(t, "claude")
-	calls := faketest.Log(t)
-	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{
-		"api_key": "sk-good", "mode": "claude-desktop", "bin": bin,
-	}})
-	if err := h.Start(); err != nil {
-		t.Fatal(err)
-	}
-	member := &cat.Event{Source: "qq", Conversation: &cat.Conversation{ID: "g1"}, Actor: &cat.Actor{ID: "u1"}}
-	out, err := h.Invoke("chat", map[string]any{"prompt": "hi", "model": "deepseek-v4-pro"}, member)
-	if err != nil || out["text"] != "reply 1" {
-		t.Fatalf("chat: %v %v", out, err)
-	}
-	joined := strings.Join(calls(), "\n")
-	if !strings.Contains(joined, "ENV:https://api.deepseek.com/anthropic|sk-good|deepseek-v4-pro") {
-		t.Fatalf("Claude Code was not pointed at DeepSeek:\n%s", joined)
-	}
-	if !strings.Contains(joined, "--model deepseek-v4-pro") {
-		t.Fatalf("model flag missing:\n%s", joined)
-	}
-	if _, err := h.Invoke("chat", map[string]any{"prompt": "hi", "model": "deepseek-flash", "new_session": true}, member); err != nil {
-		t.Fatal(err)
-	}
-	own := strings.Join(calls()[4:], "\n")
-	if !strings.Contains(own, "--model deepseek-flash") || !strings.Contains(own, "ENV:https://api.deepseek.com/anthropic|sk-good|deepseek-flash") {
-		t.Fatalf("the action's model should drive Claude Code:\n%s", own)
-	}
-}
-
 func TestSetupValidatesKey(t *testing.T) {
 	srv := fakeDeepSeek(t)
+	home := t.TempDir()
+	t.Setenv("DSH_HOME", home)
+	t.Setenv("DEEPSEEK_API_KEY", "")
+	bin := faketest.Bin(t, "dsh")
+	faketest.Log(t)
 	h := cattest.New(t, New(), cattest.Options{})
-	h.Answers <- map[string]any{"mode": "api"}
-	h.Answers <- map[string]any{"api_key": "sk-bad", "mode": "api"}
-	h.Answers <- map[string]any{"api_key": "sk-good", "mode": "api"}
-	cfg, err := h.RunSetup(map[string]any{"api_base": srv.URL})
+	h.Answers <- map[string]any{"api_key": "sk-bad"}
+	h.Answers <- map[string]any{"api_key": "sk-good"}
+	cfg, err := h.RunSetup(map[string]any{"api_base": srv.URL, "bin": bin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,16 +202,34 @@ func TestSetupTriesTheHarness(t *testing.T) {
 	bin := faketest.Bin(t, "dsh")
 	calls := faketest.Log(t)
 	h := cattest.New(t, New(), cattest.Options{})
-	h.Answers <- map[string]any{"mode": "harness"}
-	h.Answers <- map[string]any{"mode": "harness", "api_key": "sk-good"}
+	h.Answers <- map[string]any{}
+	h.Answers <- map[string]any{"api_key": "sk-good"}
 	cfg, err := h.RunSetup(map[string]any{"api_base": srv.URL, "bin": bin})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg["api_key"] != "sk-good" || cfg["mode"] != "harness" || cfg["harness_profile"] != nil || cfg["cwd"] != nil {
-		t.Fatalf("config should not store runtime fields: %+v", cfg)
+	if cfg["api_key"] != "sk-good" || cfg["mode"] != nil || cfg["harness_profile"] != nil || cfg["cwd"] != nil {
+		t.Fatalf("config should not store mode or runtime fields: %+v", cfg)
 	}
 	if lines := calls(); len(lines) != 6 || !strings.Contains(lines[0], "--patch") {
 		t.Fatalf("setup should have tried the Harness twice, with the desktop model:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+func TestSetupMissingBinary(t *testing.T) {
+	h := cattest.New(t, New(), cattest.Options{})
+	h.Answers <- map[string]any{"confirmed": false}
+	_, err := h.RunSetup(map[string]any{"bin": filepath.Join(t.TempDir(), "missing-dsh")})
+	if err == nil || !strings.Contains(err.Error(), "cancelled") {
+		t.Fatalf("err = %v, want cancelled", err)
+	}
+	sawConfirm := false
+	for len(h.Steps) > 0 {
+		if s := <-h.Steps; s.Kind == cat.StepConfirm && strings.Contains(s.Title, "没有找到 DeepSeek Harness") {
+			sawConfirm = true
+		}
+	}
+	if !sawConfirm {
+		t.Fatal("expected confirm step when dsh is missing")
 	}
 }

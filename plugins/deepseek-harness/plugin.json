@@ -4,47 +4,31 @@
   "version": "0.1.0",
   "category": "processor",
   "setup": true,
-  "description": "用 DeepSeek 对话。可以驱动本机的 DeepSeek Harness（带工具的 AI），也可以只调用 API 纯对话，或用 DeepSeek 模型驱动 Claude Desktop。",
+  "description": "把事件交给本机的 DeepSeek Harness 处理，可按权限预设使用工具，并按会话续接对话。",
   "config_schema": {
     "type": "object",
     "x-order": [
-      "mode",
       "api_key",
       "api_base",
       "bin"
     ],
     "properties": {
-      "mode": {
-        "type": "string",
-        "title": "方式",
-        "enum": [
-          "harness",
-          "api",
-          "claude-desktop"
-        ],
-        "x-enum-titles": [
-          "本机的 DeepSeek Harness",
-          "只调用 API（纯对话，不带工具）",
-          "用 DeepSeek 模型驱动本机的 Claude Desktop"
-        ],
-        "default": "harness",
-        "description": "DeepSeek Harness 和 Claude Desktop 需要已经装在这台机器上。"
-      },
       "api_key": {
         "type": "string",
-        "title": "API Key",
+        "title": "DeepSeek API Key（可选）",
         "format": "password",
-        "description": "只调用 API 和驱动 Claude Desktop 时必填。用 DeepSeek Harness 时，如果 DeepSeek Harness 自己已经配置了密钥可以留空。"
+        "description": "如果 DeepSeek Harness 自己已经配置了密钥或使用其他模型档案，可以留空。"
       },
       "api_base": {
         "type": "string",
         "title": "API 地址（可选）",
-        "default": "https://api.deepseek.com"
+        "default": "https://api.deepseek.com",
+        "description": "仅在填写了 API Key 时用于校验密钥和拉取 DeepSeek 官方模型列表。"
       },
       "bin": {
         "type": "string",
-        "title": "命令路径（可选）",
-        "description": "dsh 或 claude 的路径，留空自动查找。"
+        "title": "dsh 命令路径（可选）",
+        "description": "留空自动查找：先找 dsh 命令，再找 DeepSeek Harness.app 自带的那一份。"
       }
     }
   },
@@ -65,9 +49,6 @@
           "cwd",
           "harness_profile",
           "harness_permission",
-          "permission_mode",
-          "allowed_tools",
-          "max_history",
           "session_key",
           "new_session"
         ],
@@ -83,7 +64,7 @@
             "type": "string",
             "title": "模型（可选）",
             "x-pick": "option",
-            "description": "可以从现有的模型里选。DeepSeek Harness 方式写成 提供方/模型，如 magpie/auto/glm-5.3，留空由档案决定；API / Claude Desktop 方式写 DeepSeek 的模型名，如 deepseek-v4-pro，留空默认 deepseek-flash。"
+            "description": "可以从现有的模型里选，写成 提供方/模型（如 magpie/auto/glm-5.3），留空由档案决定。"
           },
           "system_prompt": {
             "type": "string",
@@ -92,46 +73,19 @@
           },
           "cwd": {
             "type": "string",
-            "title": "工作目录（仅 Harness / Claude Desktop 方式，可选）",
-            "description": "留空使用 Cat 为它准备的空目录。"
+            "title": "工作目录（可选）",
+            "description": "DeepSeek Harness 在这个目录里工作。留空使用 Cat 为它准备的空目录。"
           },
           "harness_profile": {
             "type": "string",
-            "title": "模型档案（仅 Harness 方式，可选）",
+            "title": "模型档案（可选）",
             "x-pick": "option",
             "description": "DeepSeek Harness 的档案名，如 desktop。这里按 headless 档案运行，默认不会用到你在桌面端选的模型；填了就沿用那个档案选的模型。留空或填 headless 则用 headless 自己的设置。"
           },
           "harness_permission": {
             "type": "string",
-            "title": "权限预设（仅 Harness 方式，可选）",
+            "title": "权限预设（可选）",
             "description": "DeepSeek Harness 里配置的权限预设名称，如 workspace-write。留空使用它的默认预设。无论哪种预设，需要人工批准的操作都会被拒绝而不是等待。"
-          },
-          "permission_mode": {
-            "type": "string",
-            "title": "权限模式（仅 Claude Desktop 方式）",
-            "enum": [
-              "dontAsk",
-              "acceptEdits",
-              "auto",
-              "bypassPermissions"
-            ],
-            "x-enum-titles": [
-              "只用下面允许的工具（推荐）",
-              "可以改文件",
-              "由 Claude Desktop 自动判断",
-              "不做任何限制（危险）"
-            ],
-            "default": "dontAsk"
-          },
-          "allowed_tools": {
-            "type": "string",
-            "title": "允许的工具（仅 Claude Desktop 方式）",
-            "default": "Read,Glob,Grep"
-          },
-          "max_history": {
-            "type": "integer",
-            "title": "保留的历史消息数（仅 API 方式）",
-            "default": 40
           },
           "session_key": {
             "type": "string",
