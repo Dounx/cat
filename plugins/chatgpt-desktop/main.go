@@ -126,16 +126,19 @@ func run(ctx context.Context, o options, prompt, resume string) (result, error) 
 	return res, nil
 }
 
-func load(h *cat.Host) (options, error) {
-	bin, err := findCodex(harness.Str(h.Config, "bin"))
-	if err != nil {
-		return options{}, errors.New(err.Error() + "。请先安装 ChatGPT Desktop：" + installURL)
+func resolveOptions(bin string, h *cat.Host, p map[string]any) (options, error) {
+	cwdArg := harness.Str(p, "cwd")
+	if cwdArg == "" {
+		cwdArg = harness.Str(h.Config, "cwd")
 	}
-	cwd, err := harness.EnsureDir(harness.Str(h.Config, "cwd"), h.DataDir)
+	cwd, err := harness.EnsureDir(cwdArg, h.DataDir)
 	if err != nil {
 		return options{}, err
 	}
-	sandbox := harness.Str(h.Config, "sandbox")
+	sandbox := harness.Str(p, "sandbox")
+	if sandbox == "" {
+		sandbox = harness.Str(h.Config, "sandbox")
+	}
 	switch sandbox {
 	case "":
 		sandbox = "read-only"
@@ -143,7 +146,17 @@ func load(h *cat.Host) (options, error) {
 	default:
 		return options{}, errors.New("未知的沙箱模式：" + sandbox)
 	}
-	return options{bin: bin, cwd: cwd, sandbox: sandbox, model: harness.Str(h.Config, "model"), systemPrompt: harness.Str(h.Config, "system_prompt")}, nil
+	model := harness.Str(p, "model")
+	if model == "" {
+		model = harness.Str(h.Config, "model")
+	}
+	return options{
+		bin:          bin,
+		cwd:          cwd,
+		sandbox:      sandbox,
+		model:        model,
+		systemPrompt: harness.JoinPrompt(harness.Str(h.Config, "system_prompt"), harness.Str(p, "system_prompt")),
+	}, nil
 }
 
 func version(ctx context.Context, bin string) (string, error) {
@@ -155,19 +168,20 @@ func version(ctx context.Context, bin string) (string, error) {
 
 func New() cat.Plugin {
 	var (
-		opts  options
+		bin   string
 		locks harness.Locks
 	)
 	return cat.Plugin{
 		Start: func(ctx context.Context, h *cat.Host) (err error) {
-			if opts, err = load(h); err != nil {
-				return err
+			bin, err = findCodex(harness.Str(h.Config, "bin"))
+			if err != nil {
+				return errors.New(err.Error() + "。请先安装 ChatGPT Desktop：" + installURL)
 			}
-			v, err := version(ctx, opts.bin)
+			v, err := version(ctx, bin)
 			if err != nil {
 				return errors.New("无法运行 codex 命令：" + err.Error())
 			}
-			h.Log("info", "%s，工作目录 %s", v, opts.cwd)
+			h.Log("info", "%s", v)
 			return nil
 		},
 		Actions: map[string]cat.ActionFunc{
@@ -176,6 +190,10 @@ func New() cat.Plugin {
 				if prompt == "" {
 					return nil, errors.New("提示词为空")
 				}
+				o, err := resolveOptions(bin, h, p)
+				if err != nil {
+					return nil, err
+				}
 				key := harness.SessionKey(p, actx)
 				defer locks.Lock(key)()
 				resume := ""
@@ -183,18 +201,17 @@ func New() cat.Plugin {
 					resume, _ = h.StateGet("session:" + key)
 				}
 				first := prompt
-				if sys := strings.TrimSpace(opts.systemPrompt + "\n\n" + harness.Str(p, "system_prompt")); sys != "" {
-					first = sys + "\n\n" + prompt
+				if o.systemPrompt != "" {
+					first = o.systemPrompt + "\n\n" + prompt
 				}
 				var res result
-				var err error
 				if resume != "" {
-					if res, err = run(ctx, opts, prompt, resume); err != nil && ctx.Err() == nil {
+					if res, err = run(ctx, o, prompt, resume); err != nil && ctx.Err() == nil {
 						h.Log("warn", "续接会话 %s 失败（%v），改为新开会话", resume, err)
-						res, err = run(ctx, opts, first, "")
+						res, err = run(ctx, o, first, "")
 					}
 				} else {
-					res, err = run(ctx, opts, first, "")
+					res, err = run(ctx, o, first, "")
 				}
 				if res.SessionID != "" && key != "" {
 					_ = h.StateSet("session:"+key, res.SessionID)
@@ -208,8 +225,8 @@ func New() cat.Plugin {
 
 func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	cfg := map[string]any{}
-	for k, v := range s.Existing {
-		cfg[k] = v
+	if b := harness.Str(s.Existing, "bin"); b != "" {
+		cfg["bin"] = b
 	}
 	for {
 		s.Progress("正在检测 ChatGPT Desktop…", -1)
@@ -217,8 +234,12 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 		if err == nil {
 			v, verr := version(ctx, bin)
 			if verr == nil {
-				s.Show(cat.Step{Kind: cat.StepInfo, Title: "已找到 " + v})
-				break
+				s.Show(cat.Step{
+					Kind:        cat.StepInfo,
+					Title:       "已找到 " + v,
+					Description: "在规则里添加一个动作，目标选这个实例，动作选「对话」。工作目录、沙箱、模型等运行时参数在规则节点里设置。",
+				})
+				return cfg, nil
 			}
 			err = verr
 		}
@@ -233,32 +254,4 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 			return nil, cat.ErrCancelled
 		}
 	}
-	values := map[string]any{"sandbox": "read-only"}
-	for _, k := range []string{"cwd", "sandbox"} {
-		if v, ok := cfg[k]; ok {
-			values[k] = v
-		}
-	}
-	out, err := s.Ask(ctx, cat.Step{
-		Kind: cat.StepForm, Title: "它能做什么",
-		Description: "聊天消息会原样成为给 AI 的指令，所以默认使用只读沙箱。",
-		Values:      values,
-		Schema: map[string]any{
-			"type": "object", "x-order": []string{"cwd", "sandbox"},
-			"properties": map[string]any{
-				"cwd":     map[string]any{"type": "string", "title": "工作目录", "description": "留空使用实例自己的空目录。"},
-				"sandbox": map[string]any{"type": "string", "title": "沙箱", "enum": []string{"read-only", "workspace-write", "danger-full-access"}, "x-enum-titles": []string{"只读（推荐）", "可以改工作目录里的文件", "不做任何限制（危险）"}, "default": "read-only"},
-			},
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	for k, v := range out {
-		cfg[k] = v
-	}
-	if _, err := harness.EnsureDir(harness.Str(cfg, "cwd"), s.DataDir); err != nil {
-		return nil, err
-	}
-	return cfg, nil
 }

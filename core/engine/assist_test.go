@@ -20,6 +20,7 @@ type fakeAI struct {
 	replies []string
 	prompts []string
 	systems []string
+	models  []string
 	stream  bool
 	onCall  func(call int)
 	calls   int
@@ -35,6 +36,9 @@ func (f *fakeAI) Invoke(ctx context.Context, action string, params map[string]an
 	f.prompts = append(f.prompts, params["prompt"].(string))
 	if s, ok := params["system_prompt"].(string); ok {
 		f.systems = append(f.systems, s)
+	}
+	if m, ok := params["model"].(string); ok {
+		f.models = append(f.models, m)
 	}
 	var reply string
 	if len(f.replies) > 0 {
@@ -409,5 +413,57 @@ func TestAssistRuleCancelDuringRepair(t *testing.T) {
 	}, nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+}
+
+func TestAssistRuleModelSelection(t *testing.T) {
+	e := newEngine(t)
+	ai := &fakeAI{replies: []string{"好的，我已经看明白需求。"}}
+	e.RegisterPlugin(plugin.Manifest{
+		ID:           "mock-model-ai",
+		Name:         "Mock Model AI",
+		Category:     plugin.CategoryProcessor,
+		Capabilities: []string{plugin.CapAction},
+		Actions: []plugin.ActionSpec{
+			{
+				Name:  "chat",
+				Title: "对话",
+				Params: map[string]any{
+					"type":     "object",
+					"required": []any{"prompt", "model"},
+					"properties": map[string]any{
+						"prompt": map[string]any{"type": "string"},
+						"model":  map[string]any{"type": "string"},
+					},
+				},
+			},
+		},
+	}, func(map[string]any) (plugin.Instance, error) { return ai, nil })
+	inst, err := e.SaveInstance(store.Instance{Plugin: "mock-model-ai", Name: "模型 AI", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRunning(t, e, inst.ID)
+
+	if _, err := e.AssistRule(context.Background(), engine.AssistRequest{
+		Instance: inst.ID,
+		Messages: []engine.AssistMessage{{Role: "user", Content: "帮我建规则"}},
+	}, nil); err == nil || !strings.Contains(err.Error(), "模型") {
+		t.Fatalf("expected missing model error, got %v", err)
+	}
+
+	res, err := e.AssistRule(context.Background(), engine.AssistRequest{
+		Instance: inst.ID,
+		Model:    "gpt-5-mini",
+		Messages: []engine.AssistMessage{{Role: "user", Content: "帮我建规则"}},
+	}, nil)
+	if err != nil || res.Reply == "" {
+		t.Fatalf("AssistRule with model failed: %+v %v", res, err)
+	}
+	if len(ai.models) != 1 || ai.models[0] != "gpt-5-mini" {
+		t.Fatalf("expected model passed to chat action, got %v", ai.models)
+	}
+	if len(ai.systems) != 1 || !strings.Contains(ai.systems[0], `"selected_model":"gpt-5-mini"`) {
+		t.Fatalf("expected selected_model in assist context, got %s", ai.systems[0])
 	}
 }

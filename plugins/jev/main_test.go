@@ -86,11 +86,15 @@ func TestJevJudge(t *testing.T) {
 	out, err := h.Invoke("judge", map[string]any{
 		"prompt": "which team", "state": "billing", "choices": []any{"billing", "technical", "sales"},
 		"descriptions": "billing: payments\n技术：not an option\nsales：pricing",
+		"model":        "jev-1.13.0",
 	}, nil)
 	if err != nil || out["choice"] != "billing" || out["confidence"] != 0.8 || len(out["probabilities"].(map[string]any)) != 3 {
 		t.Fatalf("choice: %v %v", out, err)
 	}
 	reqs := seen()
+	if reqs[len(reqs)-1]["model"] != "jev-1.13.0" {
+		t.Fatalf("model param was not sent: %v", reqs[len(reqs)-1])
+	}
 	q = reqs[len(reqs)-1]["questions"].(map[string]any)["q"].(map[string]any)
 	crit := q["criteria"].(map[string]any)
 	if q["type"] != "choice" || len(crit) != 3 || crit["billing"] != "payments" || crit["technical"] != nil || crit["sales"] != "pricing" {

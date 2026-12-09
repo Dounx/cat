@@ -8,46 +8,9 @@
   "config_schema": {
     "type": "object",
     "x-order": [
-      "cwd",
-      "permission_mode",
-      "allowed_tools",
-      "model",
-      "system_prompt",
       "bin"
     ],
     "properties": {
-      "cwd": {
-        "type": "string",
-        "title": "工作目录",
-        "description": "Claude Desktop 在这个目录里工作。留空使用 Cat 为它准备的空目录。"
-      },
-      "permission_mode": {
-        "type": "string",
-        "title": "权限模式",
-        "enum": [
-          "dontAsk",
-          "acceptEdits",
-          "auto",
-          "bypassPermissions"
-        ], "x-enum-titles": ["只用下面允许的工具（推荐）", "可以改文件", "由 Claude Desktop 自动判断", "不做任何限制（危险）"],
-        "default": "dontAsk",
-        "description": "「不做任何限制」只在你完全信任能触发它的人时使用。"
-      },
-      "allowed_tools": {
-        "type": "string",
-        "title": "允许的工具",
-        "default": "Read,Glob,Grep",
-        "description": "逗号分隔，如 Read,Glob,Grep,WebSearch,Edit,Bash(git status)。"
-      },
-      "model": {
-        "type": "string",
-        "title": "模型（可选）"
-      },
-      "system_prompt": {
-        "type": "string",
-        "title": "附加系统提示（可选）",
-        "format": "textarea"
-      },
       "bin": {
         "type": "string",
         "title": "claude 命令路径（可选）",
@@ -67,9 +30,13 @@
         ],
         "x-order": [
           "prompt",
+          "model",
+          "cwd",
+          "permission_mode",
+          "allowed_tools",
+          "system_prompt",
           "files",
           "session_key",
-          "system_prompt",
           "new_session"
         ],
         "properties": {
@@ -79,6 +46,44 @@
             "format": "textarea",
             "default": "{{ payload.text }}",
             "description": "通常填 {{ payload.text }}，也可以在前后加上固定的说明。"
+          },
+          "model": {
+            "type": "string",
+            "title": "模型（可选）"
+          },
+          "cwd": {
+            "type": "string",
+            "title": "工作目录（可选）",
+            "description": "Claude Desktop 在这个目录里工作。留空使用 Cat 为它准备的空目录。"
+          },
+          "permission_mode": {
+            "type": "string",
+            "title": "权限模式",
+            "enum": [
+              "dontAsk",
+              "acceptEdits",
+              "auto",
+              "bypassPermissions"
+            ],
+            "x-enum-titles": [
+              "只用下面允许的工具（推荐）",
+              "可以改文件",
+              "由 Claude Desktop 自动判断",
+              "不做任何限制（危险）"
+            ],
+            "default": "dontAsk",
+            "description": "「不做任何限制」只在你完全信任能触发它的人时使用。"
+          },
+          "allowed_tools": {
+            "type": "string",
+            "title": "允许的工具",
+            "default": "Read,Glob,Grep",
+            "description": "逗号分隔，如 Read,Glob,Grep,WebSearch,Edit,Bash(git status)。"
+          },
+          "system_prompt": {
+            "type": "string",
+            "title": "附加系统提示（可选）",
+            "format": "textarea"
           },
           "files": {
             "type": "string",
@@ -90,11 +95,6 @@
             "type": "string",
             "title": "会话标识（可选）",
             "description": "相同标识续接同一段对话。留空则按消息所在的会话自动续接。"
-          },
-          "system_prompt": {
-            "type": "string",
-            "title": "附加系统提示（可选）",
-            "format": "textarea"
           },
           "new_session": {
             "type": "boolean",

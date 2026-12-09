@@ -7,6 +7,7 @@ import {
   Bot,
   Check,
   FlaskConical,
+  List,
   LoaderCircle,
   Plus,
   RotateCcw,
@@ -15,10 +16,13 @@ import {
   Trash2,
   X,
 } from 'lucide-vue-next'
+import { get } from '../../api'
 import { useHub } from '../../hub'
 import {
   rememberedAssistInstance,
+  rememberedAssistModel,
   saveAssistInstance,
+  saveAssistModel,
   streamAssist,
   summarizeRuleDiff,
   visibleStreamText,
@@ -27,6 +31,7 @@ import {
 import { iconForPlugin, tileForPlugin } from '../../pluginMeta'
 import type { Plugin, Rule, TrialOutcome } from '../../types'
 import SelectMenu from '../SelectMenu.vue'
+import VarPicker, { type VarGroup } from '../VarPicker.vue'
 
 interface ChatItem {
   id: number
@@ -84,7 +89,65 @@ watch(selectedId, (id) => {
 })
 
 const selectedInstance = computed(() => hub.instanceOf(selectedId.value))
-const canSend = computed(() => !busy.value && selectedInstance.value?.status === 'running')
+const chatAction = computed(() =>
+  hub.pluginOf(selectedInstance.value?.plugin || '')?.actions?.find((a) => a.name === 'chat'),
+)
+const modelSchema = computed(() => chatAction.value?.params?.properties?.model)
+const hasModelField = computed(() => !!modelSchema.value)
+const modelRequired = computed(
+  () =>
+    !!chatAction.value?.params?.required?.includes('model') &&
+    !String(selectedInstance.value?.config?.model || '').trim(),
+)
+const modelPickable = computed(() => modelSchema.value?.['x-pick'] === 'option')
+
+const selectedModel = ref('')
+const modelOptions = ref<VarGroup[]>([])
+const modelError = ref('')
+
+watch(
+  selectedId,
+  (id) => {
+    selectedModel.value = rememberedAssistModel(id)
+  },
+  { immediate: true },
+)
+watch(selectedModel, (val) => {
+  if (selectedId.value) saveAssistModel(selectedId.value, val)
+})
+watch(
+  () => [selectedId.value, selectedInstance.value?.status, modelPickable.value] as const,
+  ([id, status, pickable], _old, onCleanup) => {
+    modelOptions.value = []
+    modelError.value = ''
+    if (!id || !pickable || status !== 'running') return
+    let current = true
+    onCleanup(() => {
+      current = false
+    })
+    get<{ value: string; title?: string; note?: string }[]>(`/instances/${id}/options?action=chat&field=model`)
+      .then((list) => {
+        if (!current) return
+        modelOptions.value = [
+          { title: '可用模型', items: list.map((o) => ({ expr: o.value, label: o.title || o.value, sample: o.note })) },
+        ]
+        if (modelRequired.value && !selectedModel.value.trim() && list.length > 0) {
+          selectedModel.value = list[0].value
+        }
+      })
+      .catch((e: Error) => {
+        if (current) modelError.value = '没有取到模型列表：' + e.message
+      })
+  },
+  { immediate: true },
+)
+
+const canSend = computed(
+  () =>
+    !busy.value &&
+    selectedInstance.value?.status === 'running' &&
+    (!modelRequired.value || !!selectedModel.value.trim()),
+)
 
 const items = ref<ChatItem[]>([])
 let seq = 1
@@ -185,6 +248,7 @@ async function send(text?: string, autoApply = false) {
     const res = await streamAssist(
       {
         instance: selectedId.value,
+        model: selectedModel.value.trim() || undefined,
         messages: history,
         rule: contextRule,
         trial: props.trial
@@ -253,9 +317,16 @@ function onKeydown(e: KeyboardEvent) {
 
 const initialConsumed = ref(false)
 watch(
-  [() => props.initialPrompt, selectedId, () => selectedInstance.value?.status],
-  ([prompt, inst, status]) => {
-    if (prompt && inst && status === 'running' && !initialConsumed.value && !items.value.length) {
+  [() => props.initialPrompt, selectedId, () => selectedInstance.value?.status, selectedModel, modelRequired],
+  ([prompt, inst, status, model, reqModel]) => {
+    if (
+      prompt &&
+      inst &&
+      status === 'running' &&
+      (!reqModel || !!model.trim()) &&
+      !initialConsumed.value &&
+      !items.value.length
+    ) {
       initialConsumed.value = true
       void send(prompt, true)
     }
@@ -334,7 +405,7 @@ onBeforeUnmount(() => stop())
     </div>
 
     <template v-else>
-      <div class="mb-3 flex items-center gap-2">
+      <div class="mb-2 flex items-center gap-2">
         <SelectMenu
           v-model="selectedId"
           size="xs"
@@ -353,6 +424,23 @@ onBeforeUnmount(() => stop())
           class="dot shrink-0"
           :class="selectedInstance.status === 'running' ? 'ok live' : selectedInstance.status === 'error' ? 'bad' : ''"
           :title="selectedInstance.error || selectedInstance.status"
+        />
+      </div>
+      <div v-if="hasModelField" class="mb-3 flex items-center gap-1.5">
+        <input
+          v-model="selectedModel"
+          class="input min-w-0 flex-1 !py-1.5 text-xs"
+          :placeholder="modelRequired ? '填写或选择模型（必填）' : '模型（可选，留空使用默认）'"
+          aria-label="模型"
+        />
+        <VarPicker
+          v-if="modelPickable"
+          :groups="modelOptions"
+          :icon="List"
+          compact
+          title="从现有的里选模型"
+          :empty="modelError || '没有可选的模型。'"
+          @pick="selectedModel = $event"
         />
       </div>
 
@@ -513,11 +601,13 @@ onBeforeUnmount(() => stop())
             v-model="draftText"
             rows="2"
             class="composer-input"
-            :disabled="busy || selectedInstance?.status !== 'running'"
+            :disabled="!canSend"
             :placeholder="
               selectedInstance?.status !== 'running'
                 ? '当前选中的 AI 接入未运行，请先启用或切换其他 AI'
-                : '描述想要的规则，或如何修改当前草稿…'
+                : modelRequired && !selectedModel.trim()
+                  ? '请先在上方选择或填写模型'
+                  : '描述想要的规则，或如何修改当前草稿…'
             "
             @keydown="onKeydown"
           />
@@ -535,7 +625,7 @@ onBeforeUnmount(() => stop())
             v-else
             type="button"
             class="btn btn-ai btn-icon !h-8 !w-8 !rounded-xl"
-            :disabled="!draftText.trim() || selectedInstance?.status !== 'running'"
+            :disabled="!draftText.trim() || !canSend"
             title="发送（Enter）"
             aria-label="发送"
             @click="send()"

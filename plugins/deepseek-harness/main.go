@@ -93,7 +93,7 @@ func parseDsh(stdout []byte) (res dshResult, failure string) {
 			if ev.Reason.Kind == "error" {
 				failure = ev.Reason.Error.Message
 				if ev.Reason.Error.Code == "MISSING_CREDENTIAL" {
-					failure = "它要用的模型没有可用的密钥（" + ev.Reason.Error.Message + "）。请在这个接入的配置里选一个已经配好模型的档案，或填写 DeepSeek 的 API Key"
+					failure = "它要用的模型没有可用的密钥（" + ev.Reason.Error.Message + "）。请在规则节点里选一个已经配好模型的档案，或在接入配置里填写 DeepSeek 的 API Key"
 				}
 				if failure == "" {
 					failure = "运行出错"
@@ -128,13 +128,13 @@ func runDsh(ctx context.Context, o dshOptions, prompt, session string) (dshResul
 }
 
 type settings struct {
-	key, base, model, mode, system string
+	key, base, model, mode string
 }
 
 func read(cfg map[string]any) settings {
 	s := settings{
 		key: harness.Str(cfg, "api_key"), base: strings.TrimRight(harness.Str(cfg, "api_base"), "/"),
-		model: harness.Str(cfg, "model"), mode: harness.Str(cfg, "mode"), system: harness.Str(cfg, "system_prompt"),
+		model: harness.Str(cfg, "model"), mode: harness.Str(cfg, "mode"),
 	}
 	if s.base == "" {
 		s.base = defaultBase
@@ -210,12 +210,10 @@ func verifyKey(ctx context.Context, s settings) error {
 
 func New() cat.Plugin {
 	var (
-		s       settings
-		client  *openaichat.Client
-		history openaichat.History
-		claude  claudecode.Options
-		dsh     dshOptions
-		locks   harness.Locks
+		s          settings
+		bin        string
+		historyDir string
+		locks      harness.Locks
 	)
 	return cat.Plugin{
 		Start: func(ctx context.Context, h *cat.Host) error {
@@ -223,37 +221,19 @@ func New() cat.Plugin {
 			if s.key == "" && s.mode != "harness" {
 				return errors.New("缺少 API Key")
 			}
+			var err error
 			switch s.mode {
 			case "harness":
-				bin, err := findDsh(harness.Str(h.Config, "bin"))
+				bin, err = findDsh(harness.Str(h.Config, "bin"))
 				if err != nil {
 					return err
 				}
-				cwd, err := harness.EnsureDir(harness.Str(h.Config, "cwd"), h.DataDir)
-				if err != nil {
-					return err
-				}
-				dsh = dshOptions{bin: bin, cwd: cwd, permission: harness.Str(h.Config, "harness_permission"), key: s.key,
-					profile: harness.Str(h.Config, "harness_profile"), dataDir: h.DataDir}
 			case "api":
-				client = &openaichat.Client{Base: s.base, Key: s.key, Model: s.model}
-				history = openaichat.History{Dir: filepath.Join(h.DataDir, "sessions")}
+				historyDir = filepath.Join(h.DataDir, "sessions")
 			case "claude-desktop":
-				bin, err := harness.FindBin("claude", harness.Str(h.Config, "bin"))
+				bin, err = harness.FindBin("claude", harness.Str(h.Config, "bin"))
 				if err != nil {
 					return errors.New(err.Error() + "。这种方式需要先安装 Claude Desktop 用的 claude 命令：https://claude.com/claude-code")
-				}
-				cwd, err := harness.EnsureDir(harness.Str(h.Config, "cwd"), h.DataDir)
-				if err != nil {
-					return err
-				}
-				tools := harness.CommaList(h.Config, "allowed_tools")
-				if _, set := h.Config["allowed_tools"]; !set {
-					tools = []string{"Read", "Glob", "Grep"}
-				}
-				claude = claudecode.Options{
-					Bin: bin, Cwd: cwd, AllowedTools: tools, Model: s.model, SystemPrompt: s.system,
-					PermissionMode: harness.Str(h.Config, "permission_mode"), Env: claudeEnv(s),
 				}
 			default:
 				return errors.New("未知的方式：" + s.mode)
@@ -261,19 +241,35 @@ func New() cat.Plugin {
 			return nil
 		},
 		Options: func(ctx context.Context, h *cat.Host, _, field string) ([]cat.Option, error) {
+			if field == "harness_profile" {
+				if s.mode != "harness" {
+					return nil, nil
+				}
+				var opts []cat.Option
+				for _, p := range listProfiles() {
+					title := p.name + "（" + p.provider + " · " + p.model + "）"
+					if p.model == "" {
+						title = p.name + "（DeepSeek 官方模型，需要 API Key）"
+					}
+					opts = append(opts, cat.Option{Value: p.name, Title: title, Note: p.name})
+				}
+				return opts, nil
+			}
 			if field != "model" {
 				return nil, nil
 			}
 			if s.mode != "harness" {
 				return apiModels(ctx, s)
 			}
-			profile := dsh.profile
-			if profile == "" {
-				profile = runProfile
+			var declared []dshModel
+			if legacyProfile := harness.Str(h.Config, "harness_profile"); legacyProfile != "" {
+				entries, _ := modelEntries(legacyProfile)
+				declared = declaredModels(entries)
+			} else {
+				declared = allDeclaredModels()
 			}
-			entries, _ := modelEntries(profile)
 			var opts []cat.Option
-			for _, m := range declaredModels(entries) {
+			for _, m := range declared {
 				opts = append(opts, cat.Option{Value: m.provider + "/" + m.id, Title: m.name, Note: m.provider + "/" + m.id})
 			}
 			if s.key != "" {
@@ -295,19 +291,35 @@ func New() cat.Plugin {
 				}
 				key := harness.SessionKey(p, actx)
 				defer locks.Lock(key)()
-				extra := harness.Str(p, "system_prompt")
+				sys := harness.JoinPrompt(harness.Str(h.Config, "system_prompt"), harness.Str(p, "system_prompt"))
 				model := harness.Str(p, "model")
 				if s.mode == "api" {
-					sys := strings.TrimSpace(s.system + "\n\n" + extra)
-					c := client
-					if model != "" {
-						c = &openaichat.Client{Base: s.base, Key: s.key, Model: model}
+					if model == "" {
+						model = s.model
 					}
-					text, sid, usage, err := openaichat.Converse(ctx, c, history, key, sys, prompt, p["new_session"] == true)
+					maxHistory, ok := harness.Int(p, "max_history")
+					if !ok {
+						maxHistory, _ = harness.Int(h.Config, "max_history")
+					}
+					c := &openaichat.Client{Base: s.base, Key: s.key, Model: model}
+					history := openaichat.History{Dir: historyDir, Max: maxHistory}
+					var onProgress func(text, delta string)
+					if actx.CanProgress() {
+						onProgress = actx.Stream
+					}
+					text, sid, usage, err := openaichat.ConverseStream(ctx, c, history, key, sys, prompt, nil, p["new_session"] == true, onProgress)
 					if err != nil {
 						return nil, err
 					}
 					return map[string]any{"text": text, "session_id": sid, "usage": usage}, nil
+				}
+				cwdArg := harness.Str(p, "cwd")
+				if cwdArg == "" {
+					cwdArg = harness.Str(h.Config, "cwd")
+				}
+				cwd, err := harness.EnsureDir(cwdArg, h.DataDir)
+				if err != nil {
+					return nil, err
 				}
 				resume := ""
 				if key != "" && p["new_session"] != true {
@@ -315,13 +327,27 @@ func New() cat.Plugin {
 				}
 				if s.mode == "harness" {
 					first := prompt
-					if sys := strings.TrimSpace(s.system + "\n\n" + extra); sys != "" {
+					if sys != "" {
 						first = sys + "\n\n" + prompt
 					}
+					profile := harness.Str(p, "harness_profile")
+					if profile == "" {
+						profile = harness.Str(h.Config, "harness_profile")
+					}
+					perm := harness.Str(p, "harness_permission")
+					if perm == "" {
+						perm = harness.Str(h.Config, "harness_permission")
+					}
+					o := dshOptions{
+						bin:        bin,
+						cwd:        cwd,
+						permission: perm,
+						key:        s.key,
+						profile:    profile,
+						model:      model,
+						dataDir:    h.DataDir,
+					}
 					var res dshResult
-					var err error
-					o := dsh
-					o.model = model
 					if resume != "" {
 						if res, err = runDsh(ctx, o, prompt, resume); err != nil && ctx.Err() == nil {
 							h.Log("warn", "续接会话 %s 失败（%v），改为新开会话", resume, err)
@@ -335,14 +361,31 @@ func New() cat.Plugin {
 					}
 					return res, err
 				}
-				o := claude
-				if model != "" {
-					with := s
-					with.model = model
-					o.Model, o.Env = model, claudeEnv(with)
+				if model == "" {
+					model = s.model
 				}
-				if extra != "" {
-					o.SystemPrompt = strings.TrimSpace(o.SystemPrompt + "\n\n" + extra)
+				with := s
+				with.model = model
+				var tools []string
+				if _, set := p["allowed_tools"]; set {
+					tools = harness.CommaList(p, "allowed_tools")
+				} else if _, set := h.Config["allowed_tools"]; set {
+					tools = harness.CommaList(h.Config, "allowed_tools")
+				} else {
+					tools = []string{"Read", "Glob", "Grep"}
+				}
+				permMode := harness.Str(p, "permission_mode")
+				if permMode == "" {
+					permMode = harness.Str(h.Config, "permission_mode")
+				}
+				o := claudecode.Options{
+					Bin:            bin,
+					Cwd:            cwd,
+					AllowedTools:   tools,
+					Model:          model,
+					SystemPrompt:   sys,
+					PermissionMode: permMode,
+					Env:            claudeEnv(with),
 				}
 				res, err := claudecode.Run(ctx, o, prompt, resume)
 				if res.SessionID != "" && key != "" {
@@ -355,30 +398,28 @@ func New() cat.Plugin {
 	}
 }
 
+func probeProfile() string {
+	profiles := listProfiles()
+	if len(profiles) <= 1 {
+		return ""
+	}
+	chosen := profiles[0].name
+	for _, p := range profiles {
+		if p.name == "desktop" {
+			return p.name
+		}
+	}
+	return chosen
+}
+
 func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	cfg := map[string]any{}
-	for k, v := range s.Existing {
-		cfg[k] = v
+	for _, k := range []string{"mode", "api_key", "api_base", "bin"} {
+		if v, ok := s.Existing[k]; ok {
+			cfg[k] = v
+		}
 	}
 	dshBin, dshErr := findDsh(harness.Str(cfg, "bin"))
-	var profiles, profileTitles []string
-	if dshErr == nil {
-		for _, p := range listProfiles() {
-			title := p.name + "（" + p.provider + " · " + p.model + "）"
-			if p.model == "" {
-				title = p.name + "（DeepSeek 官方模型，需要 API Key）"
-			}
-			profiles, profileTitles = append(profiles, p.name), append(profileTitles, title)
-		}
-	}
-	if len(profiles) > 1 && harness.Str(cfg, "harness_profile") == "" {
-		cfg["harness_profile"] = profiles[0]
-		for _, name := range profiles {
-			if name == "desktop" {
-				cfg["harness_profile"] = name
-			}
-		}
-	}
 	problem := ""
 	for {
 		mode := harness.Str(cfg, "mode")
@@ -394,25 +435,19 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 		} else {
 			desc += "（已在本机找到）"
 		}
-		desc += "\n\nAPI Key 在 DeepSeek 开放平台创建；用 DeepSeek Harness 时，如果它自己已配置密钥可以留空。"
+		desc += "\n\nAPI Key 在 DeepSeek 开放平台创建；用 DeepSeek Harness 时，如果它自己已配置密钥可以留空。模型、工作目录、权限与档案等运行时参数在规则节点里设置。"
 		if problem != "" {
 			desc = "⚠ " + problem + "\n\n" + desc
 		}
-		props := map[string]any{
-			"mode":    map[string]any{"type": "string", "title": "方式", "enum": []string{"harness", "api", "claude-desktop"}, "x-enum-titles": []string{"本机的 DeepSeek Harness", "只调用 API（纯对话，不带工具）", "用 DeepSeek 模型驱动本机的 Claude Desktop"}},
-			"api_key": map[string]any{"type": "string", "title": "API Key", "format": "password"},
-			"cwd":     map[string]any{"type": "string", "title": "工作目录（Harness / Claude Desktop 方式）", "description": "留空使用 Cat 为它准备的空目录。"},
-		}
-		if len(profiles) > 1 {
-			props["harness_profile"] = map[string]any{"type": "string", "title": "跟哪个档案用同一个模型（Harness 方式）", "enum": profiles, "x-enum-titles": profileTitles,
-				"description": "DeepSeek Harness 的桌面端、网页端各有一份设置，这里按 " + runProfile + " 档案运行，默认不会用到你在桌面端选的模型。"}
-		}
 		out, err := s.Ask(ctx, cat.Step{
 			Kind: cat.StepForm, Title: "连接 DeepSeek", Description: desc, URL: "https://platform.deepseek.com/api_keys",
-			Values: map[string]any{"mode": mode, "harness_profile": cfg["harness_profile"], "cwd": cfg["cwd"]},
+			Values: map[string]any{"mode": mode},
 			Schema: map[string]any{
-				"type": "object", "x-order": []string{"mode", "harness_profile", "api_key", "cwd"},
-				"properties": props,
+				"type": "object", "x-order": []string{"mode", "api_key"},
+				"properties": map[string]any{
+					"mode":    map[string]any{"type": "string", "title": "方式", "enum": []string{"harness", "api", "claude-desktop"}, "x-enum-titles": []string{"本机的 DeepSeek Harness", "只调用 API（纯对话，不带工具）", "用 DeepSeek 模型驱动本机的 Claude Desktop"}},
+					"api_key": map[string]any{"type": "string", "title": "API Key", "format": "password"},
+				},
 			},
 		})
 		if err != nil {
@@ -445,24 +480,32 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 				continue
 			}
 		}
-		cwd, err := harness.EnsureDir(harness.Str(cfg, "cwd"), s.DataDir)
-		if err != nil {
-			problem = err.Error()
-			continue
-		}
 		if set.mode == "harness" && set.key != "••••••••" {
+			cwd, err := harness.EnsureDir("", s.DataDir)
+			if err != nil {
+				problem = err.Error()
+				continue
+			}
 			s.Progress("正在让 DeepSeek Harness 试答一句…", -1)
 			tctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			_, err := runDsh(tctx, dshOptions{bin: dshBin, cwd: cwd, permission: harness.Str(cfg, "harness_permission"), key: set.key,
-				profile: harness.Str(cfg, "harness_profile"), dataDir: s.DataDir}, "只回复两个字：收到", "")
+			_, err = runDsh(tctx, dshOptions{
+				bin:     dshBin,
+				cwd:     cwd,
+				key:     set.key,
+				profile: probeProfile(),
+				dataDir: s.DataDir,
+			}, "只回复两个字：收到", "")
 			cancel()
 			if err != nil {
 				problem = err.Error()
 				continue
 			}
 		}
-		s.Show(cat.Step{Kind: cat.StepInfo, Title: "已连接 DeepSeek（" + set.mode + "）",
-			Description: "在规则里添加一个动作，目标选这个实例，动作选「对话」。"})
+		s.Show(cat.Step{
+			Kind:        cat.StepInfo,
+			Title:       "已连接 DeepSeek（" + set.mode + "）",
+			Description: "在规则里添加一个动作，目标选这个实例，动作选「对话」。模型、工作目录、权限与档案等运行时参数在规则节点里设置。",
+		})
 		return cfg, nil
 	}
 }

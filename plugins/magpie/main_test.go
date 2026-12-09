@@ -62,16 +62,19 @@ func fakeMagpie(t *testing.T, key string) (*httptest.Server, func() []seenChat) 
 
 func TestChatNeedsNoKeyOnThisMachine(t *testing.T) {
 	srv, seen := fakeMagpie(t, "")
-	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": srv.URL + "/v1/", "model": "auto/fast", "system_prompt": "be kind"}})
+	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": srv.URL + "/v1/"}})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := h.Invoke("chat", map[string]any{"prompt": "no-model"}, nil); err == nil || !strings.Contains(err.Error(), "模型") {
+		t.Fatalf("missing model should fail: %v", err)
+	}
 	ev := &cat.Event{Source: "tg", Conversation: &cat.Conversation{ID: "c1"}, Actor: &cat.Actor{ID: "anyone"}}
-	out, err := h.Invoke("chat", map[string]any{"prompt": "one"}, ev)
+	out, err := h.Invoke("chat", map[string]any{"prompt": "one", "model": "auto/fast", "system_prompt": "be kind"}, ev)
 	if err != nil || out["text"] != "echo: one" || out["session_id"] == "" || out["model"] != "auto/fast" {
 		t.Fatalf("first: %v %v", out, err)
 	}
-	out, err = h.Invoke("chat", map[string]any{"prompt": "two", "model": "deepseek/deepseek-chat"}, ev)
+	out, err = h.Invoke("chat", map[string]any{"prompt": "two", "model": "deepseek/deepseek-chat", "system_prompt": "be kind"}, ev)
 	if err != nil || out["model"] != "deepseek/deepseek-chat" {
 		t.Fatalf("second: %v %v", out, err)
 	}
@@ -86,11 +89,11 @@ func TestChatNeedsNoKeyOnThisMachine(t *testing.T) {
 
 func TestGatewayKeyIsSent(t *testing.T) {
 	srv, seen := fakeMagpie(t, "sk-magpie-1")
-	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": srv.URL, "api_key": "sk-magpie-1", "model": "auto/fast"}})
+	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": srv.URL, "api_key": "sk-magpie-1"}})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := h.Invoke("judge", map[string]any{"prompt": "yes"}, nil); err != nil || out["choice"] != "yes" {
+	if out, err := h.Invoke("judge", map[string]any{"prompt": "yes", "model": "auto/fast"}, nil); err != nil || out["choice"] != "yes" {
 		t.Fatalf("judge: %v %v", out, err)
 	}
 	if got := seen()[0].Auth; got != "Bearer sk-magpie-1" {
@@ -102,48 +105,37 @@ func TestMagpieNotRunning(t *testing.T) {
 	srv, _ := fakeMagpie(t, "")
 	url := srv.URL
 	srv.Close()
-	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": url, "model": "auto/fast"}})
+	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": url}})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Invoke("chat", map[string]any{"prompt": "x"}, nil); err == nil || !strings.Contains(err.Error(), "连不上") || !strings.Contains(err.Error(), url) {
+	if _, err := h.Invoke("chat", map[string]any{"prompt": "x", "model": "auto/fast"}, nil); err == nil || !strings.Contains(err.Error(), "连不上") || !strings.Contains(err.Error(), url) {
 		t.Fatalf("err = %v", err)
 	}
 }
 
-func TestSetupFindsMagpieAndOffersItsModels(t *testing.T) {
+func TestSetupFindsMagpieWithoutRuntimePrompts(t *testing.T) {
 	srv, _ := fakeMagpie(t, "")
 	h := cattest.New(t, New(), cattest.Options{})
-	h.Answers <- map[string]any{"model": "deepseek/deepseek-chat", "system_prompt": "be brief"}
 	cfg, err := h.RunSetup(map[string]any{"base_url": srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg["model"] != "deepseek/deepseek-chat" || cfg["base_url"] != srv.URL || cfg["system_prompt"] != "be brief" {
-		t.Fatalf("config: %+v", cfg)
+	if cfg["base_url"] != srv.URL || cfg["model"] != nil || cfg["system_prompt"] != nil {
+		t.Fatalf("config should only keep connection fields: %+v", cfg)
 	}
-	var form cat.Step
+	foundInfo := false
 	for len(h.Steps) > 0 {
-		if s := <-h.Steps; s.Kind == cat.StepForm {
-			if form.Kind != "" {
-				t.Fatalf("asked twice: %q then %q", form.Title, s.Title)
-			}
-			form = s
+		s := <-h.Steps
+		if s.Kind == cat.StepForm {
+			t.Fatalf("setup should not ask a form when Magpie is reachable: %q", s.Title)
+		}
+		if s.Kind == cat.StepInfo && strings.Contains(s.Title, "0.1.7") && strings.Contains(s.Description, "2 个可用模型") {
+			foundInfo = true
 		}
 	}
-	b, _ := json.Marshal(form.Schema["properties"])
-	var props struct {
-		Model struct {
-			Enum   []string `json:"enum"`
-			Titles []string `json:"x-enum-titles"`
-		} `json:"model"`
-	}
-	_ = json.Unmarshal(b, &props)
-	if len(props.Model.Enum) != 2 || props.Model.Enum[0] != "auto/fast" || props.Model.Titles[0] != "Fast · routing group（auto/fast）" || props.Model.Titles[1] != "DeepSeek Chat（deepseek/deepseek-chat）" {
-		t.Fatalf("model field: %+v", props.Model)
-	}
-	if form.Values["model"] != "auto/fast" || !strings.Contains(form.Description, "0.1.7") {
-		t.Fatalf("form: %+v", form)
+	if !foundInfo {
+		t.Fatal("expected info step reporting detected Magpie version and model count")
 	}
 }
 
@@ -157,12 +149,11 @@ func TestSetupAsksWhereMagpieIs(t *testing.T) {
 	h.Answers <- map[string]any{"base_url": srv.URL}
 	h.Answers <- map[string]any{"base_url": srv.URL, "api_key": "sk-wrong"}
 	h.Answers <- map[string]any{"base_url": srv.URL, "api_key": "sk-magpie-1"}
-	h.Answers <- map[string]any{"model": "auto/fast"}
 	cfg, err := h.RunSetup(map[string]any{"base_url": notMagpie.URL, "model": "gone/model"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg["api_key"] != "sk-magpie-1" || cfg["model"] != "auto/fast" || cfg["base_url"] != srv.URL {
+	if cfg["api_key"] != "sk-magpie-1" || cfg["base_url"] != srv.URL || cfg["model"] != nil {
 		t.Fatalf("config: %+v", cfg)
 	}
 	var problems []string
@@ -181,7 +172,6 @@ func TestRealMagpie(t *testing.T) {
 		t.Skip("set CAT_REAL_MAGPIE=1 to run against the local Magpie")
 	}
 	w := cattest.New(t, New(), cattest.Options{})
-	w.Answers <- map[string]any{"model": os.Getenv("CAT_REAL_MAGPIE_MODEL")}
 	cfg, err := w.RunSetup(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -191,12 +181,13 @@ func TestRealMagpie(t *testing.T) {
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
-	out, err := h.Invoke("chat", map[string]any{"prompt": "Reply with the single word: pong"}, nil)
+	modelID := os.Getenv("CAT_REAL_MAGPIE_MODEL")
+	out, err := h.Invoke("chat", map[string]any{"prompt": "Reply with the single word: pong", "model": modelID}, nil)
 	if err != nil || out["text"] == "" {
 		t.Fatalf("chat: %v %v", out, err)
 	}
 	t.Logf("chat: %v", out)
-	out, err = h.Invoke("judge", map[string]any{"prompt": "Is 2 greater than 1?"}, nil)
+	out, err = h.Invoke("judge", map[string]any{"prompt": "Is 2 greater than 1?", "model": modelID}, nil)
 	if err != nil || out["choice"] != "yes" {
 		t.Fatalf("judge: %v %v", out, err)
 	}
@@ -219,7 +210,7 @@ func TestRealMagpie(t *testing.T) {
 
 func TestModelsAreOfferedToForms(t *testing.T) {
 	srv, _ := fakeMagpie(t, "")
-	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": srv.URL, "model": "auto/fast"}})
+	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": srv.URL}})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}

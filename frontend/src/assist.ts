@@ -22,6 +22,7 @@ export interface AssistResult {
 
 export interface AssistRequest {
   instance: string
+  model?: string
   messages: AssistMessage[]
   rule?: Rule
   trial?: TrialOutcome
@@ -29,6 +30,7 @@ export interface AssistRequest {
 }
 
 const STORAGE_KEY = 'cat.assist.instance'
+const MODEL_STORAGE_PREFIX = 'cat.assist.model.'
 
 export function rememberedAssistInstance(availableIds: string[]): string {
   if (!availableIds.length) return ''
@@ -43,6 +45,24 @@ export function saveAssistInstance(id: string) {
   try {
     if (id) localStorage.setItem(STORAGE_KEY, id)
     else localStorage.removeItem(STORAGE_KEY)
+  } catch {}
+}
+
+export function rememberedAssistModel(instanceId: string): string {
+  if (!instanceId) return ''
+  try {
+    return localStorage.getItem(MODEL_STORAGE_PREFIX + instanceId) || ''
+  } catch {
+    return ''
+  }
+}
+
+export function saveAssistModel(instanceId: string, model: string) {
+  if (!instanceId) return
+  try {
+    const key = MODEL_STORAGE_PREFIX + instanceId
+    if (model.trim()) localStorage.setItem(key, model.trim())
+    else localStorage.removeItem(key)
   } catch {}
 }
 

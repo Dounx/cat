@@ -20,27 +20,27 @@ func TestAntigravityChatSessions(t *testing.T) {
 	bin := faketest.Bin(t, "agy")
 	calls := faketest.Log(t)
 	work := t.TempDir()
-	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{
-		"bin":           bin,
+	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin}})
+	if err := h.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := h.Invoke("chat", map[string]any{
+		"prompt":        "--help me please",
 		"cwd":           work,
 		"model":         "gemini-4-hydrogen-medium",
 		"effort":        "medium",
 		"agent":         "reviewer",
 		"system_prompt": "Answer in Chinese.",
-	}})
-	if err := h.Start(); err != nil {
-		t.Fatal(err)
-	}
-
-	out, err := h.Invoke("chat", map[string]any{"prompt": "--help me please"}, msg("7", "c1"))
+	}, msg("7", "c1"))
 	if err != nil || out["text"] != "answer 1" || out["session_id"] != "conv-1" || out["turns"] != float64(1) || out["duration_ms"] != float64(1250) {
 		t.Fatalf("first: %v %v", out, err)
 	}
-	out, err = h.Invoke("chat", map[string]any{"prompt": "second"}, msg("7", "c1"))
+	out, err = h.Invoke("chat", map[string]any{"prompt": "second", "cwd": work}, msg("7", "c1"))
 	if err != nil || out["text"] != "answer 2" || out["session_id"] != "conv-1" {
 		t.Fatalf("second: %v %v", out, err)
 	}
-	out, err = h.Invoke("chat", map[string]any{"prompt": "reset", "new_session": true}, msg("7", "c1"))
+	out, err = h.Invoke("chat", map[string]any{"prompt": "reset", "cwd": work, "new_session": true}, msg("7", "c1"))
 	if err != nil || out["session_id"] != "conv-3" {
 		t.Fatalf("reset: %v %v", out, err)
 	}
@@ -181,34 +181,34 @@ func TestFailuresAndLostConversation(t *testing.T) {
 	}
 }
 
-func TestMissingCLIAndInvalidConfig(t *testing.T) {
+func TestMissingCLIAndInvalidParams(t *testing.T) {
 	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": "/nonexistent/agy"}})
 	if err := h.Start(); err == nil || !strings.Contains(err.Error(), "安装官方 Antigravity CLI") {
 		t.Fatalf("err = %v", err)
 	}
 
 	bin := faketest.Bin(t, "agy")
-	h2 := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin, "permission_mode": "unknown"}})
-	if err := h2.Start(); err == nil || !strings.Contains(err.Error(), "未知的权限模式") {
+	h2 := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin}})
+	if err := h2.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h2.Invoke("chat", map[string]any{"prompt": "hi", "permission_mode": "unknown"}, nil); err == nil || !strings.Contains(err.Error(), "未知的权限模式") {
 		t.Fatalf("invalid permission_mode err = %v", err)
 	}
-	h3 := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin, "effort": "ultra"}})
-	if err := h3.Start(); err == nil || !strings.Contains(err.Error(), "未知的推理深度") {
+	if _, err := h2.Invoke("chat", map[string]any{"prompt": "hi", "effort": "ultra"}, nil); err == nil || !strings.Contains(err.Error(), "未知的推理深度") {
 		t.Fatalf("invalid effort err = %v", err)
 	}
 }
 
 func TestSetup(t *testing.T) {
 	bin := faketest.Bin(t, "agy")
-	work := t.TempDir()
 	h := cattest.New(t, New(), cattest.Options{})
-	h.Answers <- map[string]any{"cwd": work, "permission_mode": "accept-edits"}
 	cfg, err := h.RunSetup(map[string]any{"bin": bin})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg["permission_mode"] != "accept-edits" || cfg["cwd"] != work || cfg["bin"] != bin {
-		t.Fatalf("config: %+v", cfg)
+	if cfg["bin"] != bin || len(cfg) != 1 {
+		t.Fatalf("config should only keep connection fields: %+v", cfg)
 	}
 	foundInfo := false
 	for len(h.Steps) > 0 {

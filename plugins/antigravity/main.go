@@ -226,16 +226,19 @@ func isConversationNotFound(err error) bool {
 	return strings.Contains(s, "conversation") && strings.Contains(s, "not found")
 }
 
-func load(h *cat.Host) (options, error) {
-	bin, err := findAgy(harness.Str(h.Config, "bin"))
-	if err != nil {
-		return options{}, errors.New(err.Error() + "。请先安装官方 Antigravity CLI：" + installURL)
+func resolveOptions(bin string, h *cat.Host, p map[string]any) (options, error) {
+	cwdArg := harness.Str(p, "cwd")
+	if cwdArg == "" {
+		cwdArg = harness.Str(h.Config, "cwd")
 	}
-	cwd, err := harness.EnsureDir(harness.Str(h.Config, "cwd"), h.DataDir)
+	cwd, err := harness.EnsureDir(cwdArg, h.DataDir)
 	if err != nil {
 		return options{}, err
 	}
-	mode := harness.Str(h.Config, "permission_mode")
+	mode := harness.Str(p, "permission_mode")
+	if mode == "" {
+		mode = harness.Str(h.Config, "permission_mode")
+	}
 	switch mode {
 	case "":
 		mode = "read-only"
@@ -243,20 +246,31 @@ func load(h *cat.Host) (options, error) {
 	default:
 		return options{}, errors.New("未知的权限模式：" + mode)
 	}
-	effort := harness.Str(h.Config, "effort")
+	effort := harness.Str(p, "effort")
+	if effort == "" {
+		effort = harness.Str(h.Config, "effort")
+	}
 	switch effort {
 	case "", "low", "medium", "high", "xhigh", "max":
 	default:
 		return options{}, errors.New("未知的推理深度：" + effort)
 	}
+	model := harness.Str(p, "model")
+	if model == "" {
+		model = harness.Str(h.Config, "model")
+	}
+	agent := harness.Str(p, "agent")
+	if agent == "" {
+		agent = harness.Str(h.Config, "agent")
+	}
 	return options{
 		bin:            bin,
 		cwd:            cwd,
 		permissionMode: mode,
-		model:          harness.Str(h.Config, "model"),
+		model:          model,
 		effort:         effort,
-		agent:          harness.Str(h.Config, "agent"),
-		systemPrompt:   harness.Str(h.Config, "system_prompt"),
+		agent:          agent,
+		systemPrompt:   harness.JoinPrompt(harness.Str(h.Config, "system_prompt"), harness.Str(p, "system_prompt")),
 	}, nil
 }
 
@@ -269,19 +283,20 @@ func version(ctx context.Context, bin string) (string, error) {
 
 func New() cat.Plugin {
 	var (
-		opts  options
+		bin   string
 		locks harness.Locks
 	)
 	return cat.Plugin{
 		Start: func(ctx context.Context, h *cat.Host) (err error) {
-			if opts, err = load(h); err != nil {
-				return err
+			bin, err = findAgy(harness.Str(h.Config, "bin"))
+			if err != nil {
+				return errors.New(err.Error() + "。请先安装官方 Antigravity CLI：" + installURL)
 			}
-			v, err := version(ctx, opts.bin)
+			v, err := version(ctx, bin)
 			if err != nil {
 				return errors.New("无法运行 agy 命令：" + err.Error())
 			}
-			h.Log("info", "Antigravity CLI %s，工作目录 %s", v, opts.cwd)
+			h.Log("info", "Antigravity CLI %s", v)
 			return nil
 		},
 		Actions: map[string]cat.ActionFunc{
@@ -290,13 +305,16 @@ func New() cat.Plugin {
 				if prompt == "" {
 					return nil, errors.New("提示词为空")
 				}
+				o, err := resolveOptions(bin, h, p)
+				if err != nil {
+					return nil, err
+				}
 				key := harness.SessionKey(p, actx)
 				defer locks.Lock(key)()
 				resume := ""
 				if key != "" && p["new_session"] != true {
 					resume, _ = h.StateGet("session:" + key)
 				}
-				o := opts
 				if files := cat.Files(p); len(files) > 0 {
 					seen := map[string]bool{}
 					for _, fp := range files {
@@ -309,11 +327,10 @@ func New() cat.Plugin {
 					prompt += "\n\n附件文件：\n- " + strings.Join(files, "\n- ")
 				}
 				first := prompt
-				if sys := strings.TrimSpace(o.systemPrompt + "\n\n" + harness.Str(p, "system_prompt")); sys != "" {
-					first = sys + "\n\n" + prompt
+				if o.systemPrompt != "" {
+					first = o.systemPrompt + "\n\n" + prompt
 				}
 				var res result
-				var err error
 				if resume != "" {
 					res, err = run(ctx, o, prompt, resume)
 					if err != nil && ctx.Err() == nil && isConversationNotFound(err) {
@@ -335,8 +352,8 @@ func New() cat.Plugin {
 
 func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	cfg := map[string]any{}
-	for k, v := range s.Existing {
-		cfg[k] = v
+	if b := harness.Str(s.Existing, "bin"); b != "" {
+		cfg["bin"] = b
 	}
 	for {
 		s.Progress("正在检测 Antigravity CLI…", -1)
@@ -344,8 +361,12 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 		if err == nil {
 			v, verr := version(ctx, bin)
 			if verr == nil {
-				s.Show(cat.Step{Kind: cat.StepInfo, Title: "已找到 Antigravity CLI " + v})
-				break
+				s.Show(cat.Step{
+					Kind:        cat.StepInfo,
+					Title:       "已找到 Antigravity CLI " + v,
+					Description: "在规则里添加一个动作，目标选这个实例，动作选「对话」。工作目录、权限模式、模型等运行时参数在规则节点里设置。",
+				})
+				return cfg, nil
 			}
 			err = verr
 		}
@@ -360,39 +381,4 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 			return nil, cat.ErrCancelled
 		}
 	}
-	values := map[string]any{"permission_mode": "read-only"}
-	for _, k := range []string{"cwd", "permission_mode"} {
-		if v, ok := cfg[k]; ok {
-			values[k] = v
-		}
-	}
-	out, err := s.Ask(ctx, cat.Step{
-		Kind: cat.StepForm, Title: "它能做什么",
-		Description: "聊天消息会原样成为给 AI 的指令，所以默认使用只读权限，并通过会话级参数隔离，不修改本机 settings.json。",
-		Values:      values,
-		Schema: map[string]any{
-			"type": "object", "x-order": []string{"cwd", "permission_mode"},
-			"properties": map[string]any{
-				"cwd": map[string]any{"type": "string", "title": "工作目录", "description": "留空使用实例自己的空目录。"},
-				"permission_mode": map[string]any{
-					"type":          "string",
-					"title":         "权限模式",
-					"enum":          []string{"read-only", "accept-edits", "auto", "bypass"},
-					"x-enum-titles": []string{"只读（推荐）", "可以改工作目录里的文件", "由 Antigravity 自动判断（沙箱内运行）", "不做任何限制（危险）"},
-					"default":       "read-only",
-					"description":   "「不做任何限制」只在你完全信任能触发它的人时使用。",
-				},
-			},
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	for k, v := range out {
-		cfg[k] = v
-	}
-	if _, err := harness.EnsureDir(harness.Str(cfg, "cwd"), s.DataDir); err != nil {
-		return nil, err
-	}
-	return cfg, nil
 }

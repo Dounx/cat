@@ -112,13 +112,6 @@ func (m model) name() string {
 	return m.ID
 }
 
-func (m model) title() string {
-	if name := m.name(); name != m.ID {
-		return name + "（" + m.ID + "）"
-	}
-	return m.ID
-}
-
 func (g gateway) models(ctx context.Context) ([]model, error) {
 	var out struct {
 		Data []model `json:"data"`
@@ -131,17 +124,22 @@ func (g gateway) models(ctx context.Context) ([]model, error) {
 
 func New() cat.Plugin {
 	var (
-		gw      gateway
-		model   string
-		history openaichat.History
-		locks   harness.Locks
-		system  string
+		gw               gateway
+		historyDir       string
+		locks            harness.Locks
+		legacyModel      string
+		legacySystem     string
+		legacyMaxHistory int
 	)
-	client := func(p map[string]any) *openaichat.Client {
-		if m := harness.Str(p, "model"); m != "" {
-			return gw.client(m)
+	client := func(p map[string]any) (*openaichat.Client, error) {
+		m := harness.Str(p, "model")
+		if m == "" {
+			m = legacyModel
 		}
-		return gw.client(model)
+		if m == "" {
+			return nil, errors.New("需要选一个模型")
+		}
+		return gw.client(m), nil
 	}
 	explain := func(ctx context.Context, err error) error {
 		var ue *url.Error
@@ -167,12 +165,10 @@ func New() cat.Plugin {
 		},
 		Start: func(_ context.Context, h *cat.Host) error {
 			gw = readGateway(h.Config)
-			if model = harness.Str(h.Config, "model"); model == "" {
-				return errors.New("需要选一个模型")
-			}
-			max, _ := h.Config["max_history"].(float64)
-			history = openaichat.History{Dir: filepath.Join(h.DataDir, "sessions"), Max: int(max)}
-			system = harness.Str(h.Config, "system_prompt")
+			legacyModel = harness.Str(h.Config, "model")
+			legacySystem = harness.Str(h.Config, "system_prompt")
+			legacyMaxHistory, _ = harness.Int(h.Config, "max_history")
+			historyDir = filepath.Join(h.DataDir, "sessions")
 			return nil
 		},
 		Actions: map[string]cat.ActionFunc{
@@ -181,13 +177,18 @@ func New() cat.Plugin {
 				if prompt == "" {
 					return nil, errors.New("提示词为空")
 				}
+				c, err := client(p)
+				if err != nil {
+					return nil, err
+				}
 				key := harness.SessionKey(p, actx)
 				defer locks.Lock(key)()
-				sys := system
-				if extra := harness.Str(p, "system_prompt"); extra != "" {
-					sys = strings.TrimSpace(sys + "\n\n" + extra)
+				sys := harness.JoinPrompt(legacySystem, harness.Str(p, "system_prompt"))
+				maxHistory, ok := harness.Int(p, "max_history")
+				if !ok {
+					maxHistory = legacyMaxHistory
 				}
-				c := client(p)
+				history := openaichat.History{Dir: historyDir, Max: maxHistory}
 				var onProgress func(text, delta string)
 				if actx.CanProgress() {
 					onProgress = actx.Stream
@@ -203,15 +204,15 @@ func New() cat.Plugin {
 				if prompt == "" {
 					return nil, errors.New("提示词为空")
 				}
+				c, err := client(p)
+				if err != nil {
+					return nil, err
+				}
 				choices := harness.Choices(p)
 				if len(choices) == 0 {
 					choices = []string{"yes", "no"}
 				}
-				sys := system
-				if extra := harness.Str(p, "system_prompt"); extra != "" {
-					sys = strings.TrimSpace(sys + "\n\n" + extra)
-				}
-				c := client(p)
+				sys := harness.JoinPrompt(legacySystem, harness.Str(p, "system_prompt"))
 				choice, reply, usage, err := openaichat.Pick(ctx, c, sys, prompt, choices)
 				if err != nil {
 					return nil, explain(ctx, err)
@@ -225,8 +226,10 @@ func New() cat.Plugin {
 
 func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	cfg := map[string]any{}
-	for k, v := range s.Existing {
-		cfg[k] = v
+	for _, k := range []string{"base_url", "api_key"} {
+		if v, ok := s.Existing[k]; ok {
+			cfg[k] = v
+		}
 	}
 	var (
 		gw      gateway
@@ -268,41 +271,14 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 		}
 	}
 	cfg["base_url"] = gw.base
-
-	ids, titles := make([]string, len(models)), make([]string, len(models))
-	picked := models[0].ID
-	for i, m := range models {
-		ids[i], titles[i] = m.ID, m.title()
-		if m.ID == harness.Str(cfg, "model") {
-			picked = m.ID
-		}
-	}
-	desc := fmt.Sprintf("已找到 %s 的 Magpie", gw.base)
+	title := "已连接 Magpie"
 	if version != "" {
-		desc += " " + version
+		title += " " + version
 	}
-	desc += fmt.Sprintf("，有 %d 个模型。排在前面的是路由组：几个模型当一个用，由 Magpie 决定这次问谁。", len(models))
-	out, err := s.Ask(ctx, cat.Step{
-		Kind: cat.StepForm, Title: "选一个模型", Description: desc,
-		Values: map[string]any{"model": picked, "system_prompt": cfg["system_prompt"]},
-		Schema: map[string]any{
-			"type": "object", "required": []string{"model"}, "x-order": []string{"model", "system_prompt"},
-			"properties": map[string]any{
-				"model":         map[string]any{"type": "string", "title": "模型", "enum": ids, "x-enum-titles": titles},
-				"system_prompt": map[string]any{"type": "string", "title": "系统提示（可选）", "format": "textarea"},
-			},
-		},
+	s.Show(cat.Step{
+		Kind:        cat.StepInfo,
+		Title:       title,
+		Description: fmt.Sprintf("已找到 %s 的 Magpie，有 %d 个可用模型。在规则里添加一个动作，目标选这个实例，动作选「对话」；条件节点切到「模型判断」时也可以选它，并在规则节点里选择模型。", gw.base, len(models)),
 	})
-	if err != nil {
-		return nil, err
-	}
-	for k, v := range out {
-		cfg[k] = v
-	}
-	if harness.Str(cfg, "model") == "" {
-		cfg["model"] = picked
-	}
-	s.Show(cat.Step{Kind: cat.StepInfo, Title: "已连接 Magpie（" + harness.Str(cfg, "model") + "）",
-		Description: "在规则里添加一个动作，目标选这个实例，动作选「对话」；条件节点切到「模型判断」时也可以选它。"})
 	return cfg, nil
 }

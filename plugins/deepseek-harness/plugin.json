@@ -10,23 +10,10 @@
     "x-order": [
       "mode",
       "api_key",
-      "model",
-      "system_prompt",
-      "cwd",
-      "harness_profile",
-      "harness_permission",
-      "permission_mode",
-      "allowed_tools",
       "api_base",
       "bin"
     ],
     "properties": {
-      "api_key": {
-        "type": "string",
-        "title": "API Key",
-        "format": "password",
-        "description": "只调用 API 和驱动 Claude Desktop 时必填。用 DeepSeek Harness 时，如果 DeepSeek Harness 自己已经配置了密钥可以留空。"
-      },
       "mode": {
         "type": "string",
         "title": "方式",
@@ -34,41 +21,20 @@
           "harness",
           "api",
           "claude-desktop"
-        ], "x-enum-titles": ["本机的 DeepSeek Harness", "只调用 API（纯对话，不带工具）", "用 DeepSeek 模型驱动本机的 Claude Desktop"],
+        ],
+        "x-enum-titles": [
+          "本机的 DeepSeek Harness",
+          "只调用 API（纯对话，不带工具）",
+          "用 DeepSeek 模型驱动本机的 Claude Desktop"
+        ],
         "default": "harness",
         "description": "DeepSeek Harness 和 Claude Desktop 需要已经装在这台机器上。"
       },
-      "model": {
+      "api_key": {
         "type": "string",
-        "title": "模型（API / Claude Desktop 方式）",
-        "default": "deepseek-flash",
-        "description": "DeepSeek Harness 方式的模型由下面选的档案决定。"
-      },
-      "system_prompt": {
-        "type": "string",
-        "title": "系统提示（可选）",
-        "format": "textarea"
-      },
-      "cwd": {
-        "type": "string",
-        "title": "工作目录（Harness / Claude Desktop 方式）",
-        "description": "留空使用 Cat 为它准备的空目录。"
-      },
-      "permission_mode": {
-        "type": "string",
-        "title": "权限模式（仅 Claude Desktop 方式）",
-        "enum": [
-          "dontAsk",
-          "acceptEdits",
-          "auto",
-          "bypassPermissions"
-        ], "x-enum-titles": ["只用下面允许的工具（推荐）", "可以改文件", "由 Claude Desktop 自动判断", "不做任何限制（危险）"],
-        "default": "dontAsk"
-      },
-      "allowed_tools": {
-        "type": "string",
-        "title": "允许的工具（仅 Claude Desktop 方式）",
-        "default": "Read,Glob,Grep"
+        "title": "API Key",
+        "format": "password",
+        "description": "只调用 API 和驱动 Claude Desktop 时必填。用 DeepSeek Harness 时，如果 DeepSeek Harness 自己已经配置了密钥可以留空。"
       },
       "api_base": {
         "type": "string",
@@ -79,16 +45,6 @@
         "type": "string",
         "title": "命令路径（可选）",
         "description": "dsh 或 claude 的路径，留空自动查找。"
-      },
-      "harness_profile": {
-        "type": "string",
-        "title": "跟哪个档案用同一个模型（仅 harness，可选）",
-        "description": "DeepSeek Harness 的档案名，如 desktop。这里按 headless 档案运行，默认不会用到你在桌面端选的模型；填了就沿用那个档案选的模型。留空或填 headless 则用 headless 自己的设置。"
-      },
-      "harness_permission": {
-        "type": "string",
-        "title": "权限预设（仅 harness，可选）",
-        "description": "DeepSeek Harness 里配置的权限预设名称，如 workspace-write。留空使用它的默认预设。无论哪种预设，需要人工批准的操作都会被拒绝而不是等待。"
       }
     }
   },
@@ -104,9 +60,15 @@
         ],
         "x-order": [
           "prompt",
-          "session_key",
-          "system_prompt",
           "model",
+          "system_prompt",
+          "cwd",
+          "harness_profile",
+          "harness_permission",
+          "permission_mode",
+          "allowed_tools",
+          "max_history",
+          "session_key",
           "new_session"
         ],
         "properties": {
@@ -117,21 +79,64 @@
             "default": "{{ payload.text }}",
             "description": "通常填 {{ payload.text }}，也可以在前后加上固定的说明。"
           },
+          "model": {
+            "type": "string",
+            "title": "模型（可选）",
+            "x-pick": "option",
+            "description": "可以从现有的模型里选。DeepSeek Harness 方式写成 提供方/模型，如 magpie/auto/glm-5.3，留空由档案决定；API / Claude Desktop 方式写 DeepSeek 的模型名，如 deepseek-v4-pro，留空默认 deepseek-flash。"
+          },
+          "system_prompt": {
+            "type": "string",
+            "title": "系统提示（可选）",
+            "format": "textarea"
+          },
+          "cwd": {
+            "type": "string",
+            "title": "工作目录（仅 Harness / Claude Desktop 方式，可选）",
+            "description": "留空使用 Cat 为它准备的空目录。"
+          },
+          "harness_profile": {
+            "type": "string",
+            "title": "模型档案（仅 Harness 方式，可选）",
+            "x-pick": "option",
+            "description": "DeepSeek Harness 的档案名，如 desktop。这里按 headless 档案运行，默认不会用到你在桌面端选的模型；填了就沿用那个档案选的模型。留空或填 headless 则用 headless 自己的设置。"
+          },
+          "harness_permission": {
+            "type": "string",
+            "title": "权限预设（仅 Harness 方式，可选）",
+            "description": "DeepSeek Harness 里配置的权限预设名称，如 workspace-write。留空使用它的默认预设。无论哪种预设，需要人工批准的操作都会被拒绝而不是等待。"
+          },
+          "permission_mode": {
+            "type": "string",
+            "title": "权限模式（仅 Claude Desktop 方式）",
+            "enum": [
+              "dontAsk",
+              "acceptEdits",
+              "auto",
+              "bypassPermissions"
+            ],
+            "x-enum-titles": [
+              "只用下面允许的工具（推荐）",
+              "可以改文件",
+              "由 Claude Desktop 自动判断",
+              "不做任何限制（危险）"
+            ],
+            "default": "dontAsk"
+          },
+          "allowed_tools": {
+            "type": "string",
+            "title": "允许的工具（仅 Claude Desktop 方式）",
+            "default": "Read,Glob,Grep"
+          },
+          "max_history": {
+            "type": "integer",
+            "title": "保留的历史消息数（仅 API 方式）",
+            "default": 40
+          },
           "session_key": {
             "type": "string",
             "title": "会话标识（可选）",
             "description": "相同标识续接同一段对话。留空则按消息所在的会话自动续接。"
-          },
-          "system_prompt": {
-            "type": "string",
-            "title": "附加系统提示（可选）",
-            "format": "textarea"
-          },
-          "model": {
-            "type": "string",
-            "title": "换一个模型（可选）",
-            "x-pick": "option",
-            "description": "只在这个动作里用另一个模型，可以从现有的模型里选。留空用接入时选的。DeepSeek Harness 方式写成 提供方/模型，如 magpie/auto/glm-5.3；另外两种方式写 DeepSeek 的模型名，如 deepseek-v4-pro。"
           },
           "new_session": {
             "type": "boolean",

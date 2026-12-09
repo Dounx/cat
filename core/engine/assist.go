@@ -32,6 +32,7 @@ type AssistTrial struct {
 
 type AssistRequest struct {
 	Instance string          `json:"instance"`
+	Model    string          `json:"model,omitempty"`
 	Messages []AssistMessage `json:"messages"`
 	Rule     *rules.Rule     `json:"rule,omitempty"`
 	Trial    *AssistTrial    `json:"trial,omitempty"`
@@ -62,12 +63,12 @@ const assistSystemPrompt = `你是 Cat 事件中心的规则编排助手。你�
      - params：可选对象，仅当来源插件有 trigger_params 时填写（如 RSS 订阅源、网页地址、定时时间等）；只要填了 params，sources 必须明确指定来源，不能为空。
   2. kind = "condition"：
      - 表达式模式：填 condition（expr 表达式，可用 payload、actor、conversation、type、source、steps.<id>、loop；可能缺失的字段用可选链如 payload?.mentioned == true）。不带 choices 时表达式必须返回布尔值；带 choices（字符串数组）时表达式返回其中一个选项字符串。
-     - 模型判断模式：填 instance（拥有 judge 动作的接入 id）、action = "judge"、params = { "prompt": "..." }，可选 choices（字符串数组，不填表示 yes/no）。
+     - 模型判断模式：填 instance（拥有 judge 动作的接入 id）、action = "judge"、params = { "prompt": "..." }（若该动作的 params 声明了其他必填字段如 model，一并填入），可选 choices（字符串数组，不填表示 yes/no）。
      - 出口连线（edges.branch）：无 choices 时，成立走不带 branch（或 ""）的线，不成立走 branch = "else"；有 choices 时，每个选项走 branch = 该选项名，兜底走 branch = "else"。
   3. kind = "action"：
      - instance：目标接入的 id，或 "$source"（表示事件来源的那个接入，用于原路回复等）。
      - action：该接入声明的动作名。
-     - params：动作参数对象，字符串值里可用 {{ payload.text }}、{{ conversation.id }}、{{ steps.<节点id>.text }} 等模板引用事件与上游节点输出。
+     - params：动作参数对象（AI 的模型、工作目录、权限模式、系统提示等运行时参数均在此设置），字符串值里可用 {{ payload.text }}、{{ conversation.id }}、{{ steps.<节点id>.text }} 等模板引用事件与上游节点输出。
      - 可选字段：retries（整数）、retry_wait_seconds（整数）、continue_on_error（布尔）、timeout_seconds（整数）、stream_reply（布尔）。
 - 连线（edges）：{ "from": "起点id", "to": "终点id", "branch": "可选分支名" }。不能指向 trigger 节点；如果形成循环，环路上必须经过至少一个 condition 节点（可用 loop 限制次数）。
 
@@ -92,6 +93,12 @@ func (e *Engine) AssistRule(ctx context.Context, req AssistRequest, onProgress f
 	if !ok || !pluginHasAction(m, "chat") {
 		return AssistResult{}, fmt.Errorf("接入「%s」不支持对话能力", inst.Name)
 	}
+	model := strings.TrimSpace(req.Model)
+	if model == "" && actionRequiresField(m, "chat", "model") {
+		if cfgModel, _ := inst.Config["model"].(string); strings.TrimSpace(cfgModel) == "" {
+			return AssistResult{}, errors.New("请先选择或填写模型")
+		}
+	}
 	msgs := normalizeAssistMessages(req.Messages)
 	if len(msgs) == 0 {
 		return AssistResult{}, errors.New("请先输入你的需求")
@@ -108,7 +115,7 @@ func (e *Engine) AssistRule(ctx context.Context, req AssistRequest, onProgress f
 
 	emit(AssistEvent{Phase: "thinking", Message: "正在思考并生成规则…"})
 
-	raw, err := e.invokeAssistChat(ctx, instID, sysPrompt, userPrompt, func(text, delta string) {
+	raw, err := e.invokeAssistChat(ctx, instID, model, sysPrompt, userPrompt, func(text, delta string) {
 		emit(AssistEvent{Phase: "thinking", Text: text, Delta: delta})
 	})
 	if err != nil {
@@ -139,7 +146,7 @@ func (e *Engine) AssistRule(ctx context.Context, req AssistRequest, onProgress f
 		}
 		emit(AssistEvent{Phase: "repairing", Message: "检测到规则问题，正在自动修正…"})
 		repairPrompt := buildAssistRepairPrompt(userPrompt, raw, valErr)
-		fixedRaw, rerr := e.invokeAssistChat(ctx, instID, sysPrompt, repairPrompt, nil)
+		fixedRaw, rerr := e.invokeAssistChat(ctx, instID, model, sysPrompt, repairPrompt, nil)
 		if ctx.Err() != nil {
 			return AssistResult{}, ctx.Err()
 		}
@@ -185,7 +192,7 @@ func (e *Engine) AssistRule(ctx context.Context, req AssistRequest, onProgress f
 	}, nil
 }
 
-func (e *Engine) invokeAssistChat(ctx context.Context, instanceID, systemPrompt, prompt string, onStream func(text, delta string)) (string, error) {
+func (e *Engine) invokeAssistChat(ctx context.Context, instanceID, model, systemPrompt, prompt string, onStream func(text, delta string)) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	ictx := plugin.InvokeContext{}
@@ -198,11 +205,15 @@ func (e *Engine) invokeAssistChat(ctx context.Context, instanceID, systemPrompt,
 			}
 		}
 	}
-	out, err := e.Invoke(ctx, instanceID, "chat", map[string]any{
+	params := map[string]any{
 		"prompt":        prompt,
 		"system_prompt": systemPrompt,
 		"new_session":   true,
-	}, ictx)
+	}
+	if model != "" {
+		params["model"] = model
+	}
+	out, err := e.Invoke(ctx, instanceID, "chat", params, ictx)
 	if err != nil {
 		return "", err
 	}
@@ -218,6 +229,27 @@ func pluginHasAction(m plugin.Manifest, name string) bool {
 	for _, a := range m.Actions {
 		if a.Name == name {
 			return true
+		}
+	}
+	return false
+}
+
+func actionRequiresField(m plugin.Manifest, action, field string) bool {
+	for _, a := range m.Actions {
+		if a.Name != action || a.Params == nil {
+			continue
+		}
+		switch reqs := a.Params["required"].(type) {
+		case []any:
+			for _, r := range reqs {
+				if s, ok := r.(string); ok && s == field {
+					return true
+				}
+			}
+		case []string:
+			if slices.Contains(reqs, field) {
+				return true
+			}
 		}
 	}
 	return false
@@ -313,6 +345,9 @@ func (e *Engine) buildAssistContext(req AssistRequest) string {
 				acts = append(acts, act)
 			}
 			item["actions"] = acts
+		}
+		if inst.ID == strings.TrimSpace(req.Instance) && strings.TrimSpace(req.Model) != "" {
+			item["selected_model"] = strings.TrimSpace(req.Model)
 		}
 		connList = append(connList, item)
 	}

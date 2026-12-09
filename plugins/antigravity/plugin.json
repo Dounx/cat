@@ -8,75 +8,9 @@
   "config_schema": {
     "type": "object",
     "x-order": [
-      "cwd",
-      "permission_mode",
-      "model",
-      "effort",
-      "agent",
-      "system_prompt",
       "bin"
     ],
     "properties": {
-      "cwd": {
-        "type": "string",
-        "title": "工作目录",
-        "description": "Antigravity 在这个目录里工作。留空使用 Cat 为它准备的空目录。"
-      },
-      "permission_mode": {
-        "type": "string",
-        "title": "权限模式",
-        "enum": [
-          "read-only",
-          "accept-edits",
-          "auto",
-          "bypass"
-        ],
-        "x-enum-titles": [
-          "只读（推荐）",
-          "可以改工作目录里的文件",
-          "由 Antigravity 自动判断（沙箱内运行）",
-          "不做任何限制（危险）"
-        ],
-        "default": "read-only",
-        "description": "通过官方 agy 会话级参数控制权限，不改动本机 settings.json。「不做任何限制」只在你完全信任能触发它的人时使用。"
-      },
-      "model": {
-        "type": "string",
-        "title": "模型（可选）",
-        "description": "填 agy models 列出的模型标识（slug），留空使用 Antigravity 当前默认模型。"
-      },
-      "effort": {
-        "type": "string",
-        "title": "推理深度（可选）",
-        "enum": [
-          "",
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max"
-        ],
-        "x-enum-titles": [
-          "使用默认",
-          "低 (low)",
-          "中 (medium)",
-          "高 (high)",
-          "极高 (xhigh)",
-          "最高 (max)"
-        ],
-        "default": ""
-      },
-      "agent": {
-        "type": "string",
-        "title": "自定义智能体（可选）",
-        "description": "填 agy agents 列出的智能体名称，留空使用默认。"
-      },
-      "system_prompt": {
-        "type": "string",
-        "title": "附加说明（可选）",
-        "format": "textarea",
-        "description": "在每段对话的第一条消息前附上。"
-      },
       "bin": {
         "type": "string",
         "title": "agy 命令路径（可选）",
@@ -96,9 +30,14 @@
         ],
         "x-order": [
           "prompt",
+          "model",
+          "effort",
+          "agent",
+          "cwd",
+          "permission_mode",
+          "system_prompt",
           "files",
           "session_key",
-          "system_prompt",
           "new_session"
         ],
         "properties": {
@@ -108,6 +47,66 @@
             "format": "textarea",
             "default": "{{ payload.text }}",
             "description": "通常填 {{ payload.text }}，也可以在前后加上固定的说明。"
+          },
+          "model": {
+            "type": "string",
+            "title": "模型（可选）",
+            "description": "填 agy models 列出的模型标识（slug），留空使用 Antigravity 当前默认模型。"
+          },
+          "effort": {
+            "type": "string",
+            "title": "推理深度（可选）",
+            "enum": [
+              "",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "x-enum-titles": [
+              "使用默认",
+              "低 (low)",
+              "中 (medium)",
+              "高 (high)",
+              "极高 (xhigh)",
+              "最高 (max)"
+            ],
+            "default": ""
+          },
+          "agent": {
+            "type": "string",
+            "title": "自定义智能体（可选）",
+            "description": "填 agy agents 列出的智能体名称，留空使用默认。"
+          },
+          "cwd": {
+            "type": "string",
+            "title": "工作目录（可选）",
+            "description": "Antigravity 在这个目录里工作。留空使用 Cat 为它准备的空目录。"
+          },
+          "permission_mode": {
+            "type": "string",
+            "title": "权限模式",
+            "enum": [
+              "read-only",
+              "accept-edits",
+              "auto",
+              "bypass"
+            ],
+            "x-enum-titles": [
+              "只读（推荐）",
+              "可以改工作目录里的文件",
+              "由 Antigravity 自动判断（沙箱内运行）",
+              "不做任何限制（危险）"
+            ],
+            "default": "read-only",
+            "description": "通过官方 agy 会话级参数控制权限，不改动本机 settings.json。「不做任何限制」只在你完全信任能触发它的人时使用。"
+          },
+          "system_prompt": {
+            "type": "string",
+            "title": "附加说明（可选）",
+            "format": "textarea",
+            "description": "在每段对话的第一条消息前附上。"
           },
           "files": {
             "type": "string",
@@ -119,11 +118,6 @@
             "type": "string",
             "title": "会话标识（可选）",
             "description": "相同标识续接同一段对话。留空则按消息所在的会话自动续接。"
-          },
-          "system_prompt": {
-            "type": "string",
-            "title": "附加说明（可选）",
-            "format": "textarea"
           },
           "new_session": {
             "type": "boolean",

@@ -17,26 +17,26 @@ func msg(actor, conv string) *cat.Event {
 func TestCodexChat(t *testing.T) {
 	bin := faketest.Bin(t, "codex")
 	calls := faketest.Log(t)
-	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin, "system_prompt": "Answer in Chinese."}})
+	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin}})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
-	out, err := h.Invoke("chat", map[string]any{"prompt": "first"}, msg("7", "c"))
+	out, err := h.Invoke("chat", map[string]any{"prompt": "first", "system_prompt": "Answer in Chinese.", "model": "gpt-5", "sandbox": "read-only"}, msg("7", "c"))
 	if err != nil || out["text"] != "answer 1" || out["session_id"] != "thread-1" {
 		t.Fatalf("first: %v %v", out, err)
 	}
-	out, err = h.Invoke("chat", map[string]any{"prompt": "second"}, msg("7", "c"))
+	out, err = h.Invoke("chat", map[string]any{"prompt": "second", "sandbox": "workspace-write"}, msg("7", "c"))
 	if err != nil || out["text"] != "answer 2" {
 		t.Fatalf("second: %v %v", out, err)
 	}
 	lines := calls()
-	if !strings.HasPrefix(lines[0], `ARGS:exec --json --skip-git-repo-check -c sandbox_mode="read-only" -o `) || !strings.HasSuffix(lines[0], " -") {
+	if !strings.HasPrefix(lines[0], `ARGS:exec --json --skip-git-repo-check -c sandbox_mode="read-only" -o `) || !strings.Contains(lines[0], " -m gpt-5 ") || !strings.HasSuffix(lines[0], " -") {
 		t.Errorf("first args: %s", lines[0])
 	}
 	if lines[1] != "PROMPT:Answer in Chinese.~~first~" && lines[1] != "PROMPT:Answer in Chinese.~~first" {
 		t.Errorf("first prompt should carry the instructions: %q", lines[1])
 	}
-	if !strings.HasPrefix(lines[2], "ARGS:exec resume --json") || !strings.HasSuffix(lines[2], " thread-1 -") {
+	if !strings.HasPrefix(lines[2], `ARGS:exec resume --json --skip-git-repo-check -c sandbox_mode="workspace-write"`) || !strings.HasSuffix(lines[2], " thread-1 -") {
 		t.Errorf("second args should resume thread-1: %s", lines[2])
 	}
 	if !strings.HasPrefix(lines[3], "PROMPT:second") {
@@ -73,15 +73,13 @@ func TestMissingCLI(t *testing.T) {
 
 func TestSetup(t *testing.T) {
 	bin := faketest.Bin(t, "codex")
-	work := t.TempDir()
 	h := cattest.New(t, New(), cattest.Options{})
-	h.Answers <- map[string]any{"cwd": work, "sandbox": "workspace-write"}
 	cfg, err := h.RunSetup(map[string]any{"bin": bin})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg["sandbox"] != "workspace-write" || cfg["cwd"] != work || cfg["bin"] != bin {
-		t.Fatalf("config: %+v", cfg)
+	if cfg["bin"] != bin || len(cfg) != 1 {
+		t.Fatalf("config should only keep connection fields: %+v", cfg)
 	}
 	foundInfo := false
 	for len(h.Steps) > 0 {

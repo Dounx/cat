@@ -14,44 +14,59 @@ import (
 
 func main() { cat.Run(New()) }
 
-func options(h *cat.Host) (claudecode.Options, error) {
-	bin, err := harness.FindBin("claude", harness.Str(h.Config, "bin"))
-	if err != nil {
-		return claudecode.Options{}, errors.New(err.Error() + "。请先安装 Claude Desktop 用的 claude 命令：https://claude.com/claude-code")
+func resolveOptions(bin string, h *cat.Host, p map[string]any) (claudecode.Options, error) {
+	cwdArg := harness.Str(p, "cwd")
+	if cwdArg == "" {
+		cwdArg = harness.Str(h.Config, "cwd")
 	}
-	cwd, err := harness.EnsureDir(harness.Str(h.Config, "cwd"), h.DataDir)
+	cwd, err := harness.EnsureDir(cwdArg, h.DataDir)
 	if err != nil {
 		return claudecode.Options{}, err
 	}
-	tools := harness.CommaList(h.Config, "allowed_tools")
-	if _, set := h.Config["allowed_tools"]; !set {
+	var tools []string
+	if _, set := p["allowed_tools"]; set {
+		tools = harness.CommaList(p, "allowed_tools")
+	} else if _, set := h.Config["allowed_tools"]; set {
+		tools = harness.CommaList(h.Config, "allowed_tools")
+	} else {
 		tools = []string{"Read", "Glob", "Grep"}
 	}
+	mode := harness.Str(p, "permission_mode")
+	if mode == "" {
+		mode = harness.Str(h.Config, "permission_mode")
+	}
+	model := harness.Str(p, "model")
+	if model == "" {
+		model = harness.Str(h.Config, "model")
+	}
 	return claudecode.Options{
-		Bin: bin, Cwd: cwd, AllowedTools: tools,
-		PermissionMode: harness.Str(h.Config, "permission_mode"),
-		Model:          harness.Str(h.Config, "model"),
-		SystemPrompt:   harness.Str(h.Config, "system_prompt"),
+		Bin:            bin,
+		Cwd:            cwd,
+		AllowedTools:   tools,
+		PermissionMode: mode,
+		Model:          model,
+		SystemPrompt:   harness.JoinPrompt(harness.Str(h.Config, "system_prompt"), harness.Str(p, "system_prompt")),
 	}, nil
 }
 
 func New() cat.Plugin {
 	var (
-		opts  claudecode.Options
+		bin   string
 		locks harness.Locks
 	)
 	return cat.Plugin{
 		Start: func(ctx context.Context, h *cat.Host) (err error) {
-			if opts, err = options(h); err != nil {
-				return err
+			bin, err = harness.FindBin("claude", harness.Str(h.Config, "bin"))
+			if err != nil {
+				return errors.New(err.Error() + "。请先安装 Claude Desktop 用的 claude 命令：https://claude.com/claude-code")
 			}
 			vctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			defer cancel()
-			v, err := claudecode.Version(vctx, opts.Bin)
+			v, err := claudecode.Version(vctx, bin)
 			if err != nil {
 				return errors.New("无法运行 claude 命令：" + err.Error())
 			}
-			h.Log("info", "Claude Desktop %s，工作目录 %s", v, opts.Cwd)
+			h.Log("info", "Claude Desktop %s", v)
 			return nil
 		},
 		Actions: map[string]cat.ActionFunc{
@@ -60,15 +75,15 @@ func New() cat.Plugin {
 				if prompt == "" {
 					return nil, errors.New("提示词为空")
 				}
+				o, err := resolveOptions(bin, h, p)
+				if err != nil {
+					return nil, err
+				}
 				key := harness.SessionKey(p, actx)
 				defer locks.Lock(key)()
 				resume := ""
 				if key != "" && p["new_session"] != true {
 					resume, _ = h.StateGet("session:" + key)
-				}
-				o := opts
-				if extra := harness.Str(p, "system_prompt"); extra != "" {
-					o.SystemPrompt = (o.SystemPrompt + "\n\n" + extra)
 				}
 				if files := cat.Files(p); len(files) > 0 {
 					seen := map[string]bool{}
@@ -96,8 +111,8 @@ func New() cat.Plugin {
 
 func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	cfg := map[string]any{}
-	for k, v := range s.Existing {
-		cfg[k] = v
+	if b := harness.Str(s.Existing, "bin"); b != "" {
+		cfg["bin"] = b
 	}
 	for {
 		s.Progress("正在检测 Claude Desktop…", -1)
@@ -107,8 +122,12 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 			v, verr := claudecode.Version(vctx, bin)
 			cancel()
 			if verr == nil {
-				s.Show(cat.Step{Kind: cat.StepInfo, Title: "已找到 Claude Desktop " + v})
-				break
+				s.Show(cat.Step{
+					Kind:        cat.StepInfo,
+					Title:       "已找到 Claude Desktop " + v,
+					Description: "在规则里添加一个动作，目标选这个实例，动作选「对话」。工作目录、权限模式、允许的工具、模型等运行时参数在规则节点里设置。",
+				})
+				return cfg, nil
 			}
 			err = verr
 		}
@@ -123,33 +142,4 @@ func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 			return nil, cat.ErrCancelled
 		}
 	}
-	values := map[string]any{"permission_mode": "dontAsk", "allowed_tools": "Read,Glob,Grep"}
-	for _, k := range []string{"cwd", "permission_mode", "allowed_tools"} {
-		if v, ok := cfg[k]; ok {
-			values[k] = v
-		}
-	}
-	out, err := s.Ask(ctx, cat.Step{
-		Kind: cat.StepForm, Title: "它能做什么",
-		Description: "聊天消息会原样成为给 AI 的指令，所以默认只允许只读工具。",
-		Values:      values,
-		Schema: map[string]any{
-			"type": "object", "x-order": []string{"cwd", "permission_mode", "allowed_tools"},
-			"properties": map[string]any{
-				"cwd":             map[string]any{"type": "string", "title": "工作目录", "description": "留空使用实例自己的空目录。"},
-				"permission_mode": map[string]any{"type": "string", "title": "权限模式", "enum": []string{"dontAsk", "acceptEdits", "auto", "bypassPermissions"}, "x-enum-titles": []string{"只用下面允许的工具（推荐）", "可以改文件", "由 Claude Desktop 自动判断", "不做任何限制（危险）"}, "default": "dontAsk", "description": "「不做任何限制」只在你完全信任能触发它的人时使用。"},
-				"allowed_tools":   map[string]any{"type": "string", "title": "允许的工具", "description": "逗号分隔。"},
-			},
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	for k, v := range out {
-		cfg[k] = v
-	}
-	if _, err := harness.EnsureDir(harness.Str(cfg, "cwd"), s.DataDir); err != nil {
-		return nil, err
-	}
-	return cfg, nil
 }

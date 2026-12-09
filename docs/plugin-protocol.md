@@ -197,6 +197,8 @@ Cat 把所有**启用的**规则里指向这个实例的触发参数汇总起来
 
 输出至少包含 `text`（回复文本）和 `session_id`。插件用 `state.get/set` 自行维护 `session_key → 会话` 的映射。
 
+AI 插件的 `config_schema` 与接入向导只保留连接与鉴权所需参数（如接口地址、API Key、CLI 路径、运行方式）；模型、工作目录、权限模式、沙箱、系统提示、历史消息数等运行时参数统一声明在动作的 `params` 中，由规则节点按需配置。
+
 ## 接入向导
 
 `setup: true` 的插件在用户点「添加」时不显示配置表单，而是由 Cat 以 `mode: "setup"` 启动一个临时进程并调用 `setup.run`。插件通过 `setup.show` / `setup.ask` 展示步骤，全部由 Cat 的界面渲染，插件不需要写前端。`setup.run` 返回的 `config` 被保存为实例配置，随后实例正常启动。

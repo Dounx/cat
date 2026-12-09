@@ -121,18 +121,58 @@ func listProfiles() []dshProfile {
 	return append(out, own)
 }
 
+func allDeclaredModels() []dshModel {
+	seen := map[string]bool{}
+	var out []dshModel
+	for _, p := range listProfiles() {
+		entries, _ := modelEntries(p.name)
+		for _, m := range declaredModels(entries) {
+			key := m.provider + "/" + m.id
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, m)
+			}
+		}
+	}
+	return out
+}
+
+func providerEntries(provider string) []string {
+	for _, p := range listProfiles() {
+		if p.name == runProfile {
+			continue
+		}
+		entries, _ := modelEntries(p.name)
+		for _, m := range declaredModels(entries) {
+			if m.provider == provider {
+				var kept []string
+				for _, e := range entries {
+					if id := entryID.FindStringSubmatch(e); id != nil && strings.HasPrefix(id[1], "llm-") {
+						kept = append(kept, e)
+					}
+				}
+				return kept
+			}
+		}
+	}
+	return nil
+}
+
 func overlay(profile, model, dataDir string) (string, error) {
 	var entries []string
 	if profile != "" && profile != runProfile {
 		var p dshProfile
 		if entries, p = modelEntries(profile); p.model == "" {
-			return "", errors.New("DeepSeek Harness 的档案「" + profile + "」里没有选定模型。请在这个接入的配置里换一个档案")
+			return "", errors.New("DeepSeek Harness 的档案「" + profile + "」里没有选定模型。请在规则节点里换一个档案")
 		}
 	}
 	if model != "" {
 		provider, name, ok := strings.Cut(model, "/")
 		if !ok || provider == "" || name == "" {
 			return "", errors.New("模型「" + model + "」要写成 提供方/模型，例如 magpie/auto/glm-5.3 或 deepseek-official/deepseek-flash")
+		}
+		if len(entries) == 0 {
+			entries = providerEntries(provider)
 		}
 		kept := entries[:0:0]
 		for _, e := range entries {

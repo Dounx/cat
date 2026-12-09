@@ -8,15 +8,11 @@
     "type": "object",
     "required": [
       "base_url",
-      "api_key",
-      "model"
+      "api_key"
     ],
     "x-order": [
       "base_url",
-      "api_key",
-      "model",
-      "system_prompt",
-      "max_history"
+      "api_key"
     ],
     "properties": {
       "base_url": {
@@ -29,20 +25,6 @@
         "type": "string",
         "title": "API Key",
         "format": "password"
-      },
-      "model": {
-        "type": "string",
-        "title": "模型"
-      },
-      "system_prompt": {
-        "type": "string",
-        "title": "系统提示（可选）",
-        "format": "textarea"
-      },
-      "max_history": {
-        "type": "integer",
-        "title": "保留的历史消息数",
-        "default": 40
       }
     }
   },
@@ -50,17 +32,20 @@
     {
       "name": "chat",
       "title": "对话",
-      "description": "输出：text（回复）、session_id。",
+      "description": "输出：text（回复）、session_id、model。",
       "params": {
         "type": "object",
         "required": [
-          "prompt"
+          "prompt",
+          "model"
         ],
         "x-order": [
           "prompt",
+          "model",
           "files",
           "session_key",
           "system_prompt",
+          "max_history",
           "new_session"
         ],
         "properties": {
@@ -70,6 +55,12 @@
             "format": "textarea",
             "default": "{{ payload.text }}",
             "description": "通常填 {{ payload.text }}，也可以在前后加上固定的说明。"
+          },
+          "model": {
+            "type": "string",
+            "title": "模型",
+            "x-pick": "option",
+            "description": "填模型名，也可以点「从现有的里选」从接口拉取可用模型。"
           },
           "files": {
             "type": "string",
@@ -84,8 +75,13 @@
           },
           "system_prompt": {
             "type": "string",
-            "title": "附加系统提示（可选）",
+            "title": "系统提示（可选）",
             "format": "textarea"
+          },
+          "max_history": {
+            "type": "integer",
+            "title": "保留的历史消息数",
+            "default": 40
           },
           "new_session": {
             "type": "boolean",
@@ -97,14 +93,16 @@
     {
       "name": "judge",
       "title": "判断",
-      "description": "让模型从几个选项里选一个，不保留上下文。规则的条件节点用它来决定走哪条线。输出：choice（选中的选项）、text（模型的原话）。",
+      "description": "让模型从几个选项里选一个，不保留上下文。规则的条件节点用它来决定走哪条线。输出：choice（选中的选项）、text（模型的原话）、model。",
       "params": {
         "type": "object",
         "required": [
-          "prompt"
+          "prompt",
+          "model"
         ],
         "x-order": [
           "prompt",
+          "model",
           "choices",
           "system_prompt"
         ],
@@ -116,6 +114,12 @@
             "default": "{{ payload.text }}",
             "description": "把要判断的内容和判断标准写清楚，例如：这条消息是在报告故障吗？\n{{ payload.text }}"
           },
+          "model": {
+            "type": "string",
+            "title": "模型",
+            "x-pick": "option",
+            "description": "填模型名，也可以点「从现有的里选」从接口拉取可用模型。"
+          },
           "choices": {
             "type": "string",
             "title": "选项（可选）",
@@ -123,7 +127,7 @@
           },
           "system_prompt": {
             "type": "string",
-            "title": "附加系统提示（可选）",
+            "title": "系统提示（可选）",
             "format": "textarea"
           }
         }

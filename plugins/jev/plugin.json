@@ -11,7 +11,6 @@
     ],
     "x-order": [
       "api_key",
-      "model",
       "base_url"
     ],
     "properties": {
@@ -20,11 +19,6 @@
         "title": "API Key",
         "format": "password",
         "description": "在 console.typesafe.ai 里创建。"
-      },
-      "model": {
-        "type": "string",
-        "title": "模型",
-        "default": "jev-latest"
       },
       "base_url": {
         "type": "string",
@@ -49,7 +43,8 @@
           "state",
           "choices",
           "descriptions",
-          "threshold"
+          "threshold",
+          "model"
         ],
         "properties": {
           "prompt": {
@@ -81,6 +76,11 @@
             "title": "多大把握才算「是」",
             "default": 0.5,
             "description": "只用于是否判断：是的概率不低于它才算是。怕误判就调高，比如 0.7；怕漏掉就调低。"
+          },
+          "model": {
+            "type": "string",
+            "title": "模型（可选）",
+            "default": "jev-latest"
           }
         }
       }

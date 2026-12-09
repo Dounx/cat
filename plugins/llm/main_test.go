@@ -18,9 +18,19 @@ func fakeAPI(t *testing.T) (*httptest.Server, func() [][]map[string]string) {
 	var mu sync.Mutex
 	var seen [][]map[string]string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/chat/completions" || r.Header.Get("Authorization") != "Bearer k-1" {
+		if r.Header.Get("Authorization") != "Bearer k-1" {
 			w.WriteHeader(401)
 			w.Write([]byte(`{"error":{"message":"bad key"}}`))
+			return
+		}
+		if r.URL.Path == "/models" {
+			json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]any{{"id": "m1"}, {"id": "m2", "name": "Model 2"}},
+			})
+			return
+		}
+		if r.URL.Path != "/chat/completions" {
+			w.WriteHeader(404)
 			return
 		}
 		var body struct {
@@ -47,17 +57,24 @@ func fakeAPI(t *testing.T) (*httptest.Server, func() [][]map[string]string) {
 
 func TestLLMConversation(t *testing.T) {
 	srv, seen := fakeAPI(t)
-	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": srv.URL, "api_key": "k-1", "model": "m1", "system_prompt": "be kind", "max_history": float64(4)}})
+	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": srv.URL, "api_key": "k-1"}})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := h.Invoke("chat", map[string]any{"prompt": "no-model"}, nil); err == nil || !strings.Contains(err.Error(), "模型") {
+		t.Fatalf("missing model should fail: %v", err)
+	}
+	opts, err := h.Options("chat", "model")
+	if err != nil || len(opts) != 2 || opts[0].Value != "m1" || opts[1].Title != "Model 2" {
+		t.Fatalf("options: %+v %v", opts, err)
+	}
 	ev := &cat.Event{Source: "tg", Conversation: &cat.Conversation{ID: "c1"}, Actor: &cat.Actor{ID: "anyone"}}
-	out, err := h.Invoke("chat", map[string]any{"prompt": "one"}, ev)
+	out, err := h.Invoke("chat", map[string]any{"prompt": "one", "model": "m1", "system_prompt": "be kind", "max_history": float64(4)}, ev)
 	if err != nil || out["text"] != "echo: one (m1)" || out["session_id"] == "" {
 		t.Fatalf("first: %v %v", out, err)
 	}
 	for _, p := range []string{"two", "three", "four"} {
-		if _, err := h.Invoke("chat", map[string]any{"prompt": p}, ev); err != nil {
+		if _, err := h.Invoke("chat", map[string]any{"prompt": p, "model": "m1", "system_prompt": "be kind", "max_history": float64(4)}, ev); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -68,13 +85,13 @@ func TestLLMConversation(t *testing.T) {
 	if got := len(reqs[3]); got != 6 || reqs[3][1]["content"] != "two" {
 		t.Fatalf("fourth request should carry a trimmed history: %+v", reqs[3])
 	}
-	if _, err := h.Invoke("chat", map[string]any{"prompt": "solo"}, nil); err != nil {
+	if _, err := h.Invoke("chat", map[string]any{"prompt": "solo", "model": "m1", "system_prompt": "be kind"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if last := seen()[4]; len(last) != 2 {
 		t.Fatalf("one-off request: %+v", last)
 	}
-	if _, err := h.Invoke("chat", map[string]any{"prompt": "fresh", "new_session": true}, ev); err != nil {
+	if _, err := h.Invoke("chat", map[string]any{"prompt": "fresh", "model": "m1", "system_prompt": "be kind", "new_session": true}, ev); err != nil {
 		t.Fatal(err)
 	}
 	if last := seen()[5]; len(last) != 2 {
@@ -84,11 +101,11 @@ func TestLLMConversation(t *testing.T) {
 
 func TestLLMBadKey(t *testing.T) {
 	srv, _ := fakeAPI(t)
-	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": srv.URL, "api_key": "wrong", "model": "m"}})
+	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": srv.URL, "api_key": "wrong"}})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Invoke("chat", map[string]any{"prompt": "x"}, nil); err == nil || !strings.Contains(err.Error(), "API Key 无效") {
+	if _, err := h.Invoke("chat", map[string]any{"prompt": "x", "model": "m"}, nil); err == nil || !strings.Contains(err.Error(), "API Key 无效") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -107,7 +124,7 @@ func TestLLMJudge(t *testing.T) {
 		})
 	}))
 	t.Cleanup(srv.Close)
-	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": srv.URL, "api_key": "k", "model": "m"}})
+	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"base_url": srv.URL, "api_key": "k"}})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +145,7 @@ func TestLLMJudge(t *testing.T) {
 		{"something else", kinds, ""},
 	}
 	for _, tc := range cases {
-		p := map[string]any{"prompt": "say:" + tc.say}
+		p := map[string]any{"prompt": "say:" + tc.say, "model": "m"}
 		if tc.choices != nil {
 			p["choices"] = tc.choices
 		}
@@ -179,7 +196,6 @@ func TestLLMVisionAndTextFiles(t *testing.T) {
 		Config: map[string]any{
 			"base_url": srv.URL + "/v1",
 			"api_key":  "test-key",
-			"model":    "gpt-4o",
 		},
 	})
 	h.Start()
@@ -187,6 +203,7 @@ func TestLLMVisionAndTextFiles(t *testing.T) {
 	filesJSON := `[{"name":"sample.png","mime":"image/png","path":` + `"` + filepath.ToSlash(pngPath) + `"` + `},{"name":"note.txt","mime":"text/plain","path":` + `"` + filepath.ToSlash(txtPath) + `"` + `}]`
 	out, err := h.Invoke("chat", map[string]any{
 		"prompt": "inspect these",
+		"model":  "gpt-4o",
 		"files":  filesJSON,
 	}, nil)
 	if err != nil {
@@ -235,7 +252,7 @@ func TestLLMStreamingProgress(t *testing.T) {
 	defer srv.Close()
 
 	h := cattest.New(t, New(), cattest.Options{
-		Config: map[string]any{"base_url": srv.URL, "api_key": "k-1", "model": "m1"},
+		Config: map[string]any{"base_url": srv.URL, "api_key": "k-1"},
 	})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
@@ -243,7 +260,7 @@ func TestLLMStreamingProgress(t *testing.T) {
 	ev := &cat.Event{Source: "tg", Conversation: &cat.Conversation{ID: "stream-c1"}}
 	var texts []string
 	var deltas []string
-	out, err := h.InvokeWithProgress("chat", map[string]any{"prompt": "hello"}, ev, func(data map[string]any) {
+	out, err := h.InvokeWithProgress("chat", map[string]any{"prompt": "hello", "model": "m1"}, ev, func(data map[string]any) {
 		if s, ok := data["text"].(string); ok {
 			texts = append(texts, s)
 		}

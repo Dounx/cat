@@ -42,17 +42,17 @@ func TestHarnessMode(t *testing.T) {
 	bin := faketest.Bin(t, "dsh")
 	calls := faketest.Log(t)
 	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{
-		"bin": bin, "api_key": "sk-good", "harness_permission": "workspace-write", "system_prompt": "Be brief.",
+		"bin": bin, "api_key": "sk-good",
 	}})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
 	member := &cat.Event{Source: "qq", Conversation: &cat.Conversation{ID: "g1"}, Actor: &cat.Actor{ID: "u1"}}
-	out, err := h.Invoke("chat", map[string]any{"prompt": "first"}, member)
+	out, err := h.Invoke("chat", map[string]any{"prompt": "first", "harness_permission": "workspace-write", "system_prompt": "Be brief."}, member)
 	if err != nil || out["text"] != "done 1" || out["session_id"] != "session-1" {
 		t.Fatalf("first: %v %v", out, err)
 	}
-	if out, err = h.Invoke("chat", map[string]any{"prompt": "second"}, member); err != nil || out["text"] != "done 2" {
+	if out, err = h.Invoke("chat", map[string]any{"prompt": "second", "harness_permission": "workspace-write"}, member); err != nil || out["text"] != "done 2" {
 		t.Fatalf("second: %v %v", out, err)
 	}
 	lines := calls()
@@ -112,13 +112,13 @@ func TestClaudeCodeMode(t *testing.T) {
 	bin := faketest.Bin(t, "claude")
 	calls := faketest.Log(t)
 	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{
-		"api_key": "sk-good", "mode": "claude-desktop", "bin": bin, "model": "deepseek-v4-pro",
+		"api_key": "sk-good", "mode": "claude-desktop", "bin": bin,
 	}})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
 	member := &cat.Event{Source: "qq", Conversation: &cat.Conversation{ID: "g1"}, Actor: &cat.Actor{ID: "u1"}}
-	out, err := h.Invoke("chat", map[string]any{"prompt": "hi"}, member)
+	out, err := h.Invoke("chat", map[string]any{"prompt": "hi", "model": "deepseek-v4-pro"}, member)
 	if err != nil || out["text"] != "reply 1" {
 		t.Fatalf("chat: %v %v", out, err)
 	}
@@ -201,11 +201,11 @@ func TestHarnessBorrowsProfileModel(t *testing.T) {
 
 	bin := faketest.Bin(t, "dsh")
 	calls := faketest.Log(t)
-	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin, "api_key": "sk-good", "harness_profile": "desktop"}})
+	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin, "api_key": "sk-good"}})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Invoke("chat", map[string]any{"prompt": "hi"}, nil); err != nil {
+	if _, err := h.Invoke("chat", map[string]any{"prompt": "hi", "harness_profile": "desktop"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	args := strings.Fields(calls()[0])
@@ -227,6 +227,10 @@ func TestHarnessBorrowsProfileModel(t *testing.T) {
 		}
 	}
 
+	profileOpts, err := h.Options("chat", "harness_profile")
+	if err != nil || len(profileOpts) != 2 || profileOpts[0].Value != "desktop" {
+		t.Fatalf("profile options: %+v %v", profileOpts, err)
+	}
 	opts, err := h.Options("chat", "model")
 	if err != nil || len(opts) != 1 || opts[0].Value != "magpie/auto/glm-5.3" || opts[0].Title != "GLM-5.3" {
 		t.Fatalf("options: %+v %v", opts, err)
@@ -265,8 +269,8 @@ func TestSetupTriesTheHarness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg["harness_profile"] != "desktop" || cfg["api_key"] != "sk-good" {
-		t.Fatalf("config: %+v", cfg)
+	if cfg["api_key"] != "sk-good" || cfg["mode"] != "harness" || cfg["harness_profile"] != nil || cfg["cwd"] != nil {
+		t.Fatalf("config should not store runtime fields: %+v", cfg)
 	}
 	if lines := calls(); len(lines) != 6 || !strings.Contains(lines[0], "--patch") {
 		t.Fatalf("setup should have tried the Harness twice, with the desktop model:\n%s", strings.Join(lines, "\n"))

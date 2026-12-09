@@ -17,24 +17,29 @@ func TestChatSessions(t *testing.T) {
 	bin := faketest.Bin(t, "claude")
 	calls := faketest.Log(t)
 	work := t.TempDir()
-	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{
-		"bin": bin, "cwd": work, "system_prompt": "be brief", "allowed_tools": "Read,Bash(git status)",
-	}})
+	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin}})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
 
-	out, err := h.Invoke("chat", map[string]any{"prompt": "--help me please"}, msg("42", "c1"))
+	out, err := h.Invoke("chat", map[string]any{
+		"prompt":          "--help me please",
+		"cwd":             work,
+		"system_prompt":   "be brief",
+		"allowed_tools":   "Read,Bash(git status)",
+		"permission_mode": "dontAsk",
+		"model":           "claude-sonnet-4-6",
+	}, msg("42", "c1"))
 	if err != nil || out["text"] != "reply 1" || out["session_id"] != "sess-1" || out["cost_usd"] != 0.01 {
 		t.Fatalf("first: %v %v", out, err)
 	}
-	if out, _ := h.Invoke("chat", map[string]any{"prompt": "again"}, msg("43", "c1")); out["session_id"] != "sess-2" {
+	if out, _ := h.Invoke("chat", map[string]any{"prompt": "again", "cwd": work}, msg("43", "c1")); out["session_id"] != "sess-2" {
 		t.Fatalf("second: %v", out)
 	}
-	if _, err := h.Invoke("chat", map[string]any{"prompt": "other"}, msg("42", "c2")); err != nil {
+	if _, err := h.Invoke("chat", map[string]any{"prompt": "other", "cwd": work}, msg("42", "c2")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Invoke("chat", map[string]any{"prompt": "reset", "new_session": true}, msg("42", "c1")); err != nil {
+	if _, err := h.Invoke("chat", map[string]any{"prompt": "reset", "cwd": work, "new_session": true}, msg("42", "c1")); err != nil {
 		t.Fatal(err)
 	}
 	var args, prompts, cwds []string
@@ -52,7 +57,7 @@ func TestChatSessions(t *testing.T) {
 		t.Fatalf("want 4 runs, got %v", args)
 	}
 	first := args[0]
-	for _, want := range []string{"-p --output-format json", "--allowedTools Read,Bash(git status)", "--permission-mode dontAsk", "--append-system-prompt be brief"} {
+	for _, want := range []string{"-p --output-format json", "--allowedTools Read,Bash(git status)", "--permission-mode dontAsk", "--model claude-sonnet-4-6", "--append-system-prompt be brief"} {
 		if !strings.Contains(first, want) {
 			t.Errorf("args missing %q: %s", want, first)
 		}
@@ -110,13 +115,12 @@ func TestMissingCLI(t *testing.T) {
 func TestSetup(t *testing.T) {
 	bin := faketest.Bin(t, "claude")
 	h := cattest.New(t, New(), cattest.Options{})
-	h.Answers <- map[string]any{"permission_mode": "dontAsk", "allowed_tools": "Read"}
 	cfg, err := h.RunSetup(map[string]any{"bin": bin})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg["allowed_tools"] != "Read" || cfg["bin"] != bin {
-		t.Fatalf("config: %+v", cfg)
+	if cfg["bin"] != bin || len(cfg) != 1 {
+		t.Fatalf("config should only keep connection fields: %+v", cfg)
 	}
 
 	h2 := cattest.New(t, New(), cattest.Options{})

@@ -38,9 +38,15 @@ type answer struct {
 	Probabilities map[string]float64 `json:"probabilities"`
 }
 
-func (c *client) ask(ctx context.Context, state any, question map[string]any) (answer, string, error) {
+func (c *client) ask(ctx context.Context, model string, state any, question map[string]any) (answer, string, error) {
+	if model == "" {
+		model = c.model
+	}
+	if model == "" {
+		model = defaultModel
+	}
 	body, err := json.Marshal(map[string]any{
-		"model": c.model, "state": state, "questions": map[string]any{questionID: question},
+		"model": model, "state": state, "questions": map[string]any{questionID: question},
 	})
 	if err != nil {
 		return answer{}, "", err
@@ -195,7 +201,7 @@ func New() cat.Plugin {
 							criteria[ch] = d
 						}
 					}
-					a, model, err := c.ask(ctx, state, map[string]any{"type": "choice", "instructions": prompt, "criteria": criteria})
+					a, model, err := c.ask(ctx, harness.Str(p, "model"), state, map[string]any{"type": "choice", "instructions": prompt, "criteria": criteria})
 					if err != nil {
 						return nil, err
 					}
@@ -215,7 +221,7 @@ func New() cat.Plugin {
 				if threshold <= 0 || threshold >= 1 {
 					return nil, fmt.Errorf("阈值要在 0 和 1 之间：%g", threshold)
 				}
-				a, model, err := c.ask(ctx, state, map[string]any{"type": "noul", "instructions": prompt})
+				a, model, err := c.ask(ctx, harness.Str(p, "model"), state, map[string]any{"type": "noul", "instructions": prompt})
 				if err != nil {
 					return nil, err
 				}

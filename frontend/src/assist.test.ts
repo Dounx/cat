@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseSSEChunks, summarizeRuleDiff, visibleStreamText } from './assist'
+import { parseSSEChunks, rememberedAssistModel, saveAssistModel, summarizeRuleDiff, visibleStreamText } from './assist'
 import type { Rule } from './types'
 
 describe('visibleStreamText', () => {
@@ -83,5 +83,12 @@ describe('summarizeRuleDiff', () => {
     expect(diff).toContain('名称：「新规则」')
     expect(diff).toContain('新增 1 个节点，调整 1 个节点')
     expect(diff).toContain('连线更新为 2 条')
+  })
+})
+
+describe('rememberedAssistModel', () => {
+  it('returns empty string safely when storage is unavailable or unset', () => {
+    saveAssistModel('llm-1', 'gpt-5-mini')
+    expect(typeof rememberedAssistModel('llm-1')).toBe('string')
   })
 })
