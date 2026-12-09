@@ -99,6 +99,46 @@ func parse(stdout []byte) (res result, failure string) {
 	return res, failure
 }
 
+func listCodexModels() []cat.Option {
+	base := strings.TrimSpace(os.Getenv("CODEX_HOME"))
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return nil
+		}
+		base = filepath.Join(home, ".codex")
+	}
+	raw, err := os.ReadFile(filepath.Join(base, "models_cache.json"))
+	if err != nil {
+		return nil
+	}
+	var cache struct {
+		Models []struct {
+			Slug        string `json:"slug"`
+			DisplayName string `json:"display_name"`
+			Visibility  string `json:"visibility"`
+		} `json:"models"`
+	}
+	if json.Unmarshal(raw, &cache) != nil {
+		return nil
+	}
+	opts := make([]cat.Option, 0, len(cache.Models))
+	seen := map[string]bool{}
+	for _, m := range cache.Models {
+		slug := strings.TrimSpace(m.Slug)
+		if slug == "" || m.Visibility == "hide" || seen[slug] {
+			continue
+		}
+		seen[slug] = true
+		title := strings.TrimSpace(m.DisplayName)
+		if title == "" {
+			title = slug
+		}
+		opts = append(opts, cat.Option{Value: slug, Title: title, Note: slug})
+	}
+	return opts
+}
+
 func run(ctx context.Context, o options, prompt, resume string) (result, error) {
 	tmp, err := os.CreateTemp("", "cat-codex-*.txt")
 	if err != nil {
@@ -172,6 +212,12 @@ func New() cat.Plugin {
 		locks harness.Locks
 	)
 	return cat.Plugin{
+		Options: func(_ context.Context, _ *cat.Host, _, field string) ([]cat.Option, error) {
+			if field != "model" {
+				return nil, nil
+			}
+			return listCodexModels(), nil
+		},
 		Start: func(ctx context.Context, h *cat.Host) (err error) {
 			bin, err = findCodex(harness.Str(h.Config, "bin"))
 			if err != nil {

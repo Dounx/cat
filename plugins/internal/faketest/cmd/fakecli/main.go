@@ -140,6 +140,17 @@ func runAgy(args []string) {
 		fmt.Println("1.5.16")
 		return
 	}
+	if len(args) > 0 && args[0] == "models" {
+		fmt.Fprintln(os.Stderr, "Fetching available models...")
+		fmt.Println("gemini-4-neon-high\tGemini 4 Neon (High)")
+		fmt.Println("claude-sonnet-5-5-medium\tClaude Sonnet 5.5 (Medium)")
+		return
+	}
+	if len(args) > 0 && args[0] == "agents" {
+		fmt.Println("reviewer")
+		fmt.Println("firestore-rules-author")
+		return
+	}
 	raw := readStdin()
 	prompt := raw
 	var msg struct {

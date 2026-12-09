@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Check, ChevronDown } from 'lucide-vue-next'
+import { Check, ChevronDown, Search, X } from 'lucide-vue-next'
 import { useOverlay } from '../composables/useOverlay'
 
 export interface SelectOption {
   value: string
   label: string
+  note?: string
   title?: string
   disabled?: boolean
 }
@@ -20,8 +21,10 @@ const props = withDefaults(
     ariaLabel?: string
     disabled?: boolean
     size?: 'md' | 'sm' | 'xs'
+    searchable?: boolean
+    searchPlaceholder?: string
   }>(),
-  { size: 'md' },
+  { size: 'md', searchable: false, searchPlaceholder: '搜索…' },
 )
 
 const emit = defineEmits<{
@@ -31,9 +34,18 @@ const emit = defineEmits<{
 
 const open = ref(false)
 const activeIdx = ref(0)
+const query = ref('')
 const triggerEl = ref<HTMLButtonElement | null>(null)
 const menuEl = ref<HTMLElement | null>(null)
+const searchEl = ref<HTMLInputElement | null>(null)
 const menuStyle = ref<Record<string, string>>({})
+
+const showSearch = computed(() => props.searchable && props.options.length > 6)
+const filteredOptions = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  if (!q) return props.options
+  return props.options.filter((o) => [o.label, o.value, o.note, o.title].some((t) => t && t.toLowerCase().includes(q)))
+})
 
 useOverlay(menuEl, close, {
   active: open,
@@ -90,18 +102,22 @@ function toggle() {
     open.value = false
     return
   }
-  const idx = props.options.findIndex((o) => o.value === props.modelValue && !o.disabled)
+  query.value = ''
+  const idx = filteredOptions.value.findIndex((o) => o.value === props.modelValue && !o.disabled)
   activeIdx.value =
     idx >= 0
       ? idx
       : Math.max(
           0,
-          props.options.findIndex((o) => !o.disabled),
+          filteredOptions.value.findIndex((o) => !o.disabled),
         )
   position()
   open.value = true
   void nextTick(() => {
     position()
+    if (showSearch.value) {
+      searchEl.value?.focus({ preventScroll: true })
+    }
     menuEl.value?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({ block: 'nearest' })
   })
 }
@@ -109,6 +125,7 @@ function toggle() {
 function choose(opt: SelectOption) {
   if (opt.disabled) return
   open.value = false
+  query.value = ''
   if (opt.value !== props.modelValue) {
     emit('update:modelValue', opt.value)
     emit('change', opt.value)
@@ -117,12 +134,13 @@ function choose(opt: SelectOption) {
 }
 
 function step(delta: number) {
-  const len = props.options.length
+  const list = filteredOptions.value
+  const len = list.length
   if (!len) return
   let next = activeIdx.value
   for (let i = 0; i < len; i++) {
     next = (next + delta + len) % len
-    if (!props.options[next]?.disabled) {
+    if (!list[next]?.disabled) {
       activeIdx.value = next
       void nextTick(() => {
         menuEl.value?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({ block: 'nearest' })
@@ -145,10 +163,32 @@ function onTriggerKey(e: KeyboardEvent) {
   } else if (e.key === 'Enter' || e.key === ' ') {
     if (open.value) {
       e.preventDefault()
-      const opt = props.options[activeIdx.value]
+      const opt = filteredOptions.value[activeIdx.value]
       if (opt && !opt.disabled) choose(opt)
     }
   }
+}
+
+function onSearchKey(e: KeyboardEvent) {
+  if (e.isComposing || e.keyCode === 229) return
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    step(e.key === 'ArrowDown' ? 1 : -1)
+  } else if (e.key === 'Enter') {
+    e.preventDefault()
+    const opt = filteredOptions.value[activeIdx.value]
+    if (opt && !opt.disabled) choose(opt)
+  } else if (e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
+    if (query.value) query.value = ''
+    else close()
+  }
+}
+
+function onMenuMouseDown(e: MouseEvent) {
+  if ((e.target as HTMLElement | null)?.closest('input')) return
+  e.preventDefault()
 }
 
 function onBlur(e: FocusEvent) {
@@ -186,13 +226,22 @@ function onScroll(e: Event) {
   position()
 }
 
+watch(query, () => {
+  activeIdx.value = Math.max(
+    0,
+    filteredOptions.value.findIndex((o) => !o.disabled),
+  )
+})
 watch(
-  () => props.options.length,
+  () => filteredOptions.value.length,
   (len) => {
     if (activeIdx.value >= len) activeIdx.value = Math.max(0, len - 1)
     if (open.value) void nextTick(position)
   },
 )
+watch(open, (isOpen) => {
+  if (!isOpen) query.value = ''
+})
 watch(
   () => props.disabled,
   (d) => {
@@ -250,31 +299,59 @@ onBeforeUnmount(() => {
         v-if="open"
         ref="menuEl"
         role="listbox"
-        class="pop glass fixed z-[65] overflow-y-auto !rounded-xl p-1.5"
+        class="pop glass fixed z-[65] flex flex-col overflow-hidden !rounded-xl p-1.5"
         :style="menuStyle"
-        @mousedown.prevent
+        @mousedown="onMenuMouseDown"
       >
-        <button
-          v-for="(opt, i) in options"
-          :key="opt.value"
-          type="button"
-          role="option"
-          :aria-selected="opt.value === modelValue"
-          :disabled="opt.disabled"
-          :data-active="i === activeIdx"
-          :title="opt.title || opt.label"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors disabled:pointer-events-none disabled:opacity-40"
-          :class="[
-            i === activeIdx ? 'bg-[var(--hover)]' : 'hover:bg-[var(--hover)]',
-            opt.value === modelValue ? 'font-medium text-ink' : 'text-ink/90',
-          ]"
-          @mouseenter="activeIdx = i"
-          @click="choose(opt)"
-        >
-          <Check :size="13" class="shrink-0 text-accent" :class="{ invisible: opt.value !== modelValue }" />
-          <span class="min-w-0 flex-1 truncate">{{ opt.label }}</span>
-        </button>
-        <p v-if="!options.length" class="px-2.5 py-2 text-xs text-mute">没有可选项</p>
+        <div v-if="showSearch" class="relative mb-1 shrink-0 px-0.5 pt-0.5">
+          <Search :size="12.5" class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-faint" />
+          <input
+            ref="searchEl"
+            v-model="query"
+            type="text"
+            class="input !py-1 !pr-7 !pl-7 text-xs"
+            :placeholder="searchPlaceholder"
+            @keydown="onSearchKey"
+            @blur="onBlur"
+          />
+          <button
+            v-if="query"
+            type="button"
+            class="absolute top-1/2 right-2 inline-flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-mute hover:text-ink"
+            aria-label="清空搜索"
+            @click="query = ''"
+          >
+            <X :size="11" />
+          </button>
+        </div>
+        <div class="min-h-0 flex-1 overflow-y-auto">
+          <button
+            v-for="(opt, i) in filteredOptions"
+            :key="opt.value"
+            type="button"
+            role="option"
+            :aria-selected="opt.value === modelValue"
+            :disabled="opt.disabled"
+            :data-active="i === activeIdx"
+            :title="opt.title || opt.label"
+            class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors disabled:pointer-events-none disabled:opacity-40"
+            :class="[
+              i === activeIdx ? 'bg-[var(--hover)]' : 'hover:bg-[var(--hover)]',
+              opt.value === modelValue ? 'font-medium text-ink' : 'text-ink/90',
+            ]"
+            @mouseenter="activeIdx = i"
+            @click="choose(opt)"
+          >
+            <Check :size="13" class="shrink-0 text-accent" :class="{ invisible: opt.value !== modelValue }" />
+            <span class="min-w-0 flex-1 truncate">{{ opt.label }}</span>
+            <span v-if="opt.note" class="max-w-[44%] shrink-0 truncate font-mono text-[11px] text-faint">{{
+              opt.note
+            }}</span>
+          </button>
+          <p v-if="!filteredOptions.length" class="px-2.5 py-2 text-xs text-mute">
+            {{ query.trim() ? '没有匹配的选项' : '没有可选项' }}
+          </p>
+        </div>
       </div>
     </Transition>
   </Teleport>

@@ -247,6 +247,39 @@ func TestParseRealStream(t *testing.T) {
 	}
 }
 
+func TestAntigravityOptions(t *testing.T) {
+	bin := faketest.Bin(t, "agy")
+	faketest.Log(t)
+	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin}})
+	if err := h.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	models, err := h.Options("chat", "model")
+	if err != nil {
+		t.Fatalf("Options(model): %v", err)
+	}
+	if len(models) != 2 || models[0].Value != "gemini-4-neon-high" || models[0].Title != "Gemini 4 Neon (High)" {
+		t.Fatalf("models = %+v", models)
+	}
+
+	agents, err := h.Options("chat", "agent")
+	if err != nil {
+		t.Fatalf("Options(agent): %v", err)
+	}
+	if len(agents) != 2 || agents[0].Value != "reviewer" {
+		t.Fatalf("agents = %+v", agents)
+	}
+}
+
+func TestParseModelsFormats(t *testing.T) {
+	raw := "Fetching available models...\ngemini-4-neon-high             Gemini 4 Neon (High)\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n"
+	opts := parseModels([]byte(raw))
+	if len(opts) != 2 || opts[0].Value != "gemini-4-neon-high" || opts[0].Title != "Gemini 4 Neon (High)" || opts[1].Value != "claude-opus-5-5-low" {
+		t.Fatalf("parseModels = %+v", opts)
+	}
+}
+
 func TestRealAntigravity(t *testing.T) {
 	if os.Getenv("CAT_REAL_ANTIGRAVITY") == "" {
 		t.Skip("set CAT_REAL_ANTIGRAVITY=1 to run against the real Antigravity CLI")

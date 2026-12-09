@@ -9,7 +9,9 @@ import {
   FlaskConical,
   List,
   LoaderCircle,
+  Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Square,
@@ -30,8 +32,7 @@ import {
 } from '../../assist'
 import { iconForPlugin, tileForPlugin } from '../../pluginMeta'
 import type { Plugin, Rule, TrialOutcome } from '../../types'
-import SelectMenu from '../SelectMenu.vue'
-import VarPicker, { type VarGroup } from '../VarPicker.vue'
+import SelectMenu, { type SelectOption } from '../SelectMenu.vue'
 
 interface ChatItem {
   id: number
@@ -102,13 +103,17 @@ const modelRequired = computed(
 const modelPickable = computed(() => modelSchema.value?.['x-pick'] === 'option')
 
 const selectedModel = ref('')
-const modelOptions = ref<VarGroup[]>([])
+const rawModelOptions = ref<{ value: string; title?: string; note?: string }[]>([])
+const modelLoading = ref(false)
 const modelError = ref('')
+const manualModelMode = ref(false)
+const modelReloadTick = ref(0)
 
 watch(
   selectedId,
   (id) => {
     selectedModel.value = rememberedAssistModel(id)
+    manualModelMode.value = false
   },
   { immediate: true },
 )
@@ -116,30 +121,61 @@ watch(selectedModel, (val) => {
   if (selectedId.value) saveAssistModel(selectedId.value, val)
 })
 watch(
-  () => [selectedId.value, selectedInstance.value?.status, modelPickable.value] as const,
+  () => [selectedId.value, selectedInstance.value?.status, modelPickable.value, modelReloadTick.value] as const,
   ([id, status, pickable], _old, onCleanup) => {
-    modelOptions.value = []
+    rawModelOptions.value = []
     modelError.value = ''
+    modelLoading.value = false
     if (!id || !pickable || status !== 'running') return
     let current = true
+    modelLoading.value = true
     onCleanup(() => {
       current = false
     })
     get<{ value: string; title?: string; note?: string }[]>(`/instances/${id}/options?action=chat&field=model`)
       .then((list) => {
         if (!current) return
-        modelOptions.value = [
-          { title: '可用模型', items: list.map((o) => ({ expr: o.value, label: o.title || o.value, sample: o.note })) },
-        ]
-        if (modelRequired.value && !selectedModel.value.trim() && list.length > 0) {
-          selectedModel.value = list[0].value
+        rawModelOptions.value = list || []
+        if (modelRequired.value && !selectedModel.value.trim() && rawModelOptions.value.length > 0) {
+          selectedModel.value = rawModelOptions.value[0].value
         }
       })
       .catch((e: Error) => {
         if (current) modelError.value = '没有取到模型列表：' + e.message
       })
+      .finally(() => {
+        if (current) modelLoading.value = false
+      })
   },
   { immediate: true },
+)
+
+const modelSelectOptions = computed<SelectOption[]>(() => {
+  const opts: SelectOption[] = []
+  if (!modelRequired.value) {
+    opts.push({ value: '', label: '默认模型（由接入决定）' })
+  }
+  const seen = new Set<string>(opts.map((o) => o.value))
+  for (const o of rawModelOptions.value) {
+    if (!o.value || seen.has(o.value)) continue
+    seen.add(o.value)
+    const label = o.title || o.value
+    opts.push({
+      value: o.value,
+      label,
+      note: o.note && o.note !== label ? o.note : undefined,
+      title: o.note && o.note !== label ? `${label} (${o.note})` : label,
+    })
+  }
+  const cur = selectedModel.value.trim()
+  if (cur && !seen.has(cur)) {
+    opts.push({ value: cur, label: cur })
+  }
+  return opts
+})
+
+const showModelSelect = computed(
+  () => modelPickable.value && !manualModelMode.value && (rawModelOptions.value.length > 0 || modelLoading.value),
 )
 
 const canSend = computed(
@@ -426,22 +462,64 @@ onBeforeUnmount(() => stop())
           :title="selectedInstance.error || selectedInstance.status"
         />
       </div>
-      <div v-if="hasModelField" class="mb-3 flex items-center gap-1.5">
-        <input
-          v-model="selectedModel"
-          class="input min-w-0 flex-1 !py-1.5 text-xs"
-          :placeholder="modelRequired ? '填写或选择模型（必填）' : '模型（可选，留空使用默认）'"
-          aria-label="模型"
-        />
-        <VarPicker
-          v-if="modelPickable"
-          :groups="modelOptions"
-          :icon="List"
-          compact
-          title="从现有的里选模型"
-          :empty="modelError || '没有可选的模型。'"
-          @pick="selectedModel = $event"
-        />
+      <div v-if="hasModelField" class="mb-3 space-y-1">
+        <div class="flex items-center gap-1.5">
+          <template v-if="showModelSelect">
+            <SelectMenu
+              v-model="selectedModel"
+              size="xs"
+              class="min-w-0 flex-1"
+              searchable
+              search-placeholder="搜索模型…"
+              aria-label="选择模型"
+              :disabled="modelLoading && !rawModelOptions.length"
+              :placeholder="
+                modelLoading ? '正在加载模型列表…' : modelRequired ? '选择模型（必填）' : '默认模型（由接入决定）'
+              "
+              :options="modelSelectOptions"
+            />
+            <button
+              type="button"
+              class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-mute transition-colors hover:bg-[var(--hover)] hover:text-accent"
+              title="手动输入模型"
+              aria-label="手动输入模型"
+              @click="manualModelMode = true"
+            >
+              <Pencil :size="12.5" />
+            </button>
+          </template>
+          <template v-else>
+            <input
+              v-model="selectedModel"
+              class="input min-w-0 flex-1 !py-1.5 text-xs"
+              :placeholder="modelRequired ? '填写或选择模型（必填）' : '模型（可选，留空使用默认）'"
+              aria-label="模型"
+            />
+            <button
+              v-if="modelPickable && rawModelOptions.length"
+              type="button"
+              class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-mute transition-colors hover:bg-[var(--hover)] hover:text-accent"
+              title="从下拉列表选择模型"
+              aria-label="从下拉列表选择模型"
+              @click="manualModelMode = false"
+            >
+              <List :size="13" />
+            </button>
+            <button
+              v-else-if="modelPickable && selectedInstance?.status === 'running'"
+              type="button"
+              class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-mute transition-colors hover:bg-[var(--hover)] hover:text-accent"
+              title="重新加载模型列表"
+              aria-label="重新加载模型列表"
+              @click="modelReloadTick++"
+            >
+              <RefreshCw :size="12.5" :class="{ spin: modelLoading }" />
+            </button>
+          </template>
+        </div>
+        <p v-if="modelError && !showModelSelect" class="truncate px-0.5 text-[11px] text-mute" :title="modelError">
+          {{ modelError }}
+        </p>
       </div>
 
       <div ref="listEl" class="min-h-0 flex-1 overflow-y-auto pr-0.5 pb-2">

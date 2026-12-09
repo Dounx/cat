@@ -55,6 +55,16 @@ func New() cat.Plugin {
 		locks harness.Locks
 	)
 	return cat.Plugin{
+		Options: func(_ context.Context, _ *cat.Host, _, field string) ([]cat.Option, error) {
+			if field != "model" {
+				return nil, nil
+			}
+			return []cat.Option{
+				{Value: "sonnet", Title: "Claude Sonnet（最新）", Note: "sonnet"},
+				{Value: "opus", Title: "Claude Opus（最新）", Note: "opus"},
+				{Value: "haiku", Title: "Claude Haiku（最新）", Note: "haiku"},
+			}, nil
+		},
 		Start: func(ctx context.Context, h *cat.Host) (err error) {
 			bin, err = harness.FindBin("claude", harness.Str(h.Config, "bin"))
 			if err != nil {

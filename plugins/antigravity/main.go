@@ -281,12 +281,122 @@ func version(ctx context.Context, bin string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+func parseModels(stdout []byte) []cat.Option {
+	var opts []cat.Option
+	seen := map[string]bool{}
+	sc := bufio.NewScanner(bytes.NewReader(stdout))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasSuffix(line, "...") || strings.HasSuffix(line, "…") {
+			continue
+		}
+		var slug, title string
+		if s, t, ok := strings.Cut(line, "\t"); ok {
+			slug = strings.TrimSpace(s)
+			title = strings.TrimSpace(t)
+		} else {
+			fields := strings.Fields(line)
+			if len(fields) == 0 {
+				continue
+			}
+			slug = fields[0]
+			if len(fields) > 1 {
+				title = strings.Join(fields[1:], " ")
+			}
+		}
+		if slug == "" || strings.HasPrefix(slug, "-") || strings.Contains(slug, ":") || seen[slug] {
+			continue
+		}
+		seen[slug] = true
+		if title == "" {
+			title = slug
+		}
+		opts = append(opts, cat.Option{Value: slug, Title: title, Note: slug})
+	}
+	return opts
+}
+
+func listModels(ctx context.Context, bin string) ([]cat.Option, error) {
+	lctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	out, stderr, err := harness.RunCLI(lctx, bin, []string{"models"}, "", harness.PathEnv(), "")
+	if err != nil {
+		detail := harness.Tail(string(stderr), 200)
+		if detail != "" {
+			return nil, errors.New("无法拉取模型列表：" + detail)
+		}
+		return nil, errors.New("无法拉取模型列表：" + err.Error())
+	}
+	return parseModels(out), nil
+}
+
+func parseAgents(stdout []byte) []cat.Option {
+	var opts []cat.Option
+	seen := map[string]bool{}
+	sc := bufio.NewScanner(bytes.NewReader(stdout))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasSuffix(line, "...") || strings.HasSuffix(line, "…") {
+			continue
+		}
+		name, title, hasTab := strings.Cut(line, "\t")
+		name = strings.TrimSpace(name)
+		title = strings.TrimSpace(title)
+		if !hasTab {
+			fields := strings.Fields(line)
+			if len(fields) == 0 {
+				continue
+			}
+			name = fields[0]
+			if len(fields) > 1 {
+				title = strings.Join(fields[1:], " ")
+			}
+		}
+		if name == "" || strings.HasPrefix(name, "-") || strings.Contains(name, ":") || seen[name] {
+			continue
+		}
+		seen[name] = true
+		if title == "" {
+			title = name
+		}
+		opts = append(opts, cat.Option{Value: name, Title: title, Note: name})
+	}
+	return opts
+}
+
+func listAgents(ctx context.Context, bin string) ([]cat.Option, error) {
+	lctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	out, stderr, err := harness.RunCLI(lctx, bin, []string{"agents"}, "", harness.PathEnv(), "")
+	if err != nil {
+		detail := harness.Tail(string(stderr), 200)
+		if detail != "" {
+			return nil, errors.New("无法拉取智能体列表：" + detail)
+		}
+		return nil, errors.New("无法拉取智能体列表：" + err.Error())
+	}
+	return parseAgents(out), nil
+}
+
 func New() cat.Plugin {
 	var (
 		bin   string
 		locks harness.Locks
 	)
 	return cat.Plugin{
+		Options: func(ctx context.Context, _ *cat.Host, _, field string) ([]cat.Option, error) {
+			if bin == "" {
+				return nil, nil
+			}
+			switch field {
+			case "model":
+				return listModels(ctx, bin)
+			case "agent":
+				return listAgents(ctx, bin)
+			default:
+				return nil, nil
+			}
+		},
 		Start: func(ctx context.Context, h *cat.Host) (err error) {
 			bin, err = findAgy(harness.Str(h.Config, "bin"))
 			if err != nil {

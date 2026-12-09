@@ -47,7 +47,9 @@
           },
           "model": {
             "type": "string",
-            "title": "模型（可选）"
+            "title": "模型（可选）",
+            "x-pick": "option",
+            "description": "从本机 Codex 缓存的模型列表中选择，或直接填写模型标识，留空使用默认。"
           },
           "cwd": {
             "type": "string",

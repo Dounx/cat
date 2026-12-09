@@ -49,7 +49,9 @@
           },
           "model": {
             "type": "string",
-            "title": "模型（可选）"
+            "title": "模型（可选）",
+            "x-pick": "option",
+            "description": "可选择常用别名（sonnet / opus / haiku）或直接填写完整模型名，留空使用默认。"
           },
           "cwd": {
             "type": "string",

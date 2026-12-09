@@ -119,6 +119,29 @@ func TestParseRealStream(t *testing.T) {
 	}
 }
 
+func TestCodexOptions(t *testing.T) {
+	bin := faketest.Bin(t, "codex")
+	faketest.Log(t)
+	codexHome := t.TempDir()
+	cache := `{"models":[{"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","visibility":"list"},{"slug":"hidden-model","display_name":"Hidden","visibility":"hide"}]}`
+	if err := os.WriteFile(codexHome+"/models_cache.json", []byte(cache), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_HOME", codexHome)
+
+	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin}})
+	if err := h.Start(); err != nil {
+		t.Fatal(err)
+	}
+	opts, err := h.Options("chat", "model")
+	if err != nil {
+		t.Fatalf("Options(model): %v", err)
+	}
+	if len(opts) != 1 || opts[0].Value != "gpt-6.2-sol" || opts[0].Title != "GPT-6.2-Sol" {
+		t.Fatalf("opts = %+v", opts)
+	}
+}
+
 func TestRealCodex(t *testing.T) {
 	if os.Getenv("CAT_REAL_CODEX") == "" {
 		t.Skip("set CAT_REAL_CODEX=1 to run against the real Codex CLI")

@@ -158,3 +158,19 @@ func TestAttachmentsAddDir(t *testing.T) {
 		t.Fatalf("expected file paths in prompt log: %q", joined)
 	}
 }
+
+func TestOptions(t *testing.T) {
+	bin := faketest.Bin(t, "claude")
+	faketest.Log(t)
+	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin}})
+	if err := h.Start(); err != nil {
+		t.Fatal(err)
+	}
+	opts, err := h.Options("chat", "model")
+	if err != nil {
+		t.Fatalf("Options(model): %v", err)
+	}
+	if len(opts) < 3 || opts[0].Value != "sonnet" {
+		t.Fatalf("opts = %+v", opts)
+	}
+}
