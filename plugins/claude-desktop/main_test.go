@@ -159,7 +159,7 @@ func TestAttachmentsAddDir(t *testing.T) {
 	}
 }
 
-func TestOptions(t *testing.T) {
+func TestOptionsAndStreaming(t *testing.T) {
 	bin := faketest.Bin(t, "claude")
 	faketest.Log(t)
 	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin}})
@@ -172,5 +172,25 @@ func TestOptions(t *testing.T) {
 	}
 	if len(opts) < 3 || opts[0].Value != "sonnet" {
 		t.Fatalf("opts = %+v", opts)
+	}
+
+	var events []map[string]any
+	out, err := h.InvokeWithProgress("chat", map[string]any{"prompt": "hi"}, nil, func(data map[string]any) {
+		events = append(events, data)
+	})
+	if err != nil || out["text"] != "reply 1" {
+		t.Fatalf("InvokeWithProgress: out=%v err=%v", out, err)
+	}
+	var sawThinking, sawText bool
+	for _, ev := range events {
+		if th, _ := ev["thinking"].(string); strings.Contains(th, "let me think") {
+			sawThinking = true
+		}
+		if txt, _ := ev["text"].(string); txt == "reply 1" {
+			sawText = true
+		}
+	}
+	if !sawThinking || !sawText {
+		t.Fatalf("expected thinking and text events, got %+v", events)
 	}
 }

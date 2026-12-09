@@ -115,11 +115,11 @@ func New() cat.Plugin {
 					maxHistory = legacyMaxHistory
 				}
 				history := openaichat.History{Dir: historyDir, Max: maxHistory}
-				var onProgress func(text, delta string)
+				var onEvent func(openaichat.StreamEvent)
 				if actx.CanProgress() {
-					onProgress = actx.Stream
+					onEvent = openaichat.ForwardProgress(actx.Progress, actx.Stream)
 				}
-				text, sid, usage, err := openaichat.ConverseStream(ctx, client, history, key, sys, prompt, cat.Files(p), p["new_session"] == true, onProgress)
+				text, sid, usage, err := openaichat.ConverseStreamEvents(ctx, client, history, key, sys, prompt, cat.Files(p), p["new_session"] == true, onEvent)
 				if err != nil {
 					return nil, err
 				}

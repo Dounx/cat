@@ -716,7 +716,7 @@ func (e *Engine) executeWith(r *rules.Compiled, ev *event.Event, opts execOpts) 
 					next[k] = v
 				}
 				for k, v := range data {
-					if k == "delta" {
+					if k == "delta" || k == "thinking_delta" || k == "step" || k == "status" {
 						continue
 					}
 					next[k] = v

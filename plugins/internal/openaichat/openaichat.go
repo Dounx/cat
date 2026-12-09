@@ -38,6 +38,53 @@ type Usage struct {
 	CompletionTokens int `json:"completion_tokens"`
 }
 
+type StreamEvent struct {
+	Text          string
+	Delta         string
+	Thinking      string
+	ThinkingDelta string
+}
+
+func ForwardProgress(progress func(map[string]any), stream func(text, delta string)) func(StreamEvent) {
+	startedThinking := false
+	thinkingDone := false
+	return func(ev StreamEvent) {
+		if ev.Thinking != "" || ev.ThinkingDelta != "" {
+			if !startedThinking {
+				startedThinking = true
+				progress(map[string]any{
+					"status": "正在深度思考…",
+					"step": map[string]any{
+						"id":    "thinking",
+						"kind":  "thinking",
+						"title": "深度思考",
+						"state": "running",
+					},
+				})
+			}
+			progress(map[string]any{
+				"thinking":       ev.Thinking,
+				"thinking_delta": ev.ThinkingDelta,
+				"status":         "正在深度思考…",
+			})
+		}
+		if ev.Text != "" || ev.Delta != "" {
+			if startedThinking && !thinkingDone {
+				thinkingDone = true
+				progress(map[string]any{
+					"step": map[string]any{
+						"id":    "thinking",
+						"kind":  "thinking",
+						"title": "完成深度思考",
+						"state": "done",
+					},
+				})
+			}
+			stream(ev.Text, ev.Delta)
+		}
+	}
+}
+
 func (c *Client) Chat(ctx context.Context, msgs []Message) (string, Usage, error) {
 	if c.Key == "" && !c.Keyless {
 		return "", Usage{}, errors.New("缺少 API Key")
@@ -56,6 +103,17 @@ func (c *Client) Chat(ctx context.Context, msgs []Message) (string, Usage, error
 
 func (c *Client) ChatStream(ctx context.Context, msgs []Message, onProgress func(text, delta string)) (string, Usage, error) {
 	if onProgress == nil {
+		return c.Chat(ctx, msgs)
+	}
+	return c.ChatStreamEvents(ctx, msgs, func(ev StreamEvent) {
+		if ev.Text != "" || ev.Delta != "" {
+			onProgress(ev.Text, ev.Delta)
+		}
+	})
+}
+
+func (c *Client) ChatStreamEvents(ctx context.Context, msgs []Message, onEvent func(StreamEvent)) (string, Usage, error) {
+	if onEvent == nil {
 		return c.Chat(ctx, msgs)
 	}
 	if c.Key == "" && !c.Keyless {
@@ -99,13 +157,14 @@ func (c *Client) ChatStream(ctx context.Context, msgs []Message, onProgress func
 			return "", usage, err
 		}
 		if text != "" {
-			onProgress(text, text)
+			onEvent(StreamEvent{Text: text, Delta: text})
 		}
 		return text, usage, nil
 	}
 
 	var (
 		full      strings.Builder
+		thinking  strings.Builder
 		usage     Usage
 		sawChoice bool
 	)
@@ -122,10 +181,14 @@ func (c *Client) ChatStream(ctx context.Context, msgs []Message, onProgress func
 					var chunk struct {
 						Choices []struct {
 							Delta struct {
-								Content string `json:"content"`
+								Content          string `json:"content"`
+								ReasoningContent string `json:"reasoning_content"`
+								Reasoning        string `json:"reasoning"`
 							} `json:"delta"`
 							Message struct {
-								Content string `json:"content"`
+								Content          string `json:"content"`
+								ReasoningContent string `json:"reasoning_content"`
+								Reasoning        string `json:"reasoning"`
 							} `json:"message"`
 						} `json:"choices"`
 						Usage *Usage `json:"usage"`
@@ -142,13 +205,29 @@ func (c *Client) ChatStream(ctx context.Context, msgs []Message, onProgress func
 						}
 						if len(chunk.Choices) > 0 {
 							sawChoice = true
-							delta := chunk.Choices[0].Delta.Content
-							if delta == "" && full.Len() == 0 && chunk.Choices[0].Message.Content != "" {
-								delta = chunk.Choices[0].Message.Content
+							ch := chunk.Choices[0]
+							thinkDelta := ch.Delta.ReasoningContent
+							if thinkDelta == "" {
+								thinkDelta = ch.Delta.Reasoning
+							}
+							if thinkDelta == "" && thinking.Len() == 0 {
+								if ch.Message.ReasoningContent != "" {
+									thinkDelta = ch.Message.ReasoningContent
+								} else if ch.Message.Reasoning != "" {
+									thinkDelta = ch.Message.Reasoning
+								}
+							}
+							if thinkDelta != "" {
+								thinking.WriteString(thinkDelta)
+								onEvent(StreamEvent{Thinking: thinking.String(), ThinkingDelta: thinkDelta})
+							}
+							delta := ch.Delta.Content
+							if delta == "" && full.Len() == 0 && ch.Message.Content != "" {
+								delta = ch.Message.Content
 							}
 							if delta != "" {
 								full.WriteString(delta)
-								onProgress(full.String(), delta)
+								onEvent(StreamEvent{Text: full.String(), Delta: delta})
 							}
 						}
 					}
@@ -291,6 +370,18 @@ func ConverseWithFiles(ctx context.Context, c *Client, h History, key, system, p
 }
 
 func ConverseStream(ctx context.Context, c *Client, h History, key, system, prompt string, files []string, fresh bool, onProgress func(text, delta string)) (text, sessionID string, usage Usage, err error) {
+	var onEvent func(StreamEvent)
+	if onProgress != nil {
+		onEvent = func(ev StreamEvent) {
+			if ev.Text != "" || ev.Delta != "" {
+				onProgress(ev.Text, ev.Delta)
+			}
+		}
+	}
+	return ConverseStreamEvents(ctx, c, h, key, system, prompt, files, fresh, onEvent)
+}
+
+func ConverseStreamEvents(ctx context.Context, c *Client, h History, key, system, prompt string, files []string, fresh bool, onEvent func(StreamEvent)) (text, sessionID string, usage Usage, err error) {
 	userContent, savedPrompt, err := buildUserContent(prompt, files)
 	if err != nil {
 		return "", "", Usage{}, err
@@ -308,7 +399,7 @@ func ConverseStream(ctx context.Context, c *Client, h History, key, system, prom
 	}
 	msgs = append(msgs, past...)
 	msgs = append(msgs, Message{Role: "user", Content: userContent})
-	text, usage, err = c.ChatStream(ctx, msgs, onProgress)
+	text, usage, err = c.ChatStreamEvents(ctx, msgs, onEvent)
 	if err != nil {
 		return "", "", usage, err
 	}

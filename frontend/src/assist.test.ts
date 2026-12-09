@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { parseSSEChunks, rememberedAssistModel, saveAssistModel, summarizeRuleDiff, visibleStreamText } from './assist'
+import {
+  applyAssistStep,
+  formatElapsed,
+  parseSSEChunks,
+  rememberedAssistModel,
+  saveAssistModel,
+  summarizeRuleDiff,
+  visibleStreamText,
+} from './assist'
 import type { Rule } from './types'
 
 describe('visibleStreamText', () => {
@@ -90,5 +98,22 @@ describe('rememberedAssistModel', () => {
   it('returns empty string safely when storage is unavailable or unset', () => {
     saveAssistModel('llm-1', 'gpt-5-mini')
     expect(typeof rememberedAssistModel('llm-1')).toBe('string')
+  })
+})
+
+describe('applyAssistStep', () => {
+  it('appends new steps and updates matching step ids in place', () => {
+    let steps = applyAssistStep([], { id: 'tool-1', kind: 'tool', title: '调用工具 search', state: 'running' })
+    steps = applyAssistStep(steps, { id: 'tool-1', state: 'done', detail: 'ok' })
+    expect(steps).toEqual([{ id: 'tool-1', kind: 'tool', title: '调用工具 search', state: 'done', detail: 'ok' }])
+  })
+})
+
+describe('formatElapsed', () => {
+  it('formats seconds and minutes concisely', () => {
+    expect(formatElapsed(800)).toBe('1s')
+    expect(formatElapsed(12400)).toBe('12s')
+    expect(formatElapsed(60000)).toBe('1m')
+    expect(formatElapsed(75000)).toBe('1m 15s')
   })
 })

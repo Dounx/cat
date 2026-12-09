@@ -182,11 +182,268 @@ func parse(stdout []byte) (res result, status, failure string, ok bool) {
 }
 
 func run(ctx context.Context, o options, prompt, resume string) (result, error) {
+	return runStream(ctx, o, prompt, resume, nil)
+}
+
+func summarizeToolParams(params map[string]any) string {
+	if len(params) == 0 {
+		return ""
+	}
+	for _, k := range []string{"CommandLine", "command", "query", "Query", "url", "Url", "URL", "Path", "path", "AbsolutePath", "DirectoryPath", "TargetFile", "Pattern"} {
+		if v, ok := params[k]; ok && v != nil {
+			s := strings.TrimSpace(fmt.Sprint(v))
+			if s != "" {
+				return harness.TrimRunes(s, 80)
+			}
+		}
+	}
+	return ""
+}
+
+func runStream(ctx context.Context, o options, prompt, resume string, onProgress func(map[string]any)) (result, error) {
 	stdin, err := encodePrompt(prompt)
 	if err != nil {
 		return result{}, err
 	}
-	stdout, stderr, runErr := harness.RunCLI(ctx, o.bin, args(o, resume), o.cwd, harness.PathEnv(), stdin)
+	var stdout, stderr []byte
+	var runErr error
+	if onProgress == nil {
+		stdout, stderr, runErr = harness.RunCLI(ctx, o.bin, args(o, resume), o.cwd, harness.PathEnv(), stdin)
+	} else {
+		var (
+			fullText       strings.Builder
+			fullThinking   strings.Builder
+			thinkingActive bool
+			thinkingStepID string
+			lastTextStep   = -1
+			toolDetails    = map[int]string{}
+		)
+		startThinking := func(stepID string) {
+			thinkingStepID = stepID
+			thinkingActive = true
+			onProgress(map[string]any{
+				"status": "正在推理思考…",
+				"step": map[string]any{
+					"id":    stepID,
+					"kind":  "thinking",
+					"title": "推理思考",
+					"state": "running",
+				},
+			})
+		}
+		finishThinking := func(detail string) {
+			if !thinkingActive {
+				return
+			}
+			thinkingActive = false
+			step := map[string]any{
+				"id":    thinkingStepID,
+				"kind":  "thinking",
+				"title": "完成推理思考",
+				"state": "done",
+			}
+			if detail != "" {
+				step["detail"] = detail
+			}
+			onProgress(map[string]any{"step": step})
+		}
+		stdout, stderr, runErr = harness.StreamCLI(ctx, o.bin, args(o, resume), o.cwd, harness.PathEnv(), stdin, func(line []byte) {
+			if len(line) == 0 || line[0] != '{' {
+				return
+			}
+			var ev struct {
+				Event string `json:"event"`
+				Init  *struct {
+					Model string `json:"model"`
+				} `json:"init"`
+				StepUpdate *struct {
+					StepIndex       int            `json:"step_index"`
+					State           string         `json:"state"`
+					StepType        string         `json:"step_type"`
+					TextDelta       string         `json:"text_delta"`
+					ThinkingDelta   string         `json:"thinking_delta"`
+					ThoughtDelta    string         `json:"thought_delta"`
+					Thought         string         `json:"thought"`
+					ToolName        string         `json:"tool_name"`
+					DurationSeconds float64        `json:"duration_seconds"`
+					Usage           map[string]any `json:"usage"`
+					ToolInfo        *struct {
+						Name       string         `json:"name"`
+						Parameters map[string]any `json:"parameters"`
+						Error      *struct {
+							Type    string `json:"type"`
+							Message string `json:"message"`
+						} `json:"error"`
+					} `json:"tool_info"`
+				} `json:"step_update"`
+			}
+			if json.Unmarshal(line, &ev) != nil {
+				return
+			}
+			switch ev.Event {
+			case "init":
+				step := map[string]any{
+					"id":    "init",
+					"kind":  "status",
+					"title": "已连接 Antigravity",
+					"state": "done",
+				}
+				if ev.Init != nil && ev.Init.Model != "" {
+					step["detail"] = ev.Init.Model
+				}
+				onProgress(map[string]any{
+					"status": "正在分析需求…",
+					"step":   step,
+				})
+			case "step_update":
+				su := ev.StepUpdate
+				if su == nil {
+					return
+				}
+				switch su.StepType {
+				case "user_input":
+					if su.State == "DONE" && !thinkingActive && fullText.Len() == 0 {
+						startThinking("think-0")
+					}
+				case "thought", "thinking":
+					td := su.ThinkingDelta
+					if td == "" {
+						td = su.ThoughtDelta
+					}
+					if td == "" {
+						td = su.Thought
+					}
+					if !thinkingActive {
+						startThinking(fmt.Sprintf("think-%d", su.StepIndex))
+					}
+					if td != "" {
+						fullThinking.WriteString(td)
+						onProgress(map[string]any{
+							"thinking":       fullThinking.String(),
+							"thinking_delta": td,
+							"status":         "正在深度思考…",
+						})
+					}
+					if su.State == "DONE" {
+						finishThinking("")
+					}
+				case "agent_response":
+					td := su.ThinkingDelta
+					if td == "" {
+						td = su.ThoughtDelta
+					}
+					if td == "" {
+						td = su.Thought
+					}
+					if td != "" {
+						if !thinkingActive {
+							startThinking(fmt.Sprintf("think-%d", su.StepIndex))
+						}
+						fullThinking.WriteString(td)
+						onProgress(map[string]any{
+							"thinking":       fullThinking.String(),
+							"thinking_delta": td,
+							"status":         "正在深度思考…",
+						})
+					}
+					if su.TextDelta != "" {
+						finishThinking("")
+						delta := su.TextDelta
+						if lastTextStep != -1 && lastTextStep != su.StepIndex && fullText.Len() > 0 && !strings.HasSuffix(fullText.String(), "\n") {
+							delta = "\n\n" + delta
+						}
+						lastTextStep = su.StepIndex
+						fullText.WriteString(delta)
+						onProgress(map[string]any{
+							"text":   fullText.String(),
+							"delta":  delta,
+							"status": "正在生成回复…",
+						})
+					}
+					if su.State == "DONE" && lastTextStep != su.StepIndex {
+						detail := ""
+						var parts []string
+						if tok, ok := su.Usage["thinking_tokens"].(float64); ok && tok > 0 {
+							parts = append(parts, fmt.Sprintf("思考 %d tokens", int(tok)))
+						}
+						if su.DurationSeconds > 0 {
+							parts = append(parts, fmt.Sprintf("%.1fs", su.DurationSeconds))
+						}
+						if len(parts) > 0 {
+							detail = strings.Join(parts, " · ")
+						}
+						if !thinkingActive {
+							thinkingStepID = fmt.Sprintf("think-%d", su.StepIndex)
+							thinkingActive = true
+						}
+						finishThinking(detail)
+					}
+				case "tool":
+					finishThinking("")
+					name := su.ToolName
+					if name == "" && su.ToolInfo != nil {
+						name = su.ToolInfo.Name
+					}
+					if name == "" {
+						name = "tool"
+					}
+					stepID := fmt.Sprintf("tool-%d", su.StepIndex)
+					detail := toolDetails[su.StepIndex]
+					if detail == "" && su.ToolInfo != nil {
+						detail = summarizeToolParams(su.ToolInfo.Parameters)
+						if detail != "" {
+							toolDetails[su.StepIndex] = detail
+						}
+					}
+					switch su.State {
+					case "ACTIVE":
+						step := map[string]any{
+							"id":    stepID,
+							"kind":  "tool",
+							"title": "调用工具 " + name,
+							"state": "running",
+						}
+						if detail != "" {
+							step["detail"] = detail
+						}
+						onProgress(map[string]any{
+							"status": "正在调用工具 " + name + "…",
+							"step":   step,
+						})
+					case "DONE":
+						step := map[string]any{
+							"id":    stepID,
+							"kind":  "tool",
+							"title": "调用工具 " + name,
+							"state": "done",
+						}
+						if detail != "" {
+							step["detail"] = detail
+						}
+						onProgress(map[string]any{"step": step})
+						startThinking(fmt.Sprintf("think-after-%d", su.StepIndex))
+					case "ERROR":
+						errMsg := detail
+						if su.ToolInfo != nil && su.ToolInfo.Error != nil && su.ToolInfo.Error.Message != "" {
+							errMsg = harness.TrimRunes(su.ToolInfo.Error.Message, 100)
+						}
+						step := map[string]any{
+							"id":    stepID,
+							"kind":  "tool",
+							"title": "调用工具 " + name,
+							"state": "error",
+						}
+						if errMsg != "" {
+							step["detail"] = errMsg
+						}
+						onProgress(map[string]any{"step": step})
+						startThinking(fmt.Sprintf("think-after-%d", su.StepIndex))
+					}
+				}
+			}
+		})
+		finishThinking("")
+	}
 	res, status, failure, ok := parse(stdout)
 	if resume != "" && res.SessionID == "" {
 		res.SessionID = resume
@@ -440,15 +697,19 @@ func New() cat.Plugin {
 				if o.systemPrompt != "" {
 					first = o.systemPrompt + "\n\n" + prompt
 				}
+				var onProgress func(map[string]any)
+				if actx.CanProgress() {
+					onProgress = actx.Progress
+				}
 				var res result
 				if resume != "" {
-					res, err = run(ctx, o, prompt, resume)
+					res, err = runStream(ctx, o, prompt, resume, onProgress)
 					if err != nil && ctx.Err() == nil && isConversationNotFound(err) {
 						h.Log("warn", "续接会话 %s 失败（%v），改为新开会话", resume, err)
-						res, err = run(ctx, o, first, "")
+						res, err = runStream(ctx, o, first, "", onProgress)
 					}
 				} else {
-					res, err = run(ctx, o, first, "")
+					res, err = runStream(ctx, o, first, "", onProgress)
 				}
 				if err == nil && res.SessionID != "" && key != "" {
 					_ = h.StateSet("session:"+key, res.SessionID)

@@ -119,7 +119,7 @@ func TestParseRealStream(t *testing.T) {
 	}
 }
 
-func TestCodexOptions(t *testing.T) {
+func TestCodexOptionsAndStreaming(t *testing.T) {
 	bin := faketest.Bin(t, "codex")
 	faketest.Log(t)
 	codexHome := t.TempDir()
@@ -139,6 +139,23 @@ func TestCodexOptions(t *testing.T) {
 	}
 	if len(opts) != 1 || opts[0].Value != "gpt-6.2-sol" || opts[0].Title != "GPT-6.2-Sol" {
 		t.Fatalf("opts = %+v", opts)
+	}
+
+	var events []map[string]any
+	out, err := h.InvokeWithProgress("chat", map[string]any{"prompt": "hi"}, nil, func(data map[string]any) {
+		events = append(events, data)
+	})
+	if err != nil || out["text"] != "answer 1" {
+		t.Fatalf("InvokeWithProgress: out=%v err=%v", out, err)
+	}
+	var sawText bool
+	for _, ev := range events {
+		if txt, _ := ev["text"].(string); txt == "answer 1" {
+			sawText = true
+		}
+	}
+	if !sawText {
+		t.Fatalf("expected streamed text progress, got %+v", events)
 	}
 }
 

@@ -98,11 +98,132 @@ func parseDsh(stdout []byte) (res dshResult, failure string) {
 }
 
 func runDsh(ctx context.Context, o dshOptions, prompt, session string) (dshResult, error) {
+	return runDshStream(ctx, o, prompt, session, nil)
+}
+
+func runDshStream(ctx context.Context, o dshOptions, prompt, session string, onProgress func(map[string]any)) (dshResult, error) {
 	patch, err := overlay(o.profile, o.model, o.dataDir)
 	if err != nil {
 		return dshResult{}, err
 	}
-	stdout, stderr, runErr := harness.RunCLI(ctx, o.bin, dshArgs(o, session, patch), o.cwd, harness.PathEnv(), prompt)
+	var stdout, stderr []byte
+	var runErr error
+	if onProgress == nil {
+		stdout, stderr, runErr = harness.RunCLI(ctx, o.bin, dshArgs(o, session, patch), o.cwd, harness.PathEnv(), prompt)
+	} else {
+		var fullText, fullThinking strings.Builder
+		stdout, stderr, runErr = harness.StreamCLI(ctx, o.bin, dshArgs(o, session, patch), o.cwd, harness.PathEnv(), prompt, func(line []byte) {
+			if len(line) == 0 || line[0] != '{' {
+				return
+			}
+			var ev struct {
+				Type     string `json:"type"`
+				Phase    string `json:"phase"`
+				Text     string `json:"text"`
+				Delta    string `json:"delta"`
+				Thinking string `json:"thinking"`
+				Name     string `json:"name"`
+				ToolName string `json:"toolName"`
+			}
+			if json.Unmarshal(line, &ev) != nil {
+				return
+			}
+			switch ev.Type {
+			case "session":
+				onProgress(map[string]any{
+					"status": "已连接 DeepSeek Harness，正在思考…",
+					"step": map[string]any{
+						"id":    "session",
+						"kind":  "status",
+						"title": "已连接 DeepSeek Harness",
+						"state": "done",
+					},
+				})
+			case "status":
+				if ev.Phase == "turn_start" {
+					onProgress(map[string]any{
+						"status": "正在推理思考…",
+						"step": map[string]any{
+							"id":    "turn",
+							"kind":  "thinking",
+							"title": "推理思考",
+							"state": "running",
+						},
+					})
+				}
+			case "thinking", "reasoning":
+				d := ev.Delta
+				if d == "" {
+					d = ev.Thinking
+				}
+				if d == "" {
+					d = ev.Text
+				}
+				if d != "" {
+					fullThinking.WriteString(d)
+					onProgress(map[string]any{
+						"thinking":       fullThinking.String(),
+						"thinking_delta": d,
+						"status":         "正在深度思考…",
+					})
+				}
+			case "tool_start", "tool_call":
+				name := ev.ToolName
+				if name == "" {
+					name = ev.Name
+				}
+				if name == "" {
+					name = "tool"
+				}
+				onProgress(map[string]any{
+					"status": "正在调用工具 " + name + "…",
+					"step": map[string]any{
+						"id":    "tool-" + name,
+						"kind":  "tool",
+						"title": "调用工具 " + name,
+						"state": "running",
+					},
+				})
+			case "tool_end", "tool_result":
+				name := ev.ToolName
+				if name == "" {
+					name = ev.Name
+				}
+				if name == "" {
+					name = "tool"
+				}
+				onProgress(map[string]any{
+					"step": map[string]any{
+						"id":    "tool-" + name,
+						"kind":  "tool",
+						"title": "调用工具 " + name,
+						"state": "done",
+					},
+				})
+			case "text", "delta", "assistant_delta":
+				d := ev.Delta
+				if d == "" {
+					d = ev.Text
+				}
+				if d != "" {
+					fullText.WriteString(d)
+					onProgress(map[string]any{
+						"text":  fullText.String(),
+						"delta": d,
+					})
+				}
+			case "final":
+				onProgress(map[string]any{
+					"step": map[string]any{
+						"id":    "turn",
+						"kind":  "thinking",
+						"title": "完成推理思考",
+						"state": "done",
+					},
+				})
+			}
+		})
+	}
 	res, failure := parseDsh(stdout)
 	if failure != "" {
 		return res, errors.New("DeepSeek Harness：" + failure)
@@ -196,14 +317,18 @@ func New() cat.Plugin {
 					model:      model,
 					dataDir:    h.DataDir,
 				}
+				var onProgress func(map[string]any)
+				if actx.CanProgress() {
+					onProgress = actx.Progress
+				}
 				var res dshResult
 				if resume != "" {
-					if res, err = runDsh(ctx, o, prompt, resume); err != nil && ctx.Err() == nil {
+					if res, err = runDshStream(ctx, o, prompt, resume, onProgress); err != nil && ctx.Err() == nil {
 						h.Log("warn", "续接会话 %s 失败（%v），改为新开会话", resume, err)
-						res, err = runDsh(ctx, o, first, "")
+						res, err = runDshStream(ctx, o, first, "", onProgress)
 					}
 				} else {
-					res, err = runDsh(ctx, o, first, "")
+					res, err = runDshStream(ctx, o, first, "", onProgress)
 				}
 				if res.SessionID != "" && key != "" && err == nil {
 					_ = h.StateSet("session:"+key, res.SessionID)

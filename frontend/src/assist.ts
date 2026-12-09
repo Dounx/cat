@@ -6,11 +6,51 @@ export interface AssistMessage {
   content: string
 }
 
+export interface AssistStep {
+  id?: string
+  kind?: string
+  title?: string
+  detail?: string
+  state?: string
+}
+
 export interface AssistProgress {
   phase?: 'thinking' | 'validating' | 'repairing'
   message?: string
   text?: string
   delta?: string
+  thinking?: string
+  thinking_delta?: string
+  step?: AssistStep
+}
+
+export function applyAssistStep(steps: AssistStep[], incoming: AssistStep): AssistStep[] {
+  const next = steps.slice()
+  if (incoming.id) {
+    const idx = next.findIndex((s) => s.id === incoming.id)
+    if (idx >= 0) {
+      const prev = next[idx]
+      next[idx] = {
+        ...prev,
+        ...incoming,
+        title: incoming.title || prev.title,
+        kind: incoming.kind || prev.kind,
+        detail: incoming.detail !== undefined ? incoming.detail : prev.detail,
+        state: incoming.state || prev.state,
+      }
+      return next
+    }
+  }
+  next.push({ ...incoming })
+  return next
+}
+
+export function formatElapsed(ms: number): string {
+  const sec = Math.max(1, Math.round(ms / 1000))
+  if (sec < 60) return `${sec}s`
+  const min = Math.floor(sec / 60)
+  const rem = sec % 60
+  return rem ? `${min}m ${rem}s` : `${min}m`
 }
 
 export interface AssistResult {

@@ -77,6 +77,15 @@ func runClaude(args []string) {
 		os.Exit(1)
 	}
 	fmt.Println("some warning on stdout")
+	if strings.Contains(joined, "--output-format stream-json") {
+		fmt.Println(`{"type":"system","subtype":"init","model":"claude-sonnet-4-6"}`)
+		fmt.Println(`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking"}}}`)
+		fmt.Println(`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"let me think"}}}`)
+		fmt.Println(`{"type":"stream_event","event":{"type":"content_block_stop","index":0}}`)
+		fmt.Printf(`{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"text"}}}` + "\n")
+		fmt.Printf(`{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"reply %d"}}}`+"\n", n)
+		fmt.Println(`{"type":"stream_event","event":{"type":"content_block_stop","index":1}}`)
+	}
 	fmt.Printf(`{"type":"result","subtype":"success","is_error":false,"result":"reply %d","session_id":"sess-%d","total_cost_usd":0.01,"num_turns":1,"duration_ms":5}`+"\n", n, n)
 }
 

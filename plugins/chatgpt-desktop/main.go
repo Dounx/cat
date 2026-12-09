@@ -140,13 +140,183 @@ func listCodexModels() []cat.Option {
 }
 
 func run(ctx context.Context, o options, prompt, resume string) (result, error) {
+	return runStream(ctx, o, prompt, resume, nil)
+}
+
+func runStream(ctx context.Context, o options, prompt, resume string, onProgress func(map[string]any)) (result, error) {
 	tmp, err := os.CreateTemp("", "cat-codex-*.txt")
 	if err != nil {
 		return result{}, err
 	}
 	tmp.Close()
 	defer os.Remove(tmp.Name())
-	stdout, stderr, runErr := harness.RunCLI(ctx, o.bin, args(o, resume, tmp.Name()), o.cwd, harness.PathEnv(), prompt)
+	var stdout, stderr []byte
+	var runErr error
+	if onProgress == nil {
+		stdout, stderr, runErr = harness.RunCLI(ctx, o.bin, args(o, resume, tmp.Name()), o.cwd, harness.PathEnv(), prompt)
+	} else {
+		var fullThinking strings.Builder
+		stdout, stderr, runErr = harness.StreamCLI(ctx, o.bin, args(o, resume, tmp.Name()), o.cwd, harness.PathEnv(), prompt, func(line []byte) {
+			if len(line) == 0 || line[0] != '{' {
+				return
+			}
+			var ev struct {
+				Type string `json:"type"`
+				Item struct {
+					ID      string `json:"id"`
+					Type    string `json:"type"`
+					Text    string `json:"text"`
+					Command string `json:"command"`
+					Query   string `json:"query"`
+					Tool    string `json:"tool"`
+					Status  string `json:"status"`
+				} `json:"item"`
+			}
+			if json.Unmarshal(line, &ev) != nil {
+				return
+			}
+			switch ev.Type {
+			case "thread.started":
+				onProgress(map[string]any{
+					"status": "已连接 ChatGPT Desktop，正在分析需求…",
+					"step": map[string]any{
+						"id":    "thread",
+						"kind":  "status",
+						"title": "已连接 ChatGPT Desktop",
+						"state": "done",
+					},
+				})
+			case "turn.started":
+				onProgress(map[string]any{
+					"status": "正在推理思考…",
+					"step": map[string]any{
+						"id":    "turn",
+						"kind":  "thinking",
+						"title": "推理思考",
+						"state": "running",
+					},
+				})
+			case "item.started":
+				stepID := ev.Item.ID
+				if stepID == "" {
+					stepID = "item-" + ev.Item.Type
+				}
+				switch ev.Item.Type {
+				case "command_execution":
+					onProgress(map[string]any{
+						"status": "正在执行命令…",
+						"step": map[string]any{
+							"id":     stepID,
+							"kind":   "tool",
+							"title":  "执行命令",
+							"detail": harness.TrimRunes(ev.Item.Command, 80),
+							"state":  "running",
+						},
+					})
+				case "mcp_tool_call":
+					name := ev.Item.Tool
+					if name == "" {
+						name = "MCP 工具"
+					}
+					onProgress(map[string]any{
+						"status": "正在调用工具 " + name + "…",
+						"step": map[string]any{
+							"id":    stepID,
+							"kind":  "tool",
+							"title": "调用工具 " + name,
+							"state": "running",
+						},
+					})
+				case "web_search":
+					onProgress(map[string]any{
+						"status": "正在联网检索…",
+						"step": map[string]any{
+							"id":     stepID,
+							"kind":   "tool",
+							"title":  "联网检索",
+							"detail": harness.TrimRunes(ev.Item.Query, 80),
+							"state":  "running",
+						},
+					})
+				}
+			case "item.completed":
+				stepID := ev.Item.ID
+				if stepID == "" {
+					stepID = "item-" + ev.Item.Type
+				}
+				switch ev.Item.Type {
+				case "reasoning":
+					if ev.Item.Text != "" {
+						if fullThinking.Len() > 0 {
+							fullThinking.WriteString("\n\n")
+						}
+						fullThinking.WriteString(ev.Item.Text)
+						onProgress(map[string]any{
+							"thinking":       fullThinking.String(),
+							"thinking_delta": ev.Item.Text,
+							"status":         "正在推理思考…",
+						})
+					}
+				case "command_execution":
+					state := "done"
+					if ev.Item.Status == "failed" {
+						state = "error"
+					}
+					onProgress(map[string]any{
+						"step": map[string]any{
+							"id":     stepID,
+							"kind":   "tool",
+							"title":  "执行命令",
+							"detail": harness.TrimRunes(ev.Item.Command, 80),
+							"state":  state,
+						},
+					})
+				case "mcp_tool_call":
+					name := ev.Item.Tool
+					if name == "" {
+						name = "MCP 工具"
+					}
+					state := "done"
+					if ev.Item.Status == "failed" {
+						state = "error"
+					}
+					onProgress(map[string]any{
+						"step": map[string]any{
+							"id":    stepID,
+							"kind":  "tool",
+							"title": "调用工具 " + name,
+							"state": state,
+						},
+					})
+				case "web_search":
+					onProgress(map[string]any{
+						"step": map[string]any{
+							"id":     stepID,
+							"kind":   "tool",
+							"title":  "联网检索",
+							"detail": harness.TrimRunes(ev.Item.Query, 80),
+							"state":  "done",
+						},
+					})
+				case "agent_message":
+					if ev.Item.Text != "" {
+						onProgress(map[string]any{
+							"step": map[string]any{
+								"id":    "turn",
+								"kind":  "thinking",
+								"title": "完成推理思考",
+								"state": "done",
+							},
+						})
+						onProgress(map[string]any{
+							"text":  ev.Item.Text,
+							"delta": ev.Item.Text,
+						})
+					}
+				}
+			}
+		})
+	}
 	res, failure := parse(stdout)
 	if resume != "" && res.SessionID == "" {
 		res.SessionID = resume
@@ -250,14 +420,18 @@ func New() cat.Plugin {
 				if o.systemPrompt != "" {
 					first = o.systemPrompt + "\n\n" + prompt
 				}
+				var onProgress func(map[string]any)
+				if actx.CanProgress() {
+					onProgress = actx.Progress
+				}
 				var res result
 				if resume != "" {
-					if res, err = run(ctx, o, prompt, resume); err != nil && ctx.Err() == nil {
+					if res, err = runStream(ctx, o, prompt, resume, onProgress); err != nil && ctx.Err() == nil {
 						h.Log("warn", "续接会话 %s 失败（%v），改为新开会话", resume, err)
-						res, err = run(ctx, o, first, "")
+						res, err = runStream(ctx, o, first, "", onProgress)
 					}
 				} else {
-					res, err = run(ctx, o, first, "")
+					res, err = runStream(ctx, o, first, "", onProgress)
 				}
 				if res.SessionID != "" && key != "" {
 					_ = h.StateSet("session:"+key, res.SessionID)

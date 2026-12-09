@@ -247,7 +247,7 @@ func TestParseRealStream(t *testing.T) {
 	}
 }
 
-func TestAntigravityOptions(t *testing.T) {
+func TestAntigravityOptionsAndStreaming(t *testing.T) {
 	bin := faketest.Bin(t, "agy")
 	faketest.Log(t)
 	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin}})
@@ -269,6 +269,31 @@ func TestAntigravityOptions(t *testing.T) {
 	}
 	if len(agents) != 2 || agents[0].Value != "reviewer" {
 		t.Fatalf("agents = %+v", agents)
+	}
+
+	var events []map[string]any
+	out, err := h.InvokeWithProgress("chat", map[string]any{"prompt": "hello"}, nil, func(data map[string]any) {
+		events = append(events, data)
+	})
+	if err != nil || out["text"] != "answer 1" {
+		t.Fatalf("InvokeWithProgress: out=%v err=%v", out, err)
+	}
+	var sawInit, sawThinking, sawText bool
+	for _, ev := range events {
+		if step, ok := ev["step"].(map[string]any); ok {
+			if step["id"] == "init" {
+				sawInit = true
+			}
+			if step["kind"] == "thinking" {
+				sawThinking = true
+			}
+		}
+		if txt, _ := ev["text"].(string); strings.Contains(txt, "answer 1") {
+			sawText = true
+		}
+	}
+	if !sawInit || !sawThinking || !sawText {
+		t.Fatalf("expected init/thinking/text progress events, got %+v", events)
 	}
 }
 

@@ -5,7 +5,9 @@ import {
   ArrowRight,
   ArrowUp,
   Bot,
+  Brain,
   Check,
+  ChevronDown,
   FlaskConical,
   List,
   LoaderCircle,
@@ -16,11 +18,14 @@ import {
   Sparkles,
   Square,
   Trash2,
+  Wrench,
   X,
 } from 'lucide-vue-next'
 import { get } from '../../api'
 import { useHub } from '../../hub'
 import {
+  applyAssistStep,
+  formatElapsed,
   rememberedAssistInstance,
   rememberedAssistModel,
   saveAssistInstance,
@@ -29,6 +34,7 @@ import {
   summarizeRuleDiff,
   visibleStreamText,
   type AssistMessage,
+  type AssistStep,
 } from '../../assist'
 import { iconForPlugin, tileForPlugin } from '../../pluginMeta'
 import type { Plugin, Rule, TrialOutcome } from '../../types'
@@ -38,6 +44,10 @@ interface ChatItem {
   id: number
   role: 'user' | 'assistant'
   content: string
+  thinking?: string
+  steps?: AssistStep[]
+  durationMs?: number
+  processOpen?: boolean
   rule?: Rule
   baseSnapshot?: string
   diff?: string[]
@@ -190,10 +200,16 @@ let seq = 1
 const draftText = ref('')
 const busy = ref(false)
 const streamRaw = ref('')
+const streamThinking = ref('')
+const streamSteps = ref<AssistStep[]>([])
 const streamStatus = ref('')
+const streamProcessOpen = ref(true)
+const streamElapsedMs = ref(0)
 const listEl = ref<HTMLElement | null>(null)
+const thinkingBoxEl = ref<HTMLElement | null>(null)
 const inputEl = ref<HTMLTextAreaElement | null>(null)
 let aborter: AbortController | null = null
+let elapsedTimer: number | null = null
 
 const streamView = computed(() => visibleStreamText(streamRaw.value))
 
@@ -226,20 +242,47 @@ const suggestions = computed(() => {
 function scrollBottom() {
   nextTick(() => {
     if (listEl.value) listEl.value.scrollTop = listEl.value.scrollHeight
+    if (thinkingBoxEl.value) thinkingBoxEl.value.scrollTop = thinkingBoxEl.value.scrollHeight
   })
+}
+
+function stopTimer() {
+  if (elapsedTimer !== null) {
+    window.clearInterval(elapsedTimer)
+    elapsedTimer = null
+  }
 }
 
 function stop() {
   aborter?.abort()
   aborter = null
+  stopTimer()
 }
 
 function clear() {
   stop()
   items.value = []
   streamRaw.value = ''
+  streamThinking.value = ''
+  streamSteps.value = []
   streamStatus.value = ''
+  streamElapsedMs.value = 0
   nextTick(() => inputEl.value?.focus())
+}
+
+function finalizeSteps(steps: AssistStep[], errored = false): AssistStep[] {
+  return steps.map((s) => (s.state === 'running' ? { ...s, state: errored ? 'error' : 'done' } : { ...s }))
+}
+
+function processSummary(item: ChatItem): string {
+  const parts: string[] = []
+  if (item.durationMs && item.durationMs > 0) {
+    parts.push(`用时 ${formatElapsed(item.durationMs)}`)
+  }
+  if (item.steps?.length) {
+    parts.push(`${item.steps.length} 个步骤`)
+  }
+  return parts.length ? `思考过程 · ${parts.join(' · ')}` : '思考过程'
 }
 
 function applyItem(item: ChatItem) {
@@ -277,7 +320,16 @@ async function send(text?: string, autoApply = false) {
 
   busy.value = true
   streamRaw.value = ''
+  streamThinking.value = ''
+  streamSteps.value = []
   streamStatus.value = '正在思考…'
+  streamProcessOpen.value = true
+  const startedAt = Date.now()
+  streamElapsedMs.value = 0
+  stopTimer()
+  elapsedTimer = window.setInterval(() => {
+    streamElapsedMs.value = Date.now() - startedAt
+  }, 500)
   aborter = new AbortController()
 
   try {
@@ -298,17 +350,47 @@ async function send(text?: string, autoApply = false) {
       },
       (ev) => {
         if (ev.message) streamStatus.value = ev.message
+        if (ev.thinking) streamThinking.value = ev.thinking
+        else if (ev.thinking_delta) streamThinking.value += ev.thinking_delta
+        if (ev.phase === 'validating' || ev.phase === 'repairing') {
+          if (streamSteps.value.some((s) => s.id === 'assist:rule' && s.state === 'running')) {
+            streamSteps.value = applyAssistStep(streamSteps.value, {
+              id: 'assist:rule',
+              state: 'done',
+            })
+          }
+        }
+        if (ev.step) streamSteps.value = applyAssistStep(streamSteps.value, ev.step)
         if (ev.text) streamRaw.value = ev.text
         else if (ev.delta) streamRaw.value += ev.delta
+        if (
+          ev.phase !== 'validating' &&
+          ev.phase !== 'repairing' &&
+          visibleStreamText(streamRaw.value).generatingRule
+        ) {
+          streamSteps.value = applyAssistStep(streamSteps.value, {
+            id: 'assist:rule',
+            kind: 'status',
+            title: '构建规则图结构',
+            state: 'running',
+          })
+        }
         scrollBottom()
       },
       aborter.signal,
     )
 
+    const elapsed = Date.now() - startedAt
+    const steps = finalizeSteps(streamSteps.value)
+    const thinking = streamThinking.value.trim() || undefined
     const item: ChatItem = {
       id: seq++,
       role: 'assistant',
       content: res.reply,
+      thinking,
+      steps: steps.length ? steps : undefined,
+      durationMs: elapsed,
+      processOpen: false,
       rule: res.rule,
       baseSnapshot: res.rule ? beforeSnapshot : undefined,
       diff: res.rule ? summarizeRuleDiff(props.hasNodes ? before : null, res.rule) : undefined,
@@ -320,11 +402,18 @@ async function send(text?: string, autoApply = false) {
       applyItem(item)
     }
   } catch (e: any) {
+    const elapsed = Date.now() - startedAt
+    const steps = finalizeSteps(streamSteps.value, e?.name !== 'AbortError')
+    const thinking = streamThinking.value.trim() || undefined
     if (e?.name === 'AbortError') {
       items.value.push({
         id: seq++,
         role: 'assistant',
         content: '已停止本次生成。',
+        thinking,
+        steps: steps.length ? steps : undefined,
+        durationMs: elapsed,
+        processOpen: false,
         aborted: true,
       })
     } else {
@@ -332,14 +421,22 @@ async function send(text?: string, autoApply = false) {
         id: seq++,
         role: 'assistant',
         content: '',
+        thinking,
+        steps: steps.length ? steps : undefined,
+        durationMs: elapsed,
+        processOpen: false,
         error: e?.message || String(e),
       })
     }
   } finally {
+    stopTimer()
     busy.value = false
     aborter = null
     streamRaw.value = ''
+    streamThinking.value = ''
+    streamSteps.value = []
     streamStatus.value = ''
+    streamElapsedMs.value = 0
     scrollBottom()
   }
 }
@@ -561,6 +658,43 @@ onBeforeUnmount(() => stop())
                 </div>
 
                 <div v-else class="w-full space-y-2">
+                  <div v-if="m.steps?.length || m.thinking" class="process-card">
+                    <button
+                      type="button"
+                      class="flex w-full cursor-pointer items-center gap-1.5 px-3 py-2 text-left text-[11.5px] text-mute transition-colors hover:text-ink"
+                      @click="m.processOpen = !m.processOpen"
+                    >
+                      <Brain :size="12.5" class="shrink-0 text-ai" />
+                      <span class="min-w-0 flex-1 truncate">{{ processSummary(m) }}</span>
+                      <ChevronDown
+                        :size="13"
+                        class="shrink-0 text-faint transition-transform duration-150"
+                        :class="{ 'rotate-180': m.processOpen }"
+                      />
+                    </button>
+                    <div v-if="m.processOpen" class="space-y-2 border-t border-line/60 px-3 py-2.5">
+                      <ul v-if="m.steps?.length" class="space-y-1.5">
+                        <li v-for="(st, si) in m.steps" :key="st.id || si" class="flex items-start gap-2 text-[11.5px]">
+                          <AlertTriangle v-if="st.state === 'error'" :size="12" class="mt-0.5 shrink-0 text-bad" />
+                          <Wrench v-else-if="st.kind === 'tool'" :size="12" class="mt-0.5 shrink-0 text-ok" />
+                          <Brain v-else-if="st.kind === 'thinking'" :size="12" class="mt-0.5 shrink-0 text-ai" />
+                          <Check v-else :size="12" class="mt-0.5 shrink-0 text-ok" />
+                          <div class="min-w-0 flex-1">
+                            <span class="text-ink/90">{{ st.title }}</span>
+                            <span v-if="st.detail" class="ml-1.5 font-mono text-[10.5px] text-mute">{{
+                              st.detail
+                            }}</span>
+                          </div>
+                        </li>
+                      </ul>
+                      <div
+                        v-if="m.thinking"
+                        class="max-h-40 overflow-y-auto rounded-lg border border-line/60 bg-surface/60 px-2.5 py-2 text-[11.5px] leading-relaxed whitespace-pre-wrap text-mute"
+                      >
+                        {{ m.thinking }}
+                      </div>
+                    </div>
+                  </div>
                   <div
                     v-if="m.error"
                     class="rounded-xl border border-bad/30 bg-bad-soft px-3.5 py-2.5 text-xs text-bad"
@@ -626,15 +760,59 @@ onBeforeUnmount(() => stop())
             </TransitionGroup>
 
             <div v-if="busy" class="w-full space-y-2">
+              <div class="process-card process-card-live">
+                <button
+                  type="button"
+                  class="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-xs text-ink"
+                  @click="streamProcessOpen = !streamProcessOpen"
+                >
+                  <LoaderCircle :size="13.5" class="spin shrink-0 text-ai" />
+                  <span class="min-w-0 flex-1 truncate font-medium">
+                    {{ streamView.generatingRule ? '正在构建规则图…' : streamStatus || '正在思考…' }}
+                  </span>
+                  <span v-if="streamElapsedMs >= 1000" class="shrink-0 font-mono text-[11px] text-faint">
+                    {{ formatElapsed(streamElapsedMs) }}
+                  </span>
+                  <ChevronDown
+                    v-if="streamSteps.length || streamThinking"
+                    :size="13"
+                    class="shrink-0 text-faint transition-transform duration-150"
+                    :class="{ 'rotate-180': streamProcessOpen }"
+                  />
+                </button>
+                <div
+                  v-if="streamProcessOpen && (streamSteps.length || streamThinking)"
+                  class="space-y-2 border-t border-line/60 px-3 py-2.5"
+                >
+                  <ul v-if="streamSteps.length" class="space-y-1.5">
+                    <li v-for="(st, si) in streamSteps" :key="st.id || si" class="flex items-start gap-2 text-[11.5px]">
+                      <LoaderCircle v-if="st.state === 'running'" :size="12" class="spin mt-0.5 shrink-0 text-ai" />
+                      <AlertTriangle v-else-if="st.state === 'error'" :size="12" class="mt-0.5 shrink-0 text-bad" />
+                      <Wrench v-else-if="st.kind === 'tool'" :size="12" class="mt-0.5 shrink-0 text-ok" />
+                      <Brain v-else-if="st.kind === 'thinking'" :size="12" class="mt-0.5 shrink-0 text-ai" />
+                      <Check v-else :size="12" class="mt-0.5 shrink-0 text-ok" />
+                      <div class="min-w-0 flex-1">
+                        <span :class="st.state === 'running' ? 'font-medium text-ink' : 'text-mute'">{{
+                          st.title
+                        }}</span>
+                        <span v-if="st.detail" class="ml-1.5 font-mono text-[10.5px] text-faint">{{ st.detail }}</span>
+                      </div>
+                    </li>
+                  </ul>
+                  <div
+                    v-if="streamThinking"
+                    ref="thinkingBoxEl"
+                    class="max-h-36 overflow-y-auto rounded-lg border border-line/60 bg-surface/60 px-2.5 py-2 text-[11.5px] leading-relaxed whitespace-pre-wrap text-mute"
+                  >
+                    {{ streamThinking }}<span class="stream-caret" aria-hidden="true" />
+                  </div>
+                </div>
+              </div>
               <div
                 v-if="streamView.text"
                 class="rounded-2xl rounded-bl-sm border border-line/70 bg-sunken/75 px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap text-ink"
               >
                 {{ streamView.text }}<span class="stream-caret" aria-hidden="true" />
-              </div>
-              <div class="flex items-center gap-2 px-1 text-xs text-mute">
-                <LoaderCircle :size="14" class="spin shrink-0 text-ai" />
-                <span>{{ streamView.generatingRule ? '正在构建规则图…' : streamStatus || '正在思考…' }}</span>
               </div>
             </div>
           </div>
@@ -755,6 +933,17 @@ onBeforeUnmount(() => stop())
     var(--color-surface)
   );
   box-shadow: var(--card-edge);
+}
+
+.process-card {
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--color-line) 85%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-sunken) 55%, transparent);
+}
+.process-card-live {
+  border-color: color-mix(in srgb, var(--color-ai) 28%, var(--color-line));
+  background: color-mix(in srgb, var(--color-ai-soft) 24%, var(--color-sunken));
 }
 
 .composer {

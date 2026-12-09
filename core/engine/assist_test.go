@@ -467,3 +467,75 @@ func TestAssistRuleModelSelection(t *testing.T) {
 		t.Fatalf("expected selected_model in assist context, got %s", ai.systems[0])
 	}
 }
+
+func TestAssistRuleForwardsThinkingAndSteps(t *testing.T) {
+	e := newEngine(t)
+	ai := &fakeProgressAI{reply: "已完成分析。"}
+	e.RegisterPlugin(plugin.Manifest{
+		ID:           "mock-progress-ai",
+		Name:         "Mock Progress AI",
+		Category:     plugin.CategoryProcessor,
+		Capabilities: []string{plugin.CapAction},
+		Actions:      []plugin.ActionSpec{{Name: "chat", Title: "对话"}},
+	}, func(map[string]any) (plugin.Instance, error) { return ai, nil })
+	inst, err := e.SaveInstance(store.Instance{Plugin: "mock-progress-ai", Name: "进度 AI", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRunning(t, e, inst.ID)
+
+	var events []engine.AssistEvent
+	res, err := e.AssistRule(context.Background(), engine.AssistRequest{
+		Instance: inst.ID,
+		Messages: []engine.AssistMessage{{Role: "user", Content: "你好"}},
+	}, func(ev engine.AssistEvent) {
+		events = append(events, ev)
+	})
+	if err != nil || res.Reply != "已完成分析。" {
+		t.Fatalf("AssistRule: res=%+v err=%v", res, err)
+	}
+	var sawThinking, sawTool, sawStatus bool
+	for _, ev := range events {
+		if ev.ThinkingDelta == "正在推理" {
+			sawThinking = true
+		}
+		if ev.Step != nil && ev.Step.Kind == "tool" && ev.Step.Title == "调用工具 search" {
+			sawTool = true
+		}
+		if ev.Message == "正在调用工具 search…" {
+			sawStatus = true
+		}
+	}
+	if !sawThinking || !sawTool || !sawStatus {
+		t.Fatalf("expected thinking/tool/status events, got %+v", events)
+	}
+}
+
+type fakeProgressAI struct {
+	plugin.Base
+	reply string
+}
+
+func (f *fakeProgressAI) Invoke(_ context.Context, action string, _ map[string]any, ictx plugin.InvokeContext) (map[string]any, error) {
+	if action != "chat" {
+		return nil, plugin.ErrUnknownAction(action)
+	}
+	if ictx.Progress != nil {
+		ictx.Progress(map[string]any{
+			"status":         "正在深度思考…",
+			"thinking":       "正在推理",
+			"thinking_delta": "正在推理",
+		})
+		ictx.Progress(map[string]any{
+			"status": "正在调用工具 search…",
+			"step": map[string]any{
+				"id":    "tool-1",
+				"kind":  "tool",
+				"title": "调用工具 search",
+				"state": "running",
+			},
+		})
+		ictx.Progress(map[string]any{"text": f.reply, "delta": f.reply})
+	}
+	return map[string]any{"text": f.reply}, nil
+}

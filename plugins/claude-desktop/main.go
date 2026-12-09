@@ -106,7 +106,11 @@ func New() cat.Plugin {
 					}
 					prompt += "\n\n附件文件：\n- " + strings.Join(files, "\n- ")
 				}
-				res, err := claudecode.Run(ctx, o, prompt, resume)
+				var onProgress func(map[string]any)
+				if actx.CanProgress() {
+					onProgress = actx.Progress
+				}
+				res, err := claudecode.RunStream(ctx, o, prompt, resume, onProgress)
 				if res.SessionID != "" && key != "" {
 					_ = h.StateSet("session:"+key, res.SessionID)
 				}

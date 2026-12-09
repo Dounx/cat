@@ -149,3 +149,36 @@ func TestChatStreamErrorInSSE(t *testing.T) {
 		t.Fatalf("expected overloaded error, got %v", err)
 	}
 }
+
+func TestChatStreamEventsReasoning(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		chunks := []string{
+			`{"choices":[{"delta":{"reasoning_content":"先分析"}}]}`,
+			`{"choices":[{"delta":{"reasoning_content":"需求"}}]}`,
+			`{"choices":[{"delta":{"content":"答案"}}]}`,
+		}
+		for _, c := range chunks {
+			fmt.Fprintf(w, "data: %s\n\n", c)
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	c := &Client{Base: srv.URL, Key: "k-1", Model: "r1"}
+	var gotThinking, gotText string
+	text, _, err := c.ChatStreamEvents(context.Background(), []Message{{Role: "user", Content: "hi"}}, func(ev StreamEvent) {
+		if ev.Thinking != "" {
+			gotThinking = ev.Thinking
+		}
+		if ev.Text != "" {
+			gotText = ev.Text
+		}
+	})
+	if err != nil {
+		t.Fatalf("ChatStreamEvents: %v", err)
+	}
+	if text != "答案" || gotText != "答案" || gotThinking != "先分析需求" {
+		t.Fatalf("text=%q gotText=%q gotThinking=%q", text, gotText, gotThinking)
+	}
+}

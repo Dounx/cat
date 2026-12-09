@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -179,12 +180,59 @@ func RunCLI(ctx context.Context, bin string, args []string, dir string, env []st
 	return out.Bytes(), errb.Bytes(), err
 }
 
+func StreamCLI(ctx context.Context, bin string, args []string, dir string, env []string, stdin string, onLine func(line []byte)) (stdout, stderr []byte, err error) {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = dir
+	cmd.Env = env
+	cmd.Stdin = strings.NewReader(stdin)
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	var out, errb bytes.Buffer
+	cmd.Stderr = &errb
+	if err := cmd.Start(); err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, errors.New("已超时或被取消")
+		}
+		return nil, nil, err
+	}
+	br := bufio.NewReaderSize(pipe, 64<<10)
+	for {
+		line, rerr := br.ReadBytes('\n')
+		if len(line) > 0 {
+			out.Write(line)
+			if onLine != nil {
+				if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
+					onLine(trimmed)
+				}
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	err = cmd.Wait()
+	if ctx.Err() != nil {
+		err = errors.New("已超时或被取消")
+	}
+	return out.Bytes(), errb.Bytes(), err
+}
+
 func Tail(s string, n int) string {
 	s = strings.TrimSpace(s)
 	if len(s) > n {
 		return "…" + s[len(s)-n:]
 	}
 	return s
+}
+
+func TrimRunes(s string, max int) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) <= max {
+		return string(r)
+	}
+	return string(r[:max]) + "…"
 }
 
 func EnsureDir(configured, dataDir string) (string, error) {

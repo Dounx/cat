@@ -38,11 +38,22 @@ type AssistRequest struct {
 	Trial    *AssistTrial    `json:"trial,omitempty"`
 }
 
+type AssistStep struct {
+	ID     string `json:"id,omitempty"`
+	Kind   string `json:"kind,omitempty"`
+	Title  string `json:"title,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	State  string `json:"state,omitempty"`
+}
+
 type AssistEvent struct {
-	Phase   string `json:"phase,omitempty"`
-	Message string `json:"message,omitempty"`
-	Text    string `json:"text,omitempty"`
-	Delta   string `json:"delta,omitempty"`
+	Phase         string      `json:"phase,omitempty"`
+	Message       string      `json:"message,omitempty"`
+	Text          string      `json:"text,omitempty"`
+	Delta         string      `json:"delta,omitempty"`
+	Thinking      string      `json:"thinking,omitempty"`
+	ThinkingDelta string      `json:"thinking_delta,omitempty"`
+	Step          *AssistStep `json:"step,omitempty"`
 }
 
 type AssistResult struct {
@@ -113,10 +124,20 @@ func (e *Engine) AssistRule(ctx context.Context, req AssistRequest, onProgress f
 	sysPrompt := assistSystemPrompt + "\n\n" + e.buildAssistContext(req)
 	userPrompt := formatAssistConversation(msgs)
 
-	emit(AssistEvent{Phase: "thinking", Message: "正在思考并生成规则…"})
+	emit(AssistEvent{
+		Phase:   "thinking",
+		Message: "正在思考并生成规则…",
+		Step: &AssistStep{
+			ID:    "assist:context",
+			Kind:  "status",
+			Title: "整理画布与接入上下文",
+			State: "done",
+		},
+	})
 
-	raw, err := e.invokeAssistChat(ctx, instID, model, sysPrompt, userPrompt, func(text, delta string) {
-		emit(AssistEvent{Phase: "thinking", Text: text, Delta: delta})
+	raw, err := e.invokeAssistChat(ctx, instID, model, sysPrompt, userPrompt, func(ev AssistEvent) {
+		ev.Phase = "thinking"
+		emit(ev)
 	})
 	if err != nil {
 		return AssistResult{}, err
@@ -130,7 +151,16 @@ func (e *Engine) AssistRule(ctx context.Context, req AssistRequest, onProgress f
 		return AssistResult{Reply: reply}, nil
 	}
 
-	emit(AssistEvent{Phase: "validating", Message: "正在校验规则草稿…"})
+	emit(AssistEvent{
+		Phase:   "validating",
+		Message: "正在校验规则草稿…",
+		Step: &AssistStep{
+			ID:    "assist:validate",
+			Kind:  "status",
+			Title: "校验规则草稿",
+			State: "running",
+		},
+	})
 	var valErr error
 	if parseErr != nil {
 		valErr = parseErr
@@ -138,15 +168,58 @@ func (e *Engine) AssistRule(ctx context.Context, req AssistRequest, onProgress f
 		normalizeAssistRule(candidate, req.Rule, hasEnabled)
 		valErr = e.validateAssistRule(candidate)
 	}
+	if valErr == nil {
+		emit(AssistEvent{
+			Phase: "validating",
+			Step: &AssistStep{
+				ID:    "assist:validate",
+				Kind:  "status",
+				Title: "规则校验通过",
+				State: "done",
+			},
+		})
+	} else {
+		emit(AssistEvent{
+			Phase: "validating",
+			Step: &AssistStep{
+				ID:     "assist:validate",
+				Kind:   "status",
+				Title:  "规则校验未通过",
+				Detail: trimRunes(valErr.Error(), 120),
+				State:  "error",
+			},
+		})
+	}
 
 	repaired := false
 	if valErr != nil {
 		if ctx.Err() != nil {
 			return AssistResult{}, ctx.Err()
 		}
-		emit(AssistEvent{Phase: "repairing", Message: "检测到规则问题，正在自动修正…"})
+		emit(AssistEvent{
+			Phase:   "repairing",
+			Message: "检测到规则问题，正在自动修正…",
+			Step: &AssistStep{
+				ID:    "assist:repair",
+				Kind:  "status",
+				Title: "自动修正规则草稿",
+				State: "running",
+			},
+		})
 		repairPrompt := buildAssistRepairPrompt(userPrompt, raw, valErr)
-		fixedRaw, rerr := e.invokeAssistChat(ctx, instID, model, sysPrompt, repairPrompt, nil)
+		fixedRaw, rerr := e.invokeAssistChat(ctx, instID, model, sysPrompt, repairPrompt, func(ev AssistEvent) {
+			ev.Phase = "repairing"
+			ev.Text = ""
+			ev.Delta = ""
+			if ev.Step != nil && ev.Step.ID != "" {
+				s := *ev.Step
+				s.ID = "repair:" + s.ID
+				ev.Step = &s
+			}
+			if ev.Message != "" || ev.Thinking != "" || ev.ThinkingDelta != "" || ev.Step != nil {
+				emit(ev)
+			}
+		})
 		if ctx.Err() != nil {
 			return AssistResult{}, ctx.Err()
 		}
@@ -161,12 +234,33 @@ func (e *Engine) AssistRule(ctx context.Context, req AssistRequest, onProgress f
 					if reply == "" && fixedReply != "" {
 						reply = fixedReply
 					}
+					emit(AssistEvent{
+						Phase: "repairing",
+						Step: &AssistStep{
+							ID:    "assist:repair",
+							Kind:  "status",
+							Title: "已自动修正规则草稿",
+							State: "done",
+						},
+					})
 				} else {
 					valErr = err
 				}
 			} else if fixedParseErr != nil {
 				valErr = fixedParseErr
 			}
+		}
+		if valErr != nil {
+			emit(AssistEvent{
+				Phase: "repairing",
+				Step: &AssistStep{
+					ID:     "assist:repair",
+					Kind:   "status",
+					Title:  "自动修正未通过",
+					Detail: trimRunes(valErr.Error(), 120),
+					State:  "error",
+				},
+			})
 		}
 	}
 
@@ -192,16 +286,47 @@ func (e *Engine) AssistRule(ctx context.Context, req AssistRequest, onProgress f
 	}, nil
 }
 
-func (e *Engine) invokeAssistChat(ctx context.Context, instanceID, model, systemPrompt, prompt string, onStream func(text, delta string)) (string, error) {
+func parseAssistStep(v any) *AssistStep {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	id, _ := m["id"].(string)
+	kind, _ := m["kind"].(string)
+	title, _ := m["title"].(string)
+	detail, _ := m["detail"].(string)
+	state, _ := m["state"].(string)
+	if strings.TrimSpace(title) == "" && strings.TrimSpace(id) == "" {
+		return nil
+	}
+	return &AssistStep{
+		ID:     id,
+		Kind:   kind,
+		Title:  title,
+		Detail: detail,
+		State:  state,
+	}
+}
+
+func (e *Engine) invokeAssistChat(ctx context.Context, instanceID, model, systemPrompt, prompt string, onStream func(AssistEvent)) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	ictx := plugin.InvokeContext{}
 	if onStream != nil {
 		ictx.Progress = func(data map[string]any) {
-			text, _ := data["text"].(string)
-			delta, _ := data["delta"].(string)
-			if text != "" || delta != "" {
-				onStream(text, delta)
+			ev := AssistEvent{}
+			ev.Text, _ = data["text"].(string)
+			ev.Delta, _ = data["delta"].(string)
+			ev.Thinking, _ = data["thinking"].(string)
+			ev.ThinkingDelta, _ = data["thinking_delta"].(string)
+			if status, _ := data["status"].(string); status != "" {
+				ev.Message = status
+			} else if msg, _ := data["message"].(string); msg != "" {
+				ev.Message = msg
+			}
+			ev.Step = parseAssistStep(data["step"])
+			if ev.Text != "" || ev.Delta != "" || ev.Thinking != "" || ev.ThinkingDelta != "" || ev.Message != "" || ev.Step != nil {
+				onStream(ev)
 			}
 		}
 	}
