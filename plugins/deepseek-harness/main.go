@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,8 +13,6 @@ import (
 	"github.com/dounx/cat/plugins/internal/harness"
 	cat "github.com/dounx/cat/sdk/go"
 )
-
-const defaultBase = "https://api.deepseek.com"
 
 func main() { cat.Run(New()) }
 
@@ -37,8 +34,8 @@ func findDsh(explicit string) (string, error) {
 }
 
 type dshOptions struct {
-	bin, cwd, permission, key string
-	profile, model, dataDir   string
+	bin, cwd, permission    string
+	profile, model, dataDir string
 }
 
 type dshResult struct {
@@ -89,7 +86,7 @@ func parseDsh(stdout []byte) (res dshResult, failure string) {
 			if ev.Reason.Kind == "error" {
 				failure = ev.Reason.Error.Message
 				if ev.Reason.Error.Code == "MISSING_CREDENTIAL" {
-					failure = "它要用的模型没有可用的密钥（" + ev.Reason.Error.Message + "）。请在规则节点里选一个已经配好模型的档案，或在接入配置里填写 DeepSeek 的 API Key"
+					failure = "它要用的模型没有可用的密钥（" + ev.Reason.Error.Message + "）。请先在 DeepSeek Harness 里配置好模型与密钥，或在规则节点里选一个已经配好模型的档案"
 				}
 				if failure == "" {
 					failure = "运行出错"
@@ -101,15 +98,11 @@ func parseDsh(stdout []byte) (res dshResult, failure string) {
 }
 
 func runDsh(ctx context.Context, o dshOptions, prompt, session string) (dshResult, error) {
-	var env []string
-	if o.key != "" {
-		env = append(env, "DEEPSEEK_API_KEY="+o.key)
-	}
 	patch, err := overlay(o.profile, o.model, o.dataDir)
 	if err != nil {
 		return dshResult{}, err
 	}
-	stdout, stderr, runErr := harness.RunCLI(ctx, o.bin, dshArgs(o, session, patch), o.cwd, harness.PathEnv(env...), prompt)
+	stdout, stderr, runErr := harness.RunCLI(ctx, o.bin, dshArgs(o, session, patch), o.cwd, harness.PathEnv(), prompt)
 	res, failure := parseDsh(stdout)
 	if failure != "" {
 		return res, errors.New("DeepSeek Harness：" + failure)
@@ -123,84 +116,15 @@ func runDsh(ctx context.Context, o dshOptions, prompt, session string) (dshResul
 	return res, nil
 }
 
-type settings struct {
-	key, base string
-}
-
-func read(cfg map[string]any) settings {
-	s := settings{
-		key:  harness.Str(cfg, "api_key"),
-		base: strings.TrimRight(harness.Str(cfg, "api_base"), "/"),
-	}
-	if s.base == "" {
-		s.base = defaultBase
-	}
-	return s
-}
-
-func apiModels(ctx context.Context, s settings) ([]cat.Option, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", s.base+"/models", nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+s.key)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, errors.New("无法连接 DeepSeek：" + err.Error())
-	}
-	defer resp.Body.Close()
-	var out struct {
-		Data []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		} `json:"data"`
-	}
-	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&out) != nil {
-		return nil, errors.New("DeepSeek 没有给出模型列表")
-	}
-	opts := make([]cat.Option, len(out.Data))
-	for i, m := range out.Data {
-		opts[i] = cat.Option{Value: m.ID, Title: m.Name, Note: m.ID}
-	}
-	return opts, nil
-}
-
-func verifyKey(ctx context.Context, s settings) error {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", s.base+"/models", nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+s.key)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return errors.New("无法连接 DeepSeek：" + err.Error())
-	}
-	resp.Body.Close()
-	if resp.StatusCode == 401 || resp.StatusCode == 403 {
-		return errors.New("API Key 无效")
-	}
-	return nil
-}
-
 func New() cat.Plugin {
 	var (
-		s     settings
 		bin   string
 		locks harness.Locks
 	)
 	return cat.Plugin{
-		Start: func(ctx context.Context, h *cat.Host) error {
-			s = read(h.Config)
-			var err error
+		Start: func(ctx context.Context, h *cat.Host) (err error) {
 			bin, err = findDsh(harness.Str(h.Config, "bin"))
-			if err != nil {
-				return err
-			}
-			return nil
+			return err
 		},
 		Options: func(ctx context.Context, h *cat.Host, _, field string) ([]cat.Option, error) {
 			if field == "harness_profile" {
@@ -208,7 +132,7 @@ func New() cat.Plugin {
 				for _, p := range listProfiles() {
 					title := p.name + "（" + p.provider + " · " + p.model + "）"
 					if p.model == "" {
-						title = p.name + "（DeepSeek 官方模型，需要 API Key）"
+						title = p.name + "（DeepSeek Harness 默认配置）"
 					}
 					opts = append(opts, cat.Option{Value: p.name, Title: title, Note: p.name})
 				}
@@ -227,15 +151,6 @@ func New() cat.Plugin {
 			var opts []cat.Option
 			for _, m := range declared {
 				opts = append(opts, cat.Option{Value: m.provider + "/" + m.id, Title: m.name, Note: m.provider + "/" + m.id})
-			}
-			if s.key != "" {
-				official, err := apiModels(ctx, s)
-				if err != nil && len(opts) == 0 {
-					return nil, err
-				}
-				for _, o := range official {
-					opts = append(opts, cat.Option{Value: "deepseek-official/" + o.Value, Title: o.Title, Note: "deepseek-official/" + o.Value})
-				}
 			}
 			return opts, nil
 		},
@@ -277,7 +192,6 @@ func New() cat.Plugin {
 					bin:        bin,
 					cwd:        cwd,
 					permission: perm,
-					key:        s.key,
 					profile:    profile,
 					model:      model,
 					dataDir:    h.DataDir,
@@ -317,75 +231,52 @@ func probeProfile() string {
 
 func setup(ctx context.Context, s *cat.Setup) (map[string]any, error) {
 	cfg := map[string]any{}
-	for _, k := range []string{"api_key", "api_base", "bin"} {
-		if v, ok := s.Existing[k]; ok {
-			cfg[k] = v
-		}
+	if b := harness.Str(s.Existing, "bin"); b != "" {
+		cfg["bin"] = b
 	}
-	problem := ""
 	for {
-		dshBin, dshErr := findDsh(harness.Str(cfg, "bin"))
-		if dshErr != nil {
-			ok, err := s.Ask(ctx, cat.Step{
+		s.Progress("正在检测 DeepSeek Harness…", -1)
+		dshBin, err := findDsh(harness.Str(cfg, "bin"))
+		if err != nil {
+			ok, aerr := s.Ask(ctx, cat.Step{
 				Kind:        cat.StepConfirm,
 				Title:       "没有找到 DeepSeek Harness",
-				Description: dshErr.Error() + "\n\n请先安装 DeepSeek Harness，然后点确认重新检测。",
+				Description: err.Error() + "\n\n请先安装 DeepSeek Harness，然后点确认重新检测。",
 			})
-			if err != nil {
-				return nil, err
+			if aerr != nil {
+				return nil, aerr
 			}
 			if c, _ := ok["confirmed"].(bool); !c {
 				return nil, cat.ErrCancelled
 			}
 			continue
 		}
-		desc := "已在本机找到 DeepSeek Harness。\n\nAPI Key 为可选项：如果 DeepSeek Harness 自己已配置密钥或使用其他模型档案，可以留空直接继续。模型、工作目录、权限预设与档案等运行时参数在规则节点里设置。"
-		if problem != "" {
-			desc = "⚠ " + problem + "\n\n" + desc
-		}
-		out, err := s.Ask(ctx, cat.Step{
-			Kind: cat.StepForm, Title: "连接 DeepSeek Harness", Description: desc, URL: "https://platform.deepseek.com/api_keys",
-			Schema: map[string]any{
-				"type": "object", "x-order": []string{"api_key"},
-				"properties": map[string]any{
-					"api_key": map[string]any{"type": "string", "title": "DeepSeek API Key（可选）", "format": "password"},
-				},
-			},
-		})
+		cwd, err := harness.EnsureDir("", s.DataDir)
 		if err != nil {
 			return nil, err
 		}
-		for k, v := range out {
-			cfg[k] = v
-		}
-		set := read(cfg)
-		if set.key != "" && set.key != "••••••••" {
-			s.Progress("正在验证 API Key…", -1)
-			if err := verifyKey(ctx, set); err != nil {
-				problem = err.Error()
-				continue
+		s.Progress("正在让 DeepSeek Harness 试答一句…", -1)
+		tctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		_, err = runDsh(tctx, dshOptions{
+			bin:     dshBin,
+			cwd:     cwd,
+			profile: probeProfile(),
+			dataDir: s.DataDir,
+		}, "只回复两个字：收到", "")
+		cancel()
+		if err != nil {
+			ok, aerr := s.Ask(ctx, cat.Step{
+				Kind:        cat.StepConfirm,
+				Title:       "DeepSeek Harness 未就绪",
+				Description: err.Error() + "\n\n请先在 DeepSeek Harness 中完成登录与模型配置，然后点确认重试。",
+			})
+			if aerr != nil {
+				return nil, aerr
 			}
-		}
-		if set.key != "••••••••" {
-			cwd, err := harness.EnsureDir("", s.DataDir)
-			if err != nil {
-				problem = err.Error()
-				continue
+			if c, _ := ok["confirmed"].(bool); !c {
+				return nil, cat.ErrCancelled
 			}
-			s.Progress("正在让 DeepSeek Harness 试答一句…", -1)
-			tctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			_, err = runDsh(tctx, dshOptions{
-				bin:     dshBin,
-				cwd:     cwd,
-				key:     set.key,
-				profile: probeProfile(),
-				dataDir: s.DataDir,
-			}, "只回复两个字：收到", "")
-			cancel()
-			if err != nil {
-				problem = err.Error()
-				continue
-			}
+			continue
 		}
 		s.Show(cat.Step{
 			Kind:        cat.StepInfo,

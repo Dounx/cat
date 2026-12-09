@@ -1,8 +1,6 @@
 package main
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,25 +11,12 @@ import (
 	"github.com/dounx/cat/sdk/go/cattest"
 )
 
-func fakeDeepSeek(t *testing.T) *httptest.Server {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer sk-good" {
-			w.WriteHeader(401)
-			return
-		}
-		if r.URL.Path == "/models" {
-			w.Write([]byte(`{"data":[{"id":"deepseek-v4-pro","name":"DeepSeek-V4-Pro"}]}`))
-		}
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
 func TestHarnessMode(t *testing.T) {
+	t.Setenv("DEEPSEEK_API_KEY", "sk-good")
 	bin := faketest.Bin(t, "dsh")
 	calls := faketest.Log(t)
 	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{
-		"bin": bin, "api_key": "sk-good",
+		"bin": bin,
 	}})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
@@ -70,25 +55,6 @@ func TestHarnessMissingCredential(t *testing.T) {
 	_, err := h.Invoke("chat", map[string]any{"prompt": "hi"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "没有可用的密钥（llm-deepseek: no API key）") {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestSetupValidatesKey(t *testing.T) {
-	srv := fakeDeepSeek(t)
-	home := t.TempDir()
-	t.Setenv("DSH_HOME", home)
-	t.Setenv("DEEPSEEK_API_KEY", "")
-	bin := faketest.Bin(t, "dsh")
-	faketest.Log(t)
-	h := cattest.New(t, New(), cattest.Options{})
-	h.Answers <- map[string]any{"api_key": "sk-bad"}
-	h.Answers <- map[string]any{"api_key": "sk-good"}
-	cfg, err := h.RunSetup(map[string]any{"api_base": srv.URL, "bin": bin})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg["api_key"] != "sk-good" {
-		t.Fatalf("config: %+v", cfg)
 	}
 }
 
@@ -138,9 +104,10 @@ func TestHarnessBorrowsProfileModel(t *testing.T) {
 		t.Fatalf("profiles: %+v", got)
 	}
 
+	t.Setenv("DEEPSEEK_API_KEY", "sk-good")
 	bin := faketest.Bin(t, "dsh")
 	calls := faketest.Log(t)
-	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin, "api_key": "sk-good"}})
+	h := cattest.New(t, New(), cattest.Options{Config: map[string]any{"bin": bin}})
 	if err := h.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -194,25 +161,45 @@ func TestHarnessBorrowsProfileModel(t *testing.T) {
 }
 
 func TestSetupTriesTheHarness(t *testing.T) {
-	srv := fakeDeepSeek(t)
 	home := t.TempDir()
 	t.Setenv("DSH_HOME", home)
-	t.Setenv("DEEPSEEK_API_KEY", "")
+	t.Setenv("DEEPSEEK_API_KEY", "sk-good")
 	writeProfile(t, home, "desktop", desktopPatch)
 	bin := faketest.Bin(t, "dsh")
 	calls := faketest.Log(t)
 	h := cattest.New(t, New(), cattest.Options{})
-	h.Answers <- map[string]any{}
-	h.Answers <- map[string]any{"api_key": "sk-good"}
-	cfg, err := h.RunSetup(map[string]any{"api_base": srv.URL, "bin": bin})
+	cfg, err := h.RunSetup(map[string]any{"bin": bin})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg["api_key"] != "sk-good" || cfg["mode"] != nil || cfg["harness_profile"] != nil || cfg["cwd"] != nil {
-		t.Fatalf("config should not store mode or runtime fields: %+v", cfg)
+	if cfg["bin"] != bin || len(cfg) != 1 {
+		t.Fatalf("config should only keep connection fields: %+v", cfg)
 	}
-	if lines := calls(); len(lines) != 6 || !strings.Contains(lines[0], "--patch") {
-		t.Fatalf("setup should have tried the Harness twice, with the desktop model:\n%s", strings.Join(lines, "\n"))
+	if lines := calls(); len(lines) != 3 || !strings.Contains(lines[0], "--patch") {
+		t.Fatalf("setup should have tried the Harness with the desktop model:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+func TestSetupProbeFailureCancels(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("DSH_HOME", home)
+	t.Setenv("DEEPSEEK_API_KEY", "")
+	bin := faketest.Bin(t, "dsh")
+	faketest.Log(t)
+	h := cattest.New(t, New(), cattest.Options{})
+	h.Answers <- map[string]any{"confirmed": false}
+	_, err := h.RunSetup(map[string]any{"bin": bin})
+	if err == nil || !strings.Contains(err.Error(), "cancelled") {
+		t.Fatalf("err = %v, want cancelled", err)
+	}
+	sawConfirm := false
+	for len(h.Steps) > 0 {
+		if s := <-h.Steps; s.Kind == cat.StepConfirm && strings.Contains(s.Title, "DeepSeek Harness 未就绪") {
+			sawConfirm = true
+		}
+	}
+	if !sawConfirm {
+		t.Fatal("expected confirm step when dsh probe fails")
 	}
 }
 

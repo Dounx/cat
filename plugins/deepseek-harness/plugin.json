@@ -8,23 +8,9 @@
   "config_schema": {
     "type": "object",
     "x-order": [
-      "api_key",
-      "api_base",
       "bin"
     ],
     "properties": {
-      "api_key": {
-        "type": "string",
-        "title": "DeepSeek API Key（可选）",
-        "format": "password",
-        "description": "如果 DeepSeek Harness 自己已经配置了密钥或使用其他模型档案，可以留空。"
-      },
-      "api_base": {
-        "type": "string",
-        "title": "API 地址（可选）",
-        "default": "https://api.deepseek.com",
-        "description": "仅在填写了 API Key 时用于校验密钥和拉取 DeepSeek 官方模型列表。"
-      },
       "bin": {
         "type": "string",
         "title": "dsh 命令路径（可选）",
