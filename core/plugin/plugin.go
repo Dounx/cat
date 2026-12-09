@@ -64,6 +64,7 @@ type Manifest struct {
 	Singleton       bool           `json:"singleton,omitempty"`
 	DefaultInstance bool           `json:"default_instance,omitempty"`
 	Ingress         bool           `json:"ingress,omitempty"`
+	IngressWhen     string         `json:"ingress_when,omitempty"`
 	Setup           bool           `json:"setup,omitempty"`
 	Builtin         bool           `json:"builtin"`
 }

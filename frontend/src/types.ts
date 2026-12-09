@@ -34,6 +34,7 @@ export interface Plugin {
   singleton?: boolean
   default_instance?: boolean
   ingress?: boolean
+  ingress_when?: string
   setup?: boolean
   builtin: boolean
 }

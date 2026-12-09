@@ -56,7 +56,7 @@ docker compose up -d --build
 
 当 Cat 部署在 Nginx、Caddy、Cloudflare Tunnel 或其他反向代理 / 内网穿透之后时：
 
-前往「接入」页列表下方设置「对外地址」（例如 `https://cat.example.com`）。设置后，Webhook 等接入页面展示和复制的接收地址将以该地址作为前缀，而不影响 Cat 本身监听的地址和端口。
+可在「设置 → 对外地址」或支持接收回调的接入配置面板中设置「对外地址」（例如 `https://cat.example.com`）。设置后，Webhook 等接入展示和复制的接收地址将以该地址作为前缀，而不影响 Cat 本身监听的地址和端口。
 
 ---
 

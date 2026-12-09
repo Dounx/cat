@@ -257,4 +257,8 @@ func TestLoadManifestCategory(t *testing.T) {
 	if _, err := load(`,"category":"agent"`); err == nil {
 		t.Error("unknown category should be rejected")
 	}
+	m, err := load(`,"ingress":true,"ingress_when":"webhook_secret"`)
+	if err != nil || !m.Ingress || m.IngressWhen != "webhook_secret" {
+		t.Errorf("ingress_when: got %+v, %v", m, err)
+	}
 }

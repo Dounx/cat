@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Copy,
   Download,
-  Globe,
   LoaderCircle,
   Pencil,
   Plug,
@@ -30,9 +29,11 @@ import type { Instance, LogEntry, Plugin } from '../types'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
 import IdentityLabelsDrawer from '../components/IdentityLabelsDrawer.vue'
+import IngressAddressCard from '../components/IngressAddressCard.vue'
 import SchemaForm from '../components/SchemaForm.vue'
 import SetupWizard from '../components/SetupWizard.vue'
 import SegmentedControl, { type SegmentOption } from '../components/SegmentedControl.vue'
+import { ingressActive, ingressURL } from '../ingress'
 import { picksFor } from '../picks'
 
 const hub = useHub()
@@ -143,13 +144,10 @@ const statusPill: Record<string, string> = {
   error: 'pill-bad',
 }
 
-function ingressURL(i: Instance) {
-  return `${hub.ingressBase}/ingress/${i.id}`
+function instanceIngressURL(i: Instance) {
+  return ingressURL(hub.ingressBase, i.id)
 }
-const takesCalls = computed(() => configured.value.some((i) => hub.pluginOf(i.plugin)?.ingress))
-const localOnly = computed(
-  () => !hub.publicURL && /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|.*\.localhost)$/.test(location.hostname),
-)
+const ingressCard = ref<InstanceType<typeof IngressAddressCard> | null>(null)
 const { copied, copy } = useClipboard(1400)
 const rulesByInstance = computed(() => {
   const m = new Map<string, ReturnType<typeof hub.rulesUsing>>()
@@ -502,13 +500,13 @@ const levelClass = (lvl: string) => {
                 </span>
 
                 <button
-                  v-if="!i.error && hub.pluginOf(i.plugin)?.ingress"
+                  v-if="!i.error && ingressActive(hub.pluginOf(i.plugin), i.config)"
                   class="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-sunken/70 px-2 py-0.5 font-mono text-[11px] text-mute transition-colors hover:border-accent/45 hover:text-accent"
                   title="点击复制接收地址"
-                  @click="copy(ingressURL(i))"
+                  @click="copy(instanceIngressURL(i))"
                 >
-                  <span class="truncate">{{ ingressURL(i) }}</span>
-                  <Check v-if="copied === ingressURL(i)" :size="11.5" class="tick shrink-0 text-ok" />
+                  <span class="truncate">{{ instanceIngressURL(i) }}</span>
+                  <Check v-if="copied === instanceIngressURL(i)" :size="11.5" class="tick shrink-0 text-ok" />
                   <Copy v-else :size="11.5" class="shrink-0" />
                 </button>
 
@@ -588,29 +586,6 @@ const levelClass = (lvl: string) => {
           </div>
         </TransitionGroup>
       </template>
-
-      <div
-        v-if="takesCalls"
-        class="flex flex-wrap items-center gap-2.5 rounded-2xl border border-line bg-surface/70 px-4 py-3 text-xs text-mute"
-      >
-        <Globe :size="14" class="shrink-0 text-accent" />
-        <p class="min-w-0 flex-1 leading-relaxed">
-          <template v-if="hub.publicURL"
-            >接收地址以对外地址 <code class="chip">{{ hub.publicURL }}</code> 开头。</template
-          >
-          <template v-else-if="localOnly">
-            接收地址以
-            <code class="chip">{{ hub.ingressBase }}</code> 开头，只有这台电脑上的程序访问得到。要让外面的服务调用，
-          </template>
-          <template v-else>
-            接收地址以打开这个页面的地址 <code class="chip">{{ hub.ingressBase }}</code> 开头。外面访问 Cat
-            用的是别的地址时，
-          </template>
-          <RouterLink to="/settings" class="font-medium whitespace-nowrap text-accent hover:underline">
-            {{ hub.publicURL ? '去设置更改' : '去设置对外地址' }}
-          </RouterLink>
-        </p>
-      </div>
     </div>
 
     <Transition name="drawer">
@@ -768,7 +743,12 @@ const levelClass = (lvl: string) => {
     </Transition>
 
     <Transition name="drawer">
-      <Drawer v-if="editing" :title="(editing.id ? '编辑 ' : '添加 ') + editing.plugin.name" @close="editing = null">
+      <Drawer
+        v-if="editing"
+        :title="(editing.id ? '编辑 ' : '添加 ') + editing.plugin.name"
+        :intercept-escape="() => ingressCard?.closeEditor() ?? false"
+        @close="editing = null"
+      >
         <template v-if="!editing.id" #header="{ titleId }">
           <header class="flex items-center gap-2.5 border-b border-line bg-surface px-5 py-3.5">
             <button
@@ -797,6 +777,11 @@ const levelClass = (lvl: string) => {
             :picks="picksFor(hub.events, editing.id || '', hub.labels, hub.instanceName)"
             :source="editing.id"
             :options-from="editing.id ? `/instances/${editing.id}/options?action=` : undefined"
+          />
+          <IngressAddressCard
+            v-if="ingressActive(editing.plugin, editing.config)"
+            ref="ingressCard"
+            :instance-id="editing.id"
           />
         </div>
         <template #footer>

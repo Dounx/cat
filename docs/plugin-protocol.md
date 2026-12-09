@@ -50,6 +50,7 @@
   "capabilities": ["source", "action"],
   "default_instance": false,   // true：不用配置就能用，Cat 自动建好一个实例，见下
   "ingress": false,            // true：接收 /ingress/<实例 ID> 的 HTTP 请求
+  "ingress_when": "",          // 可选：仅当该配置项非空（或为 true）时在界面展示接收地址
   "setup": true,               // true：提供接入向导
   "config_schema": { },        // JSON Schema，界面据此渲染配置表单
   "events": [ { "type": "message.created", "title": "收到消息" } ],
