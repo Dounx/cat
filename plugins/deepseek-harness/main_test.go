@@ -30,14 +30,29 @@ func TestHarnessMode(t *testing.T) {
 		t.Fatalf("second: %v %v", out, err)
 	}
 	lines := calls()
-	if lines[0] != "ARGS:--profile headless --json --approval-policy never --permission-mode workspace-write -" {
-		t.Errorf("first args: %s", lines[0])
+	firstArgs := strings.Fields(lines[0])
+	if len(firstArgs) < 4 || firstArgs[0] != "ARGS:--profile" || firstArgs[1] != "headless" || firstArgs[2] != "--patch" {
+		t.Fatalf("first args should pass stored-auth patch: %s", lines[0])
+	}
+	patchPath := firstArgs[3]
+	if got := strings.Join(firstArgs[4:], " "); got != "--json --approval-policy never --permission-mode workspace-write -" {
+		t.Errorf("first args tail: %s", got)
+	}
+	patch, err := os.ReadFile(patchPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range storedAuthEntries {
+		if !strings.Contains(string(patch), want) {
+			t.Errorf("default patch lacks %q:\n%s", want, patch)
+		}
 	}
 	if !strings.HasPrefix(lines[1], "PROMPT:Be brief.~~first") || lines[2] != "KEY:sk-good" {
 		t.Errorf("first prompt/key: %q %q", lines[1], lines[2])
 	}
-	if lines[3] != "ARGS:--profile headless --json --approval-policy never --permission-mode workspace-write --session-id session-1 -" {
-		t.Errorf("second args should resume: %s", lines[3])
+	wantSecond := "ARGS:--profile headless --patch " + patchPath + " --json --approval-policy never --permission-mode workspace-write --session-id session-1 -"
+	if lines[3] != wantSecond {
+		t.Errorf("second args should resume:\ngot:  %s\nwant: %s", lines[3], wantSecond)
 	}
 	if !strings.HasPrefix(lines[4], "PROMPT:second") {
 		t.Errorf("resumed prompt should not repeat the instructions: %q", lines[4])
@@ -122,7 +137,7 @@ func TestHarnessBorrowsProfileModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"- id: agent-default-model", "provider: magpie", "- id: llm-pi-ai", "apiKeyEnv: MAGPIE_GATEWAY_KEY", "disabled: !!js 'true'"} {
+	for _, want := range append(append([]string(nil), storedAuthEntries...), "- id: agent-default-model", "provider: magpie", "- id: llm-pi-ai", "apiKeyEnv: MAGPIE_GATEWAY_KEY", "disabled: !!js 'true'") {
 		if !strings.Contains(string(patch), want) {
 			t.Errorf("patch lacks %q:\n%s", want, patch)
 		}
@@ -154,6 +169,11 @@ func TestHarnessBorrowsProfileModel(t *testing.T) {
 	if !strings.Contains(string(own), `provider: "magpie"`) || !strings.Contains(string(own), `model: "auto/glm-5.3"`) ||
 		strings.Contains(string(own), "deepseek-v4.1-flash") || !strings.Contains(string(own), "apiKeyEnv: MAGPIE_GATEWAY_KEY") {
 		t.Fatalf("patch for the action's model:\n%s", own)
+	}
+	for _, want := range storedAuthEntries {
+		if !strings.Contains(string(own), want) {
+			t.Fatalf("model patch lacks %q:\n%s", want, own)
+		}
 	}
 	if _, err := h.Invoke("chat", map[string]any{"prompt": "hi", "model": "glm"}, nil); err == nil || !strings.Contains(err.Error(), "提供方/模型") {
 		t.Fatalf("a model without its provider should be refused: %v", err)
@@ -218,5 +238,15 @@ func TestSetupMissingBinary(t *testing.T) {
 	}
 	if !sawConfirm {
 		t.Fatal("expected confirm step when dsh is missing")
+	}
+}
+
+func TestParseDshAccountAuthErrors(t *testing.T) {
+	for _, code := range []string{"ACCOUNT_SIGN_IN_REQUIRED", "ACCOUNT_TOKEN_INVALID"} {
+		out := []byte(`{"type":"final","sessionId":"s1","reason":{"kind":"error","error":{"message":"Sign in to DeepSeek","code":"` + code + `"}},"text":""}` + "\n")
+		_, failure := parseDsh(out)
+		if !strings.Contains(failure, "尚未登录 DeepSeek 账号或登录已失效") || !strings.Contains(failure, "Sign in to DeepSeek") {
+			t.Errorf("code %s: failure = %q", code, failure)
+		}
 	}
 }

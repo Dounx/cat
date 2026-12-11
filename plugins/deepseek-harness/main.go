@@ -85,8 +85,11 @@ func parseDsh(stdout []byte) (res dshResult, failure string) {
 			}
 			if ev.Reason.Kind == "error" {
 				failure = ev.Reason.Error.Message
-				if ev.Reason.Error.Code == "MISSING_CREDENTIAL" {
+				switch ev.Reason.Error.Code {
+				case "MISSING_CREDENTIAL":
 					failure = "它要用的模型没有可用的密钥（" + ev.Reason.Error.Message + "）。请先在 DeepSeek Harness 里配置好模型与密钥，或在规则节点里选一个已经配好模型的档案"
+				case "ACCOUNT_SIGN_IN_REQUIRED", "ACCOUNT_TOKEN_INVALID":
+					failure = "尚未登录 DeepSeek 账号或登录已失效（" + ev.Reason.Error.Message + "）。请先在 DeepSeek Harness 里登录账号，或在规则节点里换一个已配置密钥的模型档案"
 				}
 				if failure == "" {
 					failure = "运行出错"

@@ -158,11 +158,17 @@ func providerEntries(provider string) []string {
 	return nil
 }
 
+var storedAuthEntries = []string{
+	"- id: credentials\n  disabled: false",
+	"- id: authorization\n  disabled: false",
+	"- id: deepseek-account\n  disabled: false",
+}
+
 func overlay(profile, model, dataDir string) (string, error) {
-	var entries []string
+	var borrowed []string
 	if profile != "" && profile != runProfile {
 		var p dshProfile
-		if entries, p = modelEntries(profile); p.model == "" {
+		if borrowed, p = modelEntries(profile); p.model == "" {
 			return "", errors.New("DeepSeek Harness 的档案「" + profile + "」里没有选定模型。请在规则节点里换一个档案")
 		}
 	}
@@ -171,24 +177,24 @@ func overlay(profile, model, dataDir string) (string, error) {
 		if !ok || provider == "" || name == "" {
 			return "", errors.New("模型「" + model + "」要写成 提供方/模型，例如 magpie/auto/glm-5.3 或 deepseek-official/deepseek-flash")
 		}
-		if len(entries) == 0 {
-			entries = providerEntries(provider)
+		if len(borrowed) == 0 {
+			borrowed = providerEntries(provider)
 		}
-		kept := entries[:0:0]
-		for _, e := range entries {
+		kept := borrowed[:0:0]
+		for _, e := range borrowed {
 			if m := entryID.FindStringSubmatch(e); m == nil || m[1] != "agent-default-model" {
 				kept = append(kept, e)
 			}
 		}
-		entries = append(kept, fmt.Sprintf("- id: agent-default-model\n  config:\n    provider: %q\n    model: %q", provider, name))
+		borrowed = append(kept, fmt.Sprintf("- id: agent-default-model\n  config:\n    provider: %q\n    model: %q", provider, name))
 	}
-	if len(entries) == 0 {
-		return "", nil
-	}
+	entries := make([]string, 0, len(storedAuthEntries)+len(borrowed))
+	entries = append(entries, storedAuthEntries...)
+	entries = append(entries, borrowed...)
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return "", err
 	}
-	body := "# Written by Cat: which model DeepSeek Harness answers with.\n" + strings.Join(entries, "\n") + "\n"
+	body := strings.Join(entries, "\n") + "\n"
 	sum := sha1.Sum([]byte(body))
 	path := filepath.Join(dataDir, fmt.Sprintf("harness-model-%x.patch.yml", sum[:4]))
 	return path, os.WriteFile(path, []byte(body), 0o600)
